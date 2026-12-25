@@ -1,0 +1,20 @@
+# Decisions
+
+Newest last. Do not rewrite an old one: add a new one that replaces it.
+
+| # | Date | Decision | Reason |
+|---|---|---|---|
+| 1 | 2026-12-25 | Electron and TypeScript | One browser engine on macOS, Linux and Windows. Tauri uses a different engine on each system |
+| 2 | 2026-12-25 | Desktop first, mobile later | Rules live in `src/core`, without Electron, so they can be reused |
+| 3 | 2026-12-25 | One persistent session for each workspace | Shared sign-ins inside, full separation outside |
+| 4 | 2026-12-25 | The same site only once per workspace | Two copies would share the sign-in, so they would be the same account |
+| 5 | 2026-12-25 | A service cannot be dragged to another workspace | It would lose its sign-in by a slip of the mouse |
+| 6 | 2026-12-26 | Redirects are not blocked | Company sign-ins pass through sites that cannot be listed in advance |
+| 7 | 2026-12-26 | Links from a sign-in page stay in the window | Same reason as 6 |
+| 8 | 2026-12-26 | Certificates are checked with a new temporary session | Tried: Chromium remembers its answer for the whole session, even after closing connections. After a change of network it would show an old result |
+| 9 | 2026-12-26 | Automatic certificate check at most every 5 minutes per site | Current enough, without a request at every click |
+| 10 | 2026-12-26 | The app and Electron names are removed from the browser identification | Some sites refuse unknown browsers. No other browser is imitated |
+| 11 | 2026-12-26 | Spell check off outside macOS | Dictionaries would be downloaded from Google without asking |
+| 12 | 2026-12-26 | No interface framework | The interface is small. To review when it grows |
+| 13 | 2026-12-26 | App tests run as a normal user, never as root | The sandbox does not start as root, and must not be turned off for tests |
+| 14 | 2026-12-26 | On macOS, closing the window keeps the app running | Normal on macOS, and notifications continue. Quit with Cmd+Q |

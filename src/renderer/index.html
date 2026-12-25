@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>WebAppDesk</title>
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="renderer.js"></script>
+</head>
+<body>
+  <nav aria-label="Services">
+    <div id="groups"></div>
+    <div class="nav-actions">
+      <button id="add-service">Add service</button>
+      <button id="add-workspace">Add workspace</button>
+    </div>
+  </nav>
+
+  <header>
+    <button id="home">Back to start</button>
+    <button id="reload">Reload</button>
+    <div id="title"></div>
+    <button id="certificate"></button>
+    <button id="browser">Open in browser</button>
+    <button id="remove">Remove</button>
+  </header>
+
+  <!-- Visible only when no page covers it. -->
+  <main id="message"><h1></h1><p></p><button id="retry">Try again</button></main>
+
+  <dialog id="service-dialog" aria-labelledby="service-title">
+    <form id="service-form">
+      <h2 id="service-title">Add a service</h2>
+      <div id="catalog"></div>
+      <div class="row">
+        <label class="wide">Name <input name="name" required maxlength="60"></label>
+        <label>Initials <input name="code" required maxlength="3"></label>
+      </div>
+      <label>Workspace <select name="workspaceId"></select></label>
+      <label>Start address <input name="startUrl" type="url" required placeholder="https://"></label>
+      <label>Links that stay here <textarea name="keep" rows="2" required></textarea></label>
+      <label>Sign-in pages that stay here <textarea name="auth" rows="2"></textarea></label>
+      <p class="hint">One pattern per line. * stands for any text. All other links open in your browser.</p>
+      <p class="error" role="alert"></p>
+      <div class="actions"><button type="button" data-close>Cancel</button><button class="primary">Add</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="workspace-dialog" aria-labelledby="workspace-title">
+    <form id="workspace-form">
+      <h2 id="workspace-title">Add a workspace</h2>
+      <p class="hint">Services in one workspace share their sign-ins. For a second account of the same service, use another workspace.</p>
+      <div class="row">
+        <label class="wide">Name <input name="name" required maxlength="60"></label>
+        <label>Color <input name="color" type="color" value="#8fb8e8"></label>
+      </div>
+      <p class="error" role="alert"></p>
+      <div class="actions"><button type="button" data-close>Cancel</button><button class="primary">Add</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="certificate-dialog" aria-labelledby="certificate-title">
+    <h2 id="certificate-title"></h2>
+    <p id="certificate-text"></p>
+    <dl id="certificate-details"></dl>
+    <div id="certificate-others"></div>
+    <p class="error" role="alert"></p>
+    <div class="actions"><button id="check">Check now</button><button class="primary" data-close>Close</button></div>
+  </dialog>
+</body>
+</html>

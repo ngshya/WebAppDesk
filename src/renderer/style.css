@@ -1,0 +1,60 @@
+/* --sidebar and --toolbar are set by renderer.ts from core/layout.ts. */
+:root {
+  --ink: #17332e; --muted: #56706a; --bg: #edf1f0; --card: #fff; --line: #cfdad7;
+  --accent: #2f7667; --warn: #8a4b00; --warn-bg: #ffe9c2; --bad: #a11d1d; --bad-bg: #fde2e0;
+  font: 14px/1.45 system-ui, sans-serif; color: var(--ink);
+}
+* { box-sizing: border-box; }
+body { margin: 0; height: 100vh; overflow: hidden; background: var(--bg); display: grid;
+  grid-template: var(--toolbar) 1fr / var(--sidebar) 1fr; }
+h1, h2, p { margin: 0; }
+button, input, select, textarea { font: inherit; color: inherit; }
+button { border: 1px solid var(--line); background: var(--card); border-radius: 8px; padding: 6px 12px; cursor: pointer; white-space: nowrap; }
+button:hover:not(:disabled) { border-color: var(--accent); }
+button:disabled { opacity: .45; cursor: default; }
+:focus-visible { outline: 2px solid #f4b942; outline-offset: 2px; }
+.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+
+nav { grid-row: 1 / 3; background: #17332e; color: #e6efec; display: flex; flex-direction: column; min-height: 0; }
+#groups { flex: 1; overflow-y: auto; padding: 14px 10px; }
+.group { margin-bottom: 18px; }
+.group h2 { font-size: 12px; font-weight: 600; color: #b4c8c2; display: flex; align-items: center; gap: 8px; padding: 0 8px 6px; overflow-wrap: anywhere; }
+.dot { width: 9px; height: 9px; border-radius: 50%; background: var(--color); flex: none; }
+.service { width: 100%; display: flex; align-items: center; gap: 10px; background: none; border: 2px solid transparent; padding: 6px 8px; text-align: left; }
+.service:hover:not(:disabled) { background: #21443d; border-color: transparent; }
+.service[aria-current=true] { background: #2b554c; }
+.service.drop { border-top-color: #f4b942; }
+.service .name { flex: 1; overflow: hidden; text-overflow: ellipsis; }
+.service.closed .name { color: #b4c8c2; }
+.code { width: 30px; height: 30px; border-radius: 8px; background: var(--color); color: #17332e; display: grid; place-items: center; font-size: 12px; font-weight: 700; flex: none; }
+.unread { background: #f4b942; color: #17332e; border-radius: 10px; padding: 0 7px; font-size: 12px; font-weight: 700; }
+.nav-actions { padding: 10px; display: grid; gap: 6px; }
+.nav-actions button { background: none; border-color: #4a6b63; }
+
+header { display: flex; align-items: center; gap: 8px; padding: 0 12px; background: var(--card); border-bottom: 1px solid var(--line); min-width: 0; }
+#title { flex: 1; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#certificate { max-width: 260px; overflow: hidden; text-overflow: ellipsis; }
+#certificate.warn { background: var(--warn-bg); border-color: var(--warn); color: var(--warn); font-weight: 600; }
+#certificate.bad { background: var(--bad-bg); border-color: var(--bad); color: var(--bad); font-weight: 600; }
+
+main { display: grid; place-content: center; justify-items: center; gap: 12px; text-align: center; padding: 24px; }
+main p { max-width: 460px; color: var(--muted); }
+
+dialog { border: 0; border-radius: 14px; padding: 22px; width: min(560px, 92vw); max-height: 92vh; color: inherit; box-shadow: 0 20px 60px #17332e55; }
+dialog::backdrop { background: #17332e88; }
+form { display: grid; gap: 12px; }
+label { display: grid; gap: 4px; font-weight: 600; }
+input, select, textarea { font-weight: 400; width: 100%; padding: 7px 9px; border: 1px solid var(--line); border-radius: 8px; background: #fff; resize: vertical; }
+input[type=color] { padding: 2px; height: 36px; }
+.row { display: grid; grid-template-columns: 1fr 90px; gap: 12px; }
+#catalog { display: flex; flex-wrap: wrap; gap: 6px; }
+#catalog button { padding: 3px 10px; }
+.hint { color: var(--muted); }
+.error { color: var(--bad); }
+.error:empty { display: none; }
+.actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }
+#certificate-text { margin: 8px 0 14px; }
+dl { display: grid; grid-template-columns: 110px 1fr; gap: 6px 12px; margin: 0 0 12px; }
+dt { color: var(--muted); }
+dd { margin: 0; overflow-wrap: anywhere; }
+[hidden] { display: none !important; }

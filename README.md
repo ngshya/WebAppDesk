@@ -1,0 +1,44 @@
+# WebAppDesk
+
+One desktop window for your web apps, grouped in isolated workspaces.
+Version 0.1.0 is a prototype: its purpose is to check that real sign-ins work.
+
+## Run it
+
+You need Node.js 22 or later (`node --version`).
+
+```bash
+npm install
+npm start
+```
+
+The first start downloads Electron (over 100 MB) and can take a few minutes.
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `npm start` | Builds and opens the app |
+| `npm test` | Tests the rules, in a few seconds |
+| `npm run test:e2e` | Tests the real app with local sites. Needs `openssl`. Do not run as root |
+
+## Where the data is
+
+Settings, cookies and sign-ins are in the user data folder of the system:
+
+- macOS: `~/Library/Application Support/webappdesk`
+- Linux: `~/.config/webappdesk`
+- Windows: `%APPDATA%\webappdesk`
+
+`config.json` holds only services, workspaces and window size. To start again
+from zero, quit the app and delete the folder: you will be signed out everywhere.
+
+## Code map
+
+| Folder | Content |
+|---|---|
+| `src/core` | Rules without Electron: links, permissions, certificates, settings |
+| `src/main` | Window, pages, sessions and the bridge |
+| `src/renderer` | The interface |
+| `test` | Tests of the rules, and `test/e2e` for the real app |
+| `docs` | [Features](docs/FEATURES.md), [decisions](docs/DECISIONS.md), [security](docs/SECURITY.md) |
