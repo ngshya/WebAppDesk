@@ -12,6 +12,7 @@ The sites are treated as untrusted: one of them could be attacked or show hostil
 | Fake sign-in windows | Their title always starts with the real site |
 | Permissions | All denied except notifications, copy and full screen; microphone and camera are asked |
 | Wrong certificates | Refused, with no way to continue |
+| Passkeys | Refused, never read or stored |
 | Personal certificates | Never sent to a site |
 | Damaged or modified settings | Checked field by field; the damaged file is kept aside |
 | Crash while saving | Written to a temporary file first |

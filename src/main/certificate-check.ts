@@ -1,5 +1,5 @@
 /** Asks a site for its certificate over a connection made for this purpose. */
-import { session } from 'electron';
+import { net, session, type Session } from 'electron';
 import { describeCertificate } from '../core/certificates.js';
 import type { CertificateInfo } from '../core/model.js';
 
@@ -29,15 +29,37 @@ export async function checkCertificate(address: string, userAgent: string): Prom
     callback(USE_CHROMIUM_RESULT);
   });
 
-  try {
-    // HEAD asks for no content. The path is left out: it may be personal.
-    await temporary.fetch(origin, {
-      method: 'HEAD', cache: 'no-store', credentials: 'omit', redirect: 'manual', signal: AbortSignal.timeout(TIMEOUT_MS),
-    });
-  } catch {
-    // A refused certificate also ends here, after `info` has been filled in.
-  } finally {
-    await temporary.closeAllConnections();
-  }
+  await knock(temporary, origin);
+  // Only now: closing earlier would abort a request that is still ending.
+  await temporary.closeAllConnections();
   return info;
+}
+
+/**
+ * Makes one request and waits for its end, whatever the outcome.
+ *
+ * `session.fetch` is not used here: when a connection closes after the headers
+ * of a HEAD answer, its error reaches nobody and stops the app with a dialog.
+ */
+function knock(own: Session, origin: string): Promise<void> {
+  return new Promise((done) => {
+    // HEAD asks for no content. The path is left out: it may be personal.
+    const request = net.request({ method: 'HEAD', url: origin, session: own, credentials: 'omit', cache: 'no-store', redirect: 'manual' });
+    const timer = setTimeout(() => request.abort(), TIMEOUT_MS);
+    const finish = (): void => {
+      clearTimeout(timer);
+      done();
+    };
+    request.on('response', (response) => {
+      response.on('error', finish);
+      response.on('end', finish);
+      // Without a reader the answer would never reach its end.
+      response.on('data', () => undefined);
+    });
+    // A redirect not followed, a refused certificate and no network end here.
+    // The certificate, if any, has already been read.
+    request.on('error', finish);
+    request.on('abort', finish);
+    request.end();
+  });
 }

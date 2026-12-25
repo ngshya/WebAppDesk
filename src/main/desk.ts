@@ -24,6 +24,7 @@ export class Desk {
   readonly #views = new Map<string, ServiceView>();
   readonly #sessions = new Map<string, WorkspaceSession>();
   readonly #checkedAt = new Map<string, number>();
+  readonly #ownUserAgent = app.userAgentFallback;
   readonly #userAgent = cleanUserAgent(app.userAgentFallback);
   /** Ten links in ten seconds: more than a person, less than a broken page. */
   readonly #externalLimit = new RateLimiter(10, 10_000);
@@ -113,6 +114,7 @@ export class Desk {
     const page = new ServiceView({
       service,
       session: this.#session(service.workspaceId).session,
+      ownUserAgent: this.#ownUserAgent,
       window: this.window,
       openExternal: (url) => this.#openExternal(url),
       onChange: this.#publish,
@@ -128,6 +130,7 @@ export class Desk {
       own = createWorkspaceSession({
         workspaceId,
         userAgent: this.#userAgent,
+        ownUserAgent: this.#ownUserAgent,
         window: this.window,
         services: () => this.#config.services.filter((item) => item.workspaceId === workspaceId),
         onCertificate: this.#publish,

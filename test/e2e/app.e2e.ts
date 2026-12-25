@@ -176,6 +176,14 @@ test('permissions: notifications yes, position no', async () => {
   assert.equal(await inPage(site, position), 1);
 });
 
+test('a passkey request ends at once instead of waiting forever', async () => {
+  const code = `Promise.race([
+    navigator.credentials.get({ publicKey: { challenge: new Uint8Array(8), timeout: 60000 } }).then(() => 'answered', (e) => e.name),
+    new Promise((done) => setTimeout(() => done('waiting'), 3000)),
+  ]).then((result) => [typeof PublicKeyCredential, result])`;
+  assert.deepEqual(await inPage(site, code), ['undefined', 'NotAllowedError']);
+});
+
 test('certificate: plain http is reported as not encrypted', async () => {
   await ui.getByRole('button', { name: /not encrypted/i }).waitFor();
 });
@@ -186,6 +194,17 @@ test('certificate: an untrusted one blocks the page and explains why', async () 
   assert.match(value.status.bad?.error ?? '', /certificate/i);
   await ui.getByRole('button', { name: /not valid/i }).click();
   await ui.getByRole('dialog').getByText('localhost', { exact: true }).first().waitFor();
+  // Checking again must end without errors in the main process.
+  await app.evaluate(() => {
+    const list: string[] = [];
+    (globalThis as unknown as { failures: string[] }).failures = list;
+    process.on('uncaughtException', (error) => { list.push(error.message); });
+  });
+  for (let round = 0; round < 3; round += 1) {
+    await ui.getByRole('button', { name: 'Check now' }).click();
+    await ui.getByRole('button', { name: 'Check now' }).and(ui.locator(':enabled')).waitFor();
+  }
+  assert.deepEqual(await app.evaluate(() => (globalThis as unknown as { failures: string[] }).failures), []);
   await ui.getByRole('button', { name: 'Close' }).click();
 });
 

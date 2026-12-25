@@ -18,3 +18,6 @@ Newest last. Do not rewrite an old one: add a new one that replaces it.
 | 12 | 2026-12-26 | No interface framework | The interface is small. To review when it grows |
 | 13 | 2026-12-26 | App tests run as a normal user, never as root | The sandbox does not start as root, and must not be turned off for tests |
 | 14 | 2026-12-26 | On macOS, closing the window keeps the app running | Normal on macOS, and notifications continue. Quit with Cmd+Q |
+| 15 | 2026-12-26 | Google services and Google sign-in pages see the full identity, with Electron and the app. Limits decision 10 | Tested with an address that does not exist: cleaned identity refused 2 times out of 2, full identity accepted 2 out of 2. Pretending to be Chrome is what Google refuses |
+| 16 | 2026-12-26 | Passkeys and security keys are refused at once | macOS gives passkeys only to signed apps listed by the site. Without this, the page waits forever. The site can offer another method |
+| 17 | 2026-12-26 | The certificate check uses `net.request`, not `session.fetch` | An error after the headers of a HEAD answer reached nobody and showed a dialog |

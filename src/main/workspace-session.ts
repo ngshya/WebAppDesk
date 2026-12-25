@@ -2,7 +2,9 @@
 import { dialog, session, systemPreferences, type BaseWindow, type Session } from 'electron';
 import { CertificateLog, describeCertificate } from '../core/certificates.js';
 import type { Service } from '../core/model.js';
+import { withoutPasskeys } from '../core/passkeys.js';
 import { decidePermission } from '../core/permissions.js';
+import { GOOGLE_SIGN_IN } from '../core/user-agent.js';
 import { USE_CHROMIUM_RESULT } from './certificate-check.js';
 
 export interface WorkspaceSession {
@@ -13,6 +15,8 @@ export interface WorkspaceSession {
 interface Options {
   workspaceId: string;
   userAgent: string;
+  /** Full identity, with the names of the app and of Electron. */
+  ownUserAgent: string;
   window: BaseWindow;
   /** Current services of the workspace: they can change while the app runs. */
   services: () => Service[];
@@ -24,6 +28,16 @@ export function createWorkspaceSession(options: Options): WorkspaceSession {
   const own = session.fromPartition(`persist:workspace-${options.workspaceId}`);
   const certificates = new CertificateLog();
   own.setUserAgent(options.userAgent);
+
+  // Google accepts the real identity on its sign-in pages, not the cleaned one.
+  own.webRequest.onBeforeSendHeaders({ urls: GOOGLE_SIGN_IN }, (details, callback) => {
+    callback({ requestHeaders: { ...details.requestHeaders, 'User-Agent': options.ownUserAgent } });
+  });
+
+  // Pages and frames only: other files have no use for the rule.
+  own.webRequest.onHeadersReceived({ urls: ['<all_urls>'], types: ['mainFrame', 'subFrame'] }, (details, callback) => {
+    callback({ responseHeaders: withoutPasskeys(details.responseHeaders) });
+  });
 
   // Only observes: the decision always stays with Chromium.
   own.setCertificateVerifyProc((request, callback) => {

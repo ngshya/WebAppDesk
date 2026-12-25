@@ -9,7 +9,8 @@ import { decidePopup } from '../src/core/links.js';
 import type { CertificateInfo } from '../src/core/model.js';
 import { decidePermission } from '../src/core/permissions.js';
 import { resolveUiFile } from '../src/core/ui-files.js';
-import { cleanUserAgent } from '../src/core/user-agent.js';
+import { withoutPasskeys } from '../src/core/passkeys.js';
+import { cleanUserAgent, isGoogleSignIn, usesOwnIdentity } from '../src/core/user-agent.js';
 
 const slack = { keep: ['*.slack.com/*'], auth: ['accounts.google.com/*'] };
 const page = 'https://app.slack.com/client';
@@ -84,4 +85,25 @@ test('load errors are explained, and cancelled loads are not errors', () => {
   assert.match(describeLoadError(-106, 'ERR_INTERNET_DISCONNECTED') ?? '', /connection/i);
   assert.match(describeLoadError(-202, 'ERR_CERT_AUTHORITY_INVALID') ?? '', /certificate/i);
   assert.match(describeLoadError(-999, 'ERR_ODD') ?? '', /ERR_ODD/);
+});
+
+test('Google sign-in pages get the real identity of the app, look-alikes do not', () => {
+  assert.equal(isGoogleSignIn('https://accounts.google.com/v3/signin'), true);
+  assert.equal(isGoogleSignIn('https://accounts.youtube.com/x'), true);
+  for (const other of ['https://accounts.google.com.evil.test/', 'http://accounts.google.com/', 'https://claude.ai/', 'x']) {
+    assert.equal(isGoogleSignIn(other), false, other);
+  }
+  // Google services use one identity from the first page to the sign-in.
+  assert.equal(usesOwnIdentity('https://gemini.google.com/app'), true);
+  assert.equal(usesOwnIdentity('https://web.whatsapp.com/'), false);
+  assert.equal(usesOwnIdentity('https://notgoogle.com/'), false);
+});
+
+test('passkeys are refused at once, and the other rules of the site are kept', () => {
+  const own = 'publickey-credentials-get=(), publickey-credentials-create=()';
+  assert.deepEqual(withoutPasskeys({ Server: ['x'] }), { Server: ['x'], 'Permissions-Policy': [own] });
+  // Ours comes last, because the last value wins. Header names ignore case.
+  assert.deepEqual(withoutPasskeys({ 'permissions-policy': ['camera=(self), publickey-credentials-get=*'] }),
+    { 'Permissions-Policy': [`camera=(self), publickey-credentials-get=*, ${own}`] });
+  assert.deepEqual(withoutPasskeys(undefined), { 'Permissions-Policy': [own] });
 });

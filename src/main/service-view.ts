@@ -2,7 +2,9 @@
 import { dialog, WebContentsView, type BaseWindow, type BrowserWindow, type Session, type WebContents, type WebPreferences } from 'electron';
 import { describeLoadError } from '../core/errors.js';
 import { decideNavigation, decidePopup, unreadFromTitle } from '../core/links.js';
+import { PASSKEY_FEATURE } from '../core/passkeys.js';
 import type { Service, ServiceStatus } from '../core/model.js';
+import { usesOwnIdentity } from '../core/user-agent.js';
 
 /** Enough for any sign-in; stops a page that opens windows without end. */
 const MAX_POPUPS = 5;
@@ -10,6 +12,7 @@ const MAX_POPUPS = 5;
 interface Options {
   service: Service;
   session: Session;
+  ownUserAgent: string;
   window: BaseWindow;
   openExternal: (url: string) => void;
   onChange: () => void;
@@ -29,6 +32,8 @@ export class ServiceView {
     this.status = { loading: true, unread: 0, url: options.service.startUrl, error: null };
     this.view = new WebContentsView({ webPreferences: this.#preferences() });
     this.view.setBackgroundColor('#ffffff');
+    // Set before the first load: changing it later would reload the page.
+    if (usesOwnIdentity(options.service.startUrl)) this.contents.setUserAgent(options.ownUserAgent);
     this.#guard(this.contents);
     this.#follow();
     this.home();
@@ -75,6 +80,7 @@ export class ServiceView {
       nodeIntegration: false,
       webviewTag: false,
       safeDialogs: true,
+      disableBlinkFeatures: PASSKEY_FEATURE,
       // Outside macOS the dictionaries would be downloaded from Google.
       spellcheck: process.platform === 'darwin',
     };

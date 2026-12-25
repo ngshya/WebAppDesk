@@ -1,7 +1,7 @@
 # WebAppDesk
 
 One desktop window for your web apps, grouped in isolated workspaces.
-Version 0.1.0 is a prototype: its purpose is to check that real sign-ins work.
+Version 0.1.1 is a prototype: its purpose is to check that real sign-ins work.
 
 ## Run it
 
