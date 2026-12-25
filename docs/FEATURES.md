@@ -33,7 +33,10 @@ Status on 26 December 2026. "Tested" means covered by automatic tests.
 ## Next
 
 1. Daily use: edit services, rename and delete workspaces, return to start after inactivity, resizable bar.
-2. Resources and alerts: hibernation with last view, hours per weekday, notification filter.
+2. Resources and alerts: memory use, hibernation with last view, hours per weekday, notification filter.
+   - Memory use: total of the app always visible, detail per service on click, sorted from the largest, with "Hibernate" next to each one.
+   - Source: `app.getAppMetrics()`, joined to the pages through the process of each frame. Memory shared between processes can be counted twice, so the values are shown as estimates.
+   - Built before hibernation, to measure how much memory hibernation really frees.
 3. Privacy: Privacy mode, tray icon, PIN lock.
 4. Finishing: quick switch, downloads, find in page, spell check, backup, light and dark themes.
 5. Later: bar on top or right, sound per app, proxy, black theme, separate chat windows, mobile.
