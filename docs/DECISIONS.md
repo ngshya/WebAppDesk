@@ -56,6 +56,6 @@ Newest last. Do not rewrite an old one: add a new one that replaces it.
 | 50 | 2026-12-26 | Do not disturb replaces "Mute all" in the bar | One button for notifications and sound. It comes before every rule and never touches a call. Sound alone is still in the settings |
 | 51 | 2026-12-26 | The toolbar hides, and pushes the page down without resizing it | No space lost, no flicker, and no second view that would use more memory |
 | 52 | 2026-12-26 | A shield in the bar warns about the connection | The certificate is in the toolbar, which now hides: a warning must be seen anyway |
-| 53 | 2026-12-26 | Memory limit, a sixth of the computer from 1.5 to 4 GB. Limits decision 29: chats can sleep too | Most of the memory belongs to the sites. Measured with six services: small remedies save 17%, only sleep saves more |
+| 53 | 2026-12-26 | Memory limit, a sixth of the computer from 1.5 to 4 GB. Limits decision 29: chats can sleep too | Most of the memory belongs to the sites. Measured with seven services: small remedies save 17%, only sleep saves more |
 | 54 | 2026-12-26 | Pages left for a minute give back what they can, and pages of one site share a process | The two remedies of that 17%: from 1181 to 979 MB, with everything still open |
 | 55 | 2026-12-26 | "Low-end device" mode of Chromium is not used | It saved 50 MB more, but lowers the quality of pictures |
