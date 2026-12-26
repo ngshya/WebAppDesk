@@ -63,6 +63,4 @@ macOS and Windows are to be checked by hand.
 
 ## Next
 
-1. Signed packages with automatic updates, and an installer for Windows.
-2. Split view, sync of the settings between computers.
-3. Mobile.
+See [TODO.md](TODO.md).
