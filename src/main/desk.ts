@@ -544,7 +544,7 @@ export class Desk {
     if (page.status.error === null) for (let waited = 0; waited < NEWS_MS && this.#checking === serviceId; waited += 250) await pause(250);
     // The user opened or removed it in the meantime: it is no longer a check.
     if (this.#checking !== serviceId || this.#views.get(serviceId) !== page) return;
-    if (page.inCall) return this.#keepOpen(serviceId);
+    if (page.isPlaying) return this.#keepOpen(serviceId);
 
     // After an error the old count is still the best answer.
     const unread = page.status.error === null ? page.status.unread : asleep.unread;
@@ -585,9 +585,10 @@ export class Desk {
     this.#publish();
   }
 
+  /** Puts to sleep all but the open one, those with sound and those with unsent text. */
   async hibernateOthers(): Promise<void> {
     for (const [id, page] of [...this.#views]) {
-      if (id !== this.#config.activeServiceId && !page.inCall) await this.hibernate(id);
+      if (id !== this.#config.activeServiceId && !page.isPlaying && !await page.hasUnsentText()) await this.hibernate(id);
     }
   }
 
@@ -652,7 +653,7 @@ export class Desk {
 
   /** A call, some sound, or a page still loading. */
   #isBusy(page: ServiceView): boolean {
-    return page.inCall || page.status.audible || page.status.waking || page.status.loading;
+    return page.isPlaying || page.status.waking || page.status.loading;
   }
 
   async #checkIdle(): Promise<void> {

@@ -287,6 +287,8 @@ export interface DeskActions {
   /** Makes a new connection to the open site and reads its certificate. */
   checkCertificate(): Promise<Result>;
   hibernate(serviceId: string): Promise<void>;
+  /** Puts to sleep all but the open one, those with sound and those with unsent text. */
+  hibernateOthers(): Promise<void>;
   /** Measures memory and processor now. */
   measure(): Promise<void>;
   /** Lets the user choose an image of the computer as icon. */

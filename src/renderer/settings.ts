@@ -83,10 +83,8 @@ export function drawSettings(desk: DeskApi, getState: () => AppState): void {
       row('Look for news in sleeping services every', choice('Look for news in sleeping services every', minutes(settings.checkEvery, 'Never'), String(settings.checkEvery), (value) => save({ checkEvery: Number(value) }))),
       make('p', 'hint', 'The service opens out of sight, one at a time, reads its unread count and goes back to sleep. Never outside its notification hours.'),
       check('Blur the last view while a service wakes up', settings.blurLastView, (blurLastView) => save({ blurLastView })),
-      button('Hibernate all the others now', async () => {
-        const now = await desk.getState();
-        for (const service of now.config.services) if (service.id !== now.config.activeServiceId) await desk.hibernate(service.id);
-      }),
+      button('Hibernate all the others now', () => desk.hibernateOthers()),
+      make('p', 'hint', 'Services that play sound stay open, also when they are muted.'),
     ],
     Energy: energy,
     Backup: () => [

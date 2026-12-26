@@ -61,6 +61,7 @@ function connectBridge(desk: Desk, window: BrowserWindow): void {
     copyAddress: () => desk.copyAddress(),
     updateSettings: (change) => desk.updateSettings(change),
     checkCertificate: () => desk.checkCertificate(),
+    hibernateOthers: () => desk.hibernateOthers(),
     measure: () => desk.measure(),
     chooseIcon: onService((id) => desk.chooseIcon(id)),
     hibernate: onService((id) => desk.hibernate(id)),

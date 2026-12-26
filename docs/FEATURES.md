@@ -1,6 +1,6 @@
 # Features
 
-Status on 26 December 2026, version 0.6.1. "Tested" means covered by automatic tests on Linux.
+Status on 26 December 2026, version 0.6.2. "Tested" means covered by automatic tests on Linux.
 macOS and Windows are to be checked by hand.
 
 | Area | Feature | Status |
@@ -37,10 +37,11 @@ macOS and Windows are to be checked by hand.
 | Daily use | Spell check | Not tested |
 | Daily use | Backup and restore | Tested |
 | Look | Toolbar that appears when needed, with the address to copy | Tested |
-| Look | Sound, mute and sleep shown as icons, also in the narrow bar | Tested, except sound |
+| Look | Sound, mute and sleep shown as icons, also in the narrow bar | Tested |
 | Look | Light, dark and black; sites follow; dark colors forced on a service | Tested |
 | Look | Bar on the left, right or top, resizable, only initials when narrow | Tested |
 | Look | 13 palettes and free colors, separate for light, dark and black | Tested |
+| Sound | A service that plays sound is never put to sleep by the app | Tested with real sound |
 | Sound | Mute everything from the settings, or one service | Tested through do not disturb |
 | Calls | Microphone, camera and screen sharing on request | Refusals tested, real calls not |
 | Installation | `.deb` for Linux; from the Terminal on macOS | `.deb` installed and opened; copy to Applications on macOS tested only with stand-ins |

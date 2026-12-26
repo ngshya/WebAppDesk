@@ -512,6 +512,31 @@ test('energy saver: on battery chats sleep, favorites stay, low battery stops al
   await ui.locator('#energy').waitFor({ state: 'hidden' });
 });
 
+test('music goes on: a service that plays sound is never put to sleep', { timeout: 90_000 }, async () => {
+  await open('Site personal');
+  await inPage(site, `window.audio = new AudioContext(); window.tone = audio.createOscillator(); tone.connect(audio.destination); tone.start(); audio.resume().then(() => 1)`);
+  await until(state, (value) => value.status.sp?.audible === true, 'sound');
+  await tile('Site personal').locator('.i-sound').waitFor();
+  await open('Broken certificate');
+  // Long unused, with the shortest times, and with a memory limit far too low.
+  await call('updateService', 'sp', { hibernateAfter: 5, muted: true });
+  await call('updateSettings', { memoryLimit: 512 });
+  const skip = (minutes: number) => app.evaluate(({}, ms) => { const now = Date.now; Date.now = () => now() + ms; }, minutes * 60_000);
+  await skip(60);
+  await call('hibernateOthers');
+  await new Promise((done) => setTimeout(done, 31_000));
+  assert.equal((await state()).status.sp?.opened, true, 'still playing');
+  // The silence after a song is not enough either: the wait starts now.
+  await inPage(site, 'audio.suspend()');
+  await until(state, (value) => value.status.sp?.audible === false, 'silence');
+  await skip(4);
+  await call('hibernateOthers');
+  assert.equal((await state()).status.sp?.hibernated, true, 'asked by the user, and silent');
+  await call('updateService', 'sp', { hibernateAfter: 0, muted: false });
+  await call('updateSettings', { memoryLimit: 1536 });
+  await open('Site personal');
+});
+
 test('unread count given by the site itself, as Telegram does', async () => {
   await inPage(site, 'navigator.setAppBadge(7)');
   await until(state, (value) => value.status.sp?.unread === 7, 'badge');

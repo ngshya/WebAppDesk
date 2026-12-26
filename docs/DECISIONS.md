@@ -70,3 +70,4 @@ Newest last. Do not rewrite an old one: add a new one that replaces it.
 | 64 | 2026-12-26 | Sleeping pages are not saved whole on disk | Chromium cannot save a running page and start it again. Their files, compiled code and sign-ins are on disk already |
 | 65 | 2026-12-26 | The answer of the system to each notification is read and shown | macOS refuses those of apps that are not signed or not allowed, and says so only with an event. The list called them "shown" |
 | 66 | 2026-12-26 | `npm start` signs Electron locally on macOS | Electron comes with a signature that macOS does not accept for notifications |
+| 67 | 2026-12-26 | Sound counts as use, in any window and also when muted. The wait before sleeping starts when it ends | Music must go on while working elsewhere, also through the silence between two songs and "Hibernate all the others" |

@@ -89,7 +89,12 @@ export class ServiceView {
 
   /** Microphone or camera granted to this page, and sound playing: a call. */
   get inCall(): boolean {
-    return this.#usesMedia && this.contents.isCurrentlyAudible();
+    return this.#usesMedia && this.isPlaying;
+  }
+
+  /** Some sound, even if muted, in the page or in one of its windows. */
+  get isPlaying(): boolean {
+    return [this.contents, ...[...this.#popups].map((popup) => popup.webContents)].some((item) => !item.isDestroyed() && item.isCurrentlyAudible());
   }
 
   noteMedia(): void {
@@ -287,7 +292,12 @@ export class ServiceView {
       this.#declaredIcons = declared;
       this.#offerIcons();
     });
-    contents.on('audio-state-changed', (event) => this.#update({ audible: event.audible }));
+    contents.on('audio-state-changed', (event) => {
+      // Listening is a use: the wait before sleeping starts when the sound ends.
+      // Without this, the silence between two songs could be enough.
+      this.lastUse = Date.now();
+      this.#update({ audible: event.audible });
+    });
     contents.on('input-event', (_event, input) => {
       this.lastUse = Date.now();
       if (input.type === 'rawKeyDown' || input.type === 'keyDown') this.lastTyped = this.lastUse;
