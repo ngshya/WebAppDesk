@@ -13,7 +13,7 @@ macOS and Windows are to be checked by hand.
 | Services | New try by itself without network or after a crash | Tested; wake-up of the computer to be checked by hand |
 | Workspaces | Hours: outside them, silent and asleep | Tested |
 | Notifications | "Unread" list in the panel of the bell | Tested |
-| Look | Button for the address bar beside the open service, also Ctrl or Cmd+L | Tested |
+| Look | One button beside Home shows or hides the address, also Ctrl or Cmd+L to go to it | Button tested |
 | Installation | Releases on GitHub, installed with `npm run update` | Tested with a simulated release on Linux; to be tried on GitHub and on macOS |
 | Installation | Installers for Windows, macOS (Apple and Intel) and Linux Mint, Ubuntu, Debian in each release | Installed, opened and removed by the checks on GitHub; the warnings of macOS and Windows, only by hand |
 | Installation | Start at login | Written and removed on Linux by hand; to be checked on macOS |
@@ -51,7 +51,7 @@ macOS and Windows are to be checked by hand.
 | Daily use | Spell check | Not tested |
 | Daily use | Backup and restore | Tested |
 | Look | English, German, Spanish, French, Italian and Simplified Chinese: that of the computer, or one chosen in the settings | Tested; the translations are still to be read by native speakers |
-| Look | Toolbar that appears when needed, with the address to copy | Tested |
+| Look | Toolbar in the bar of the window, with empty space on the left to move it | Tested on Linux, except moving the window with the mouse; on macOS and Windows, only by hand |
 | Look | Sound, mute and sleep shown as icons, also in the narrow bar | Tested |
 | Look | Light, dark and black; sites follow; dark colors forced on a service | Tested |
 | Look | Bar on the left, right or top, resizable, only initials when narrow | Tested |

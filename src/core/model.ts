@@ -1,6 +1,5 @@
 /** Data model shared by the main process, the interface and the tests. */
 import type { Language } from './i18n.js';
-import type { ToolbarPlace } from './layout.js';
 import type { ThemeLook } from './palettes.js';
 import type { PowerState, Saving } from './power.js';
 
@@ -104,6 +103,8 @@ export interface Settings {
   /** Colors of each theme: the key of a palette or a color as `#rrggbb`. */
   palettes: Record<ThemeLook, string>;
   bar: BarSettings;
+  /** The address and its buttons are in the bar of the window. */
+  showAddress: boolean;
   /** Keep running, with notifications, after the window is closed. */
   keepRunning: boolean;
   /** Shortcut for Privacy mode that works in every app. */
@@ -125,8 +126,6 @@ export interface Settings {
   spellcheck: { enabled: boolean; languages: string[] };
   /** Do not disturb: null is off, 0 is until it is turned off, otherwise the end time. */
   quietUntil: number | null;
-  /** `auto` shows the toolbar only when it is needed. */
-  toolbar: 'auto' | 'fixed';
   /** Memory in MB above which the least used services sleep. 0 is no limit. */
   memoryLimit: number;
   /** Minutes in which a service just used is left alone, whatever the memory. */
@@ -201,8 +200,6 @@ export interface ServiceStatus {
   /** Other sites contacted by the same workspace whose certificate is not public. */
   otherLocalHosts: string[];
   audible: boolean;
-  /** Pages loaded since it was opened: it tells when a new one starts. */
-  loads: number;
   hibernated: boolean;
   /** Loading again: the last view is shown until the page is complete. */
   waking: boolean;
@@ -305,7 +302,7 @@ export type Result = { ok: true } | { ok: false; error: string };
 /** Requests sent by the menus to the interface. */
 export type Command = { name: 'find' | 'switch' | 'settings' | 'beside' | 'address' }
   /** The pointer reached the top edge of the page, or left it. */
-  | { name: 'edge'; near: boolean } | { name: 'edit'; serviceId: string };
+  | { name: 'edit'; serviceId: string };
 
 /** Actions of the interface. The preload script offers exactly these. */
 export interface DeskActions {
@@ -365,7 +362,8 @@ export interface DeskActions {
   /** Opens the menu with the durations of do not disturb. */
   quietMenu(): Promise<void>;
   /** `shown` moves the page down, `fixed` gives it less room, `hidden` neither. */
-  setToolbar(place: ToolbarPlace): Promise<void>;
+  /** Opens the menu of the app, where the system has no place for it. */
+  appMenu(): Promise<void>;
   /** Copies the address of the open page. */
   copyAddress(): Promise<void>;
   lock(): Promise<void>;

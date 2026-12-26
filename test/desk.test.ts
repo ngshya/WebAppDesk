@@ -4,7 +4,6 @@ import { test } from 'node:test';
 import { moveWorkspace, parseConfig } from '../src/core/config.js';
 import { sampleConfig } from './sample.js';
 import { isComplete } from '../src/core/idle.js';
-import { pageBounds, TOOLBAR_HEIGHT } from '../src/core/layout.js';
 import { chooseToSleep, type OpenPage } from '../src/core/memory.js';
 import type { Settings } from '../src/core/model.js';
 import { decideNotification, isQuiet, unreadOf, type NotificationFacts } from '../src/core/notifications.js';
@@ -56,16 +55,6 @@ test('unread count: the number given by the site wins over its title', () => {
   assert.equal(unreadOf(null, '2026 notifications policy'), 0);
 });
 
-test('the toolbar slides over without changing the size of the page', () => {
-  const bar = { position: 'left', size: 200 } as const;
-  const hidden = pageBounds(1000, 700, bar, 'hidden');
-  assert.deepEqual(hidden, { x: 200, y: 0, width: 800, height: 700 });
-  // Same size, lower place: the site does not have to lay itself out again.
-  assert.deepEqual(pageBounds(1000, 700, bar, 'shown'), { ...hidden, y: TOOLBAR_HEIGHT });
-  assert.deepEqual(pageBounds(1000, 700, bar, 'fixed'), { ...hidden, y: TOOLBAR_HEIGHT, height: 700 - TOOLBAR_HEIGHT });
-  assert.equal(pageBounds(1000, 700, { position: 'top', size: 200 }, 'hidden').y, 52);
-});
-
 test('memory limit: one at a time, quiet services first, never what was just used', () => {
   const minute = 60_000;
   const now = 1000 * minute;
@@ -102,12 +91,14 @@ test('a page that wakes up is complete when it has most of its text again', () =
 
 test('the new choices are saved, and older files get the defaults', () => {
   const old = JSON.parse(JSON.stringify(sampleConfig(ids())));
-  for (const key of ['quietUntil', 'toolbar', 'memoryLimit', 'graceAfter']) delete old.settings[key];
+  for (const key of ['quietUntil', 'showAddress', 'memoryLimit', 'graceAfter']) delete old.settings[key];
   assert.deepEqual(parseConfig(old), sampleConfig(ids()));
-  const read = parseSettings({ quietUntil: 0, toolbar: 'fixed', memoryLimit: 3072 });
-  assert.deepEqual([read.quietUntil, read.toolbar, read.memoryLimit], [0, 'fixed', 3072]);
-  const wrong = parseSettings({ quietUntil: 'x', toolbar: 'x', memoryLimit: 1 });
-  assert.deepEqual([wrong.quietUntil, wrong.toolbar, wrong.memoryLimit], [null, 'auto', 1536]);
+  const read = parseSettings({ quietUntil: 0, showAddress: true, memoryLimit: 3072 });
+  assert.deepEqual([read.quietUntil, read.showAddress, read.memoryLimit], [0, true, 3072]);
+  const wrong = parseSettings({ quietUntil: 'x', showAddress: 'x', memoryLimit: 1 });
+  assert.deepEqual([wrong.quietUntil, wrong.showAddress, wrong.memoryLimit], [null, false, 1536]);
+  // Up to 0.9.1 the toolbar was always visible, or only when needed.
+  assert.deepEqual([parseSettings({ toolbar: 'fixed' }).showAddress, parseSettings({ toolbar: 'auto' }).showAddress], [true, false]);
   // "Automatic" of version 0.5.0 becomes the new default.
   assert.equal(parseSettings({ memoryLimit: -1 }).memoryLimit, 1536);
   assert.equal(parseSettings({ graceAfter: 30 }).graceAfter, 30);

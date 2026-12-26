@@ -5,7 +5,7 @@ import { readFile } from 'node:fs/promises';
 import { dirname, extname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { app, BrowserWindow, dialog, globalShortcut, ipcMain, Menu, nativeImage, protocol, session, Tray, type IpcMainInvokeEvent } from 'electron';
-import { DEFAULT_WINDOW, MIN_WINDOW } from '../core/layout.js';
+import { DEFAULT_WINDOW, MIN_WINDOW, TITLE_BAR_HEIGHT } from '../core/layout.js';
 import { loadLanguage, resolveLanguage, t } from '../core/i18n.js';
 import type { DeskActions } from '../core/model.js';
 import { loadConfig } from '../core/store.js';
@@ -62,7 +62,7 @@ function connectBridge(desk: Desk, window: BrowserWindow): void {
     moveWorkspace: (id, beforeId) => desk.moveWorkspace(id, beforeId),
     workspaceMenu: onService((id) => buildWorkspaceMenu(desk, id)?.popup({ window })),
     quietMenu: () => buildQuietMenu(desk).popup({ window }),
-    setToolbar: (place) => desk.setToolbar(place),
+    appMenu: () => Menu.getApplicationMenu()?.popup({ window }),
     openBeside: onService((id) => desk.openBeside(id)),
     closeSplit: () => desk.closeSplit(),
     goHome: () => desk.goHome(),
@@ -140,6 +140,10 @@ async function createWindow(): Promise<Desk> {
     minWidth: MIN_WINDOW.width,
     minHeight: MIN_WINDOW.height,
     title: 'WebAppDesk',
+    // The interface draws the bar of the window, to put the toolbar in it. The
+    // system still draws its buttons: over ours on macOS, at the end elsewhere.
+    titleBarStyle: 'hidden',
+    ...(process.platform === 'darwin' ? { trafficLightPosition: { x: 14, y: 12 } } : { titleBarOverlay: { height: TITLE_BAR_HEIGHT } }),
     backgroundColor: '#EDF1F0',
     icon: join(ASSETS, 'icon.png'),
     webPreferences: {

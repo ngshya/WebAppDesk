@@ -150,7 +150,7 @@ before(async () => {
     checkEvery: null, icon: 'site', used: false, awakeOnBattery: false,
   });
   const config: Config = {
-    version: 1, activeServiceId: null, split: null, favorites: [], window: null, settings: { ...defaultSettings(), language: 'en', startWith: 'last' },
+    version: 1, activeServiceId: null, split: null, favorites: [], window: null, settings: { ...defaultSettings(), language: 'en', startWith: 'last', showAddress: true },
     workspaces: [{ id: 'w', name: 'Work', color: '#F4B942', proxy: { mode: 'direct', address: '', bypass: '' }, collapsed: false, scheduleId: null }, { id: 'p', name: 'Personal', color: '#7FD0BA', proxy: { mode: 'direct', address: '', bypass: '' }, collapsed: false, scheduleId: null }],
     services: [service('sw', 'Site work', 'w', site), service('sp', 'Site personal', 'p', site), service('bad', 'Broken certificate', 'w', secure)],
   };
@@ -716,39 +716,54 @@ test('workspaces are reordered by dragging their names', async () => {
   await until(order, (value) => value.at(-1) === second, 'moved back to the end');
 });
 
-test('the toolbar hides, comes back at the top edge, and does not resize the page', async () => {
-  const place = placeOfPage;
-  const move = (y: number) => app.evaluate(({ webContents }, [address, top]) => {
-    webContents.getAllWebContents().find((item) => item.getURL().startsWith(address as string))!.sendInputEvent({ type: 'mouseMove', x: 300, y: top as number });
-  }, [site, y] as const);
-  await ui.mouse.move(100, 600);
-  const hidden = await until(place, (bounds) => bounds?.y === 0, 'hidden');
-  await move(1);
-  const shown = await until(place, (bounds) => bounds?.y === 44, 'shown');
-  assert.deepEqual([shown?.width, shown?.height], [hidden?.width, hidden?.height]);
-  await move(200);
-  await until(place, (bounds) => bounds?.y === 0, 'hidden again');
-  // It also appears for a moment when the page loads.
-  await call('reload');
-  await until(place, (bounds) => bounds?.y === 44, 'while loading');
-  await until(place, (bounds) => bounds?.y === 0, 'after loading');
-  await call('updateSettings', { toolbar: 'fixed' });
-  await until(place, (bounds) => bounds?.y === 44 && bounds.height === hidden!.height - 44, 'always visible');
-  await call('updateSettings', { toolbar: 'auto' });
+test('the bar of the window has room to move it, and the page is under it', async () => {
+  assert.equal((await placeOfPage())?.y, 40);
+  const drag = (selector: string) => ui.locator(selector).evaluate((item) => getComputedStyle(item).getPropertyValue('app-region'));
+  // On the left, as wide as the list of the services.
+  const space = (await ui.locator('#drag').boundingBox())!;
+  assert.deepEqual([space.x, space.y, space.width, space.height], [0, 0, 236, 40]);
+  assert.equal(await drag('header'), 'drag');
+  // The rest can still be clicked.
+  for (const id of ['#app-menu', '#home', '#address', '#more', '#certificate']) assert.equal(await drag(id), 'no-drag', id);
+  // On a Mac the system draws its buttons in the empty space, and has the menu at the top of the screen.
+  if (process.platform === 'darwin') return;
+  // The buttons of the window, drawn by the system, are not over ours.
+  const [free, more] = await ui.evaluate(() => {
+    const { windowControlsOverlay } = navigator as unknown as { windowControlsOverlay: { getTitlebarAreaRect(): DOMRect } };
+    return [windowControlsOverlay.getTitlebarAreaRect().right, Math.max(...[...document.querySelectorAll('header button')].map((item) => item.getBoundingClientRect().right))];
+  });
+  assert.ok(more! <= free!, `${more} is beyond ${free}`);
+  // The menu of the app has no other place here.
+  await app.evaluate(({ Menu }) => {
+    const popup = Menu.prototype.popup;
+    Menu.prototype.popup = function run(this: Electron.Menu) { Menu.prototype.popup = popup; (globalThis as unknown as { shown: string[] }).shown = this.items.map((item) => item.label); };
+  });
+  await ui.getByRole('button', { name: 'Menu', exact: true }).click();
+  await until(() => app.evaluate(() => (globalThis as unknown as { shown?: string[] }).shown ?? []), (labels) => labels.includes('Service'), 'menu');
 });
 
-test('the address bar opens with a button beside the service, and gives the page less room', async () => {
-  const place = placeOfPage;
-  const before = await until(place, (bounds) => bounds?.y === 0, 'hidden');
+test('one button beside Home hides and shows the address, for all the services', async () => {
   const toggle = ui.getByRole('button', { name: 'Address bar' });
+  const address = ui.locator('#address');
+  assert.equal(await toggle.count(), 1);
+  if (await address.isVisible()) await toggle.click();
+  await address.waitFor({ state: 'hidden' });
+  const place = await placeOfPage();
+  // The name stays, and so does a problem with the connection.
+  assert.equal(await ui.locator('#title').isVisible(), true);
+  assert.equal(await ui.getByRole('button', { name: /not encrypted/i }).isVisible(), true);
   await toggle.click();
-  await until(place, (bounds) => bounds?.y === 44 && bounds.height === before!.height - 44, 'open');
+  await address.waitFor();
   assert.equal(await toggle.getAttribute('aria-pressed'), 'true');
-  // It stays, also after the time of the one that appears by itself.
-  await new Promise((done) => setTimeout(done, 2500));
-  assert.equal((await place())?.y, 44);
-  await toggle.click();
-  await until(place, (bounds) => bounds?.y === 0 && bounds.height === before!.height, 'closed');
+  assert.deepEqual(await placeOfPage(), place, 'the page does not move');
+  // One for all, and there is nothing to show on Home.
+  const { activeServiceId } = (await state()).config;
+  await call('goHome');
+  await until(() => toggle.isDisabled(), Boolean, 'Home');
+  await open(activeServiceId === 'sw' ? 'Site personal' : 'Site work');
+  assert.equal(await address.isVisible(), true);
+  await open(activeServiceId === 'sw' ? 'Site work' : 'Site personal');
+  assert.equal(JSON.parse(readFileSync(configPath, 'utf8')).settings.showAddress, true, 'remembered');
   // Also in the narrow bar.
   await call('updateSettings', { bar: { position: 'left', size: 68 } });
   await ui.locator('body[data-compact]').waitFor();
@@ -818,7 +833,9 @@ test('Home: what to read, favorites also in pairs, and no page in sight', async 
   await ui.getByRole('button', { name: 'Home', exact: true }).click();
   await home.waitFor();
   await until(visible, (count) => count === 0, 'no page');
-  await ui.locator('header').waitFor({ state: 'hidden' });
+  // The bar of the window stays, with nothing about a service in it.
+  await ui.locator('#title').waitFor({ state: 'hidden' });
+  assert.equal(await ui.locator('header button:visible').count(), process.platform === 'darwin' ? 0 : 1);
   assert.equal((await state()).status.sp?.opened, true, 'the services go on');
   // Never who or what.
   await inPage(site, `new Notification('Anna Secret', { body: 'private words' }); 1`);
@@ -957,9 +974,9 @@ test('the theme is chosen beside its colors', async () => {
 test('the bar moves to the top and to the right, and pages follow', async () => {
   const place = placeOfPage;
   await call('updateSettings', { bar: { position: 'top', size: 236 } });
-  await until(place, (bounds) => bounds?.x === 0 && bounds.y === 52, 'top');
+  await until(place, (bounds) => bounds?.x === 0 && bounds.y === 92, 'top');
   await call('updateSettings', { bar: { position: 'right', size: 80 } });
-  await until(place, (bounds) => bounds?.x === 0 && bounds.y === 0, 'right');
+  await until(place, (bounds) => bounds?.x === 0 && bounds.y === 40, 'right');
   await ui.locator('body[data-bar=right][data-compact]').waitFor();
   // Dragging the edge changes the width.
   const box = (await ui.locator('#edge').boundingBox())!;

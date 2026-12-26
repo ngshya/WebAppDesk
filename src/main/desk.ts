@@ -12,16 +12,17 @@ import { certificateForPage } from '../core/certificates.js';
 import { addService, addServices, addWorkspace, moveService, moveWorkspace, parseNewService, removeService, removeWorkspace, updateService, updateWorkspace } from '../core/config.js';
 import { hasFavorite, moveFavorite, removeFavorite, toggleFavorite } from '../core/favorites.js';
 import { checkForecast, idleAction, shouldCheck, sleepForecast, type CheckFacts, type IdleFacts } from '../core/idle.js';
-import { pageBounds, type Bounds, type ToolbarPlace } from '../core/layout.js';
+import { pageBounds, TITLE_BAR_HEIGHT, type Bounds } from '../core/layout.js';
 import { RateLimiter } from '../core/limiter.js';
 import { decideNavigation, isSiteOf, matchesAny } from '../core/links.js';
 import { attributeMemory, chooseToSleep } from '../core/memory.js';
 import { language, loadLanguage, resolveLanguage, t } from '../core/i18n.js';
 import type { AppState, Command, Config, Favorite, Forecast, LoginRequest, MemoryReport, NotificationRecord, Result, Service } from '../core/model.js';
 import { allowsUnread, decideNotification, isQuiet } from '../core/notifications.js';
+import { makePalette } from '../core/palettes.js';
 import { readPower, savingFor, sleepTimes, type PowerState, type Saving } from '../core/power.js';
 import { toProxyConfig, type ProxyConfig } from '../core/proxy.js';
-import { isRecord, readChoice } from '../core/read.js';
+import { isRecord } from '../core/read.js';
 import { isInsideHours } from '../core/schedule.js';
 import { parseSettings } from '../core/settings.js';
 import { closeSplit, isOnScreen, openBeside, paneBounds, RATIO_MAX, RATIO_MIN, show, type Side } from '../core/split.js';
@@ -57,7 +58,6 @@ interface PendingLogin { request: LoginRequest; key: string; answer: (user?: str
 export class Desk {
   #config: Config;
   #panelOpen = false;
-  #toolbar: ToolbarPlace = 'hidden';
   #openAtLogin = readOpenAtLogin();
   #wasOnline = true;
   #resting: string[] = [];
@@ -130,7 +130,8 @@ export class Desk {
     // With a PIN the app always starts locked.
     this.#locked = this.#pin.exists;
     nativeTheme.themeSource = this.#themeSource();
-    nativeTheme.on('updated', () => { for (const page of this.#views.values()) void page.applyDark(); });
+    this.#paintFrame();
+    nativeTheme.on('updated', () => { this.#paintFrame(); for (const page of this.#views.values()) void page.applyDark(); });
     window.on('resize', () => this.#layout());
     powerMonitor.on('lock-screen', () => { if (this.#config.settings.lockAfter > 0) this.lock(); });
     powerMonitor.on('resume', () => setTimeout(() => this.#retryAll(), AFTER_RESUME_MS));
@@ -173,7 +174,7 @@ export class Desk {
       const log = this.#sessions.get(service.workspaceId)?.certificates;
       const certificate = page && log ? certificateForPage(page.status.url, log) : null;
       status[service.id] = {
-        ...(page?.status ?? { loading: false, unread: 0, url: service.startUrl, error: null, audible: false, waking: false, loads: 0 }),
+        ...(page?.status ?? { loading: false, unread: 0, url: service.startUrl, error: null, audible: false, waking: false }),
         ...(checking || preparing ? { waking: false, loading: false, error: null } : {}),
         // While asleep, what counts is what was found at the last check.
         unread: Math.max(page?.status.unread ?? 0, asleep?.unread ?? 0),
@@ -406,10 +407,6 @@ export class Desk {
       openExternal: (url) => this.#openExternal(url),
       onChange: this.#publish,
       onNavigate: () => void this.#autoCheck(service.id),
-      onEdge: (near) => {
-        // Sent as it is: it must not bring the window to the front or take the focus.
-        if (!this.covered && this.isOnScreen(service.id) && !this.#windows.has(service.id)) this.window.webContents.send('command', { name: 'edge', near } satisfies Command);
-      },
       onFocus: (byClick) => {
         // In split view a click in a page makes it the one in use. A page that
         // has just opened can take the focus by itself: that does not count.
@@ -489,8 +486,7 @@ export class Desk {
   #layout(): void {
     if (this.window.isDestroyed()) return;
     const [width = 0, height = 0] = this.window.getContentSize();
-    const { bar, toolbar } = this.#config.settings;
-    const area = pageBounds(width, height, bar, toolbar === 'fixed' ? 'fixed' : this.#toolbar);
+    const area = pageBounds(width, height, this.#config.settings.bar);
     const { split, activeServiceId } = this.#config;
     const panes = split && paneBounds(area, split.ratio);
     /** A page being left keeps the place of the one that replaces it. */
@@ -531,13 +527,6 @@ export class Desk {
     if (this.covered) return undefined;
     const focused = [...this.#windows].find(([, own]) => own.isFocused())?.[0];
     return this.#views.get(focused ?? this.#config.activeServiceId ?? '');
-  }
-
-  setToolbar(value: unknown): void {
-    const place = readChoice<ToolbarPlace>(value, ['hidden', 'shown', 'fixed'], 'hidden');
-    if (place === this.#toolbar) return;
-    this.#toolbar = place;
-    this.#layout();
   }
 
   /** Copies the address of a service, or of the one in use. */
@@ -1387,8 +1376,18 @@ export class Desk {
     this.#checkQuiet();
     this.updatePower();
     nativeTheme.themeSource = this.#themeSource();
+    this.#paintFrame();
     for (const own of this.#sessions.values()) applySpellcheck(own.session, this.#config.settings.spellcheck);
     for (const [id, page] of this.#views) page.service = this.#service(id) ?? page.service;
+  }
+
+  /** Gives the buttons of the window, drawn by the system, the colors of the bar around them. macOS has its own. */
+  #paintFrame(): void {
+    if (process.platform === 'darwin') return;
+    const { theme, palettes } = this.#config.settings;
+    const look = !nativeTheme.shouldUseDarkColors ? 'light' : theme === 'black' ? 'black' : 'dark';
+    const colors = makePalette(look, palettes[look]);
+    this.window.setTitleBarOverlay({ color: colors.nav, symbolColor: colors['nav-ink'], height: TITLE_BAR_HEIGHT });
   }
 
   #themeSource(): typeof nativeTheme.themeSource {

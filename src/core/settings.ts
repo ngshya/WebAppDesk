@@ -13,6 +13,7 @@ export function defaultSettings(): Settings {
     theme: 'system',
     palettes: { light: 'forest', dark: 'forest', black: 'graphite' },
     bar: { position: 'left', size: 236 },
+    showAddress: false,
     keepRunning: true,
     globalShortcut: true,
     muted: false,
@@ -32,7 +33,6 @@ export function defaultSettings(): Settings {
     askDownload: false,
     startWith: 'home',
     quietUntil: null,
-    toolbar: 'auto',
     memoryLimit: 1536,
     graceAfter: 10,
     power: { mode: 'auto', sleepChatsAfter: 15, sleepOthersAfter: 5, checkEvery: 30, lowLevel: 20, lowSleepChatsAfter: 5, lowSleepOthersAfter: 5, lowCheckEvery: 60 },
@@ -79,6 +79,8 @@ export function parseSettings(value: unknown): Settings {
       position: readChoice(bar.position, ['left', 'right', 'top'], base.bar.position),
       size: readNumber(bar.size, BAR_MIN, BAR_MAX, base.bar.size),
     },
+    // Up to 0.9.1 the toolbar could be always visible.
+    showAddress: readBoolean(value.showAddress, value.toolbar === 'fixed'),
     keepRunning: readBoolean(value.keepRunning, base.keepRunning),
     globalShortcut: readBoolean(value.globalShortcut, base.globalShortcut),
     muted: readBoolean(value.muted, base.muted),
@@ -102,7 +104,6 @@ export function parseSettings(value: unknown): Settings {
     askDownload: readBoolean(value.askDownload, base.askDownload),
     startWith: readChoice(value.startWith, ['home', 'last'], base.startWith),
     quietUntil: typeof value.quietUntil === 'number' && value.quietUntil >= 0 ? value.quietUntil : null,
-    toolbar: readChoice(value.toolbar, ['auto', 'fixed'], base.toolbar),
     // Below 512 MB not even one service would stay open.
     memoryLimit: value.memoryLimit === 0 ? 0 : readNumber(value.memoryLimit, 512, 1_000_000, base.memoryLimit),
     graceAfter: readNumber(value.graceAfter, 5, 120, base.graceAfter),
