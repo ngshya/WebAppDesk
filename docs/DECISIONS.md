@@ -42,3 +42,6 @@ Newest last. Do not rewrite an old one: add a new one that replaces it.
 | 36 | 2026-12-26 | Standard Electron, without Widevine | The version with it (castLabs) is behind in security fixes and needs its own signature. Spotify cannot play music inside the app |
 | 37 | 2026-12-26 | The name stays WebAppDesk | The singular is the usual form in compound names |
 | 38 | 2026-12-26 | Unexpected errors go to `errors.log`, and tests fail if there is one | Electron's own dialog stops the whole app |
+| 39 | 2026-12-26 | On macOS the app is built on the user's own Mac | Without a paid Apple account, a downloaded app is blocked by macOS. One made on the same Mac is not |
+| 40 | 2026-12-26 | Packages are made only with tools of the system and of the Electron project | Nothing unknown takes part in what signs or builds the app |
+| 41 | 2026-12-26 | Cookie encryption stays off in the packages for now | Without a stable signature macOS would ask for the keychain password at every update |

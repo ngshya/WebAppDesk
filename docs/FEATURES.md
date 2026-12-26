@@ -1,6 +1,6 @@
 # Features
 
-Status on 26 December 2026, version 0.3.0. "Tested" means covered by automatic tests on Linux.
+Status on 26 December 2026, version 0.3.1. "Tested" means covered by automatic tests on Linux.
 macOS and Windows are to be checked by hand.
 
 | Area | Feature | Status |
@@ -34,6 +34,7 @@ macOS and Windows are to be checked by hand.
 | Look | 13 palettes and free colors, separate for light, dark and black | Tested |
 | Sound | Mute everything from the bar, or one service | Tested |
 | Calls | Microphone, camera and screen sharing on request | Refusals tested, real calls not |
+| Installation | `.deb` for Linux, installer for macOS | `.deb` installed and opened; macOS tested only with stand-ins |
 
 ## Known limits
 
@@ -53,7 +54,7 @@ macOS and Windows are to be checked by hand.
 
 ## Next
 
-0. Energy saver on battery: proposed, to be approved.
-1. Signed packages with automatic updates for macOS, Windows and Linux.
+0. Energy saver on battery: proposed, to be approved. The user chooses how often to check messages, and below which level everything sleeps.
+1. Signed packages with automatic updates, and an installer for Windows.
 2. Split view, sync of the settings between computers.
 3. Mobile.

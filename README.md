@@ -1,24 +1,36 @@
 # WebAppDesk
 
 One desktop window for your web apps, grouped in isolated workspaces.
-Version 0.3.0 has all the planned desktop features. It is not packaged or signed yet.
+Version 0.3.1 has all the planned desktop features. It is not signed by Apple or Microsoft yet.
 
-## Run it
+## Install it
 
-You need Node.js 22 or later (`node --version`).
+Quit any copy that is already open first. Services, settings and sign-ins stay when you update.
+
+**macOS.** Double-click `Install WebAppDesk.command`. The first time macOS blocks
+the file, because it comes from the web: open System Settings, Privacy &
+Security, and choose "Open Anyway". It needs Node.js 22 or later, builds the app
+on your Mac and puts it in Applications. The app itself is then not blocked.
+
+**Linux Mint, Ubuntu, Debian.** Double-click the `.deb` file.
+
+**Windows.** There is no installer yet.
+
+## Work on it
 
 ```bash
 npm install
 npm start
 ```
 
-The first start downloads Electron (over 100 MB) and can take a few minutes.
-
 ## Commands
 
 | Command | What it does |
 |---|---|
 | `npm start` | Builds and opens the app |
+| `npm run install:mac` | Builds the app and puts it in Applications |
+| `npm run package:dmg` | macOS: makes a disk image |
+| `npm run package:deb` | Linux: makes the package |
 | `npm test` | Tests the rules, in a few seconds |
 | `npm run test:e2e` | Tests the real app with local sites. Needs `openssl`. Do not run as root |
 
@@ -26,9 +38,9 @@ The first start downloads Electron (over 100 MB) and can take a few minutes.
 
 Settings, cookies and sign-ins are in the user data folder of the system:
 
-- macOS: `~/Library/Application Support/webappdesk`
-- Linux: `~/.config/webappdesk`
-- Windows: `%APPDATA%\webappdesk`
+- macOS: `~/Library/Application Support/WebAppDesk`
+- Linux: `~/.config/WebAppDesk`
+- Windows: `%APPDATA%\WebAppDesk`
 
 `config.json` holds services, workspaces and settings. `pin.json` holds the hash of the PIN, `icons` the icons of the services, `errors.log` the unexpected errors: send it when something goes wrong. To start again
 from zero, quit the app and delete the folder: you will be signed out everywhere.

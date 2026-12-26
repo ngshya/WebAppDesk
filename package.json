@@ -1,7 +1,7 @@
 {
   "name": "webappdesk",
   "productName": "WebAppDesk",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "One desktop window for your web apps, grouped in isolated workspaces.",
   "private": true,
   "type": "module",
@@ -11,12 +11,18 @@
     "start": "npm run build && electron .",
     "test": "npm run build && node --test \"dist/test/*.test.js\"",
     "test:e2e": "npm run build && node --test \"dist/test/e2e/*.e2e.js\"",
-    "prebuild": "node -e \"require(\\\"fs\\\").rmSync(\\\"dist\\\",{recursive:true,force:true})\""
+    "prebuild": "node -e \"require(\\\"fs\\\").rmSync(\\\"dist\\\",{recursive:true,force:true})\"",
+    "package": "npm run build && node scripts/package.mjs",
+    "install:mac": "npm run build && node scripts/package.mjs --install",
+    "package:dmg": "npm run build && node scripts/package.mjs --dmg",
+    "package:deb": "npm run build && node scripts/package.mjs --deb"
   },
   "engines": {
     "node": ">=22"
   },
   "devDependencies": {
+    "@electron/fuses": "^2.1.3",
+    "@electron/packager": "^20.3.1",
     "@types/node": "^24.19.5",
     "electron": "^45.8.2",
     "playwright-core": "^1.63.0",

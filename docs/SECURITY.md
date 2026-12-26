@@ -27,10 +27,10 @@ The sites are treated as untrusted: one of them could be attacked or show hostil
 ## What it does not protect from
 
 - Anyone who can use your computer account can open the app and its sign-ins. The PIN closes the app but does not encrypt the data: who can read the disk can read the sign-ins, or delete the PIN file.
-- Cookie encryption depends on the final package, which does not exist yet. Until then, treat the data folder as secret and keep the disk encrypted.
+- Cookies are not encrypted yet: it needs a signed package. Until then, treat the data folder as secret and keep the disk encrypted.
 - The certificate button uses a connection of its own, on the same network. It shows the common kinds of interception, not a program reading the screen or the memory.
 - Security fixes of Chromium arrive with Electron: update it often (`npm outdated`).
 
 ## Before giving the app to others
 
-Signed packages, automatic updates, Electron fuses (cookie encryption, no `RunAsNode`), and a check of the terms of each service.
+Signed packages, automatic updates, cookie encryption (the other Electron fuses are already set), and a check of the terms of each service.
