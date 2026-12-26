@@ -1397,6 +1397,7 @@ export class Desk {
     this.#notifications = [];
     this.#apply({ ...config, window: this.#config.window });
     this.#refresh();
+    this.#followLanguage();
     return { ok: true };
   }
 

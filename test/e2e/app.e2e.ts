@@ -944,7 +944,10 @@ test('backup: saved, refused when wrong, restored', async () => {
   writeFileSync(path, saved);
   await call('updateService', 'sw', { name: 'Changed' });
   await answerDialogs(0);
+  await call('updateSettings', { language: 'it' });
+  await until(state, (value) => value.language === 'it', 'Italian');
   assert.deepEqual(await call('importBackup'), { ok: true });
+  await until(state, (value) => value.language === 'en', 'the language of the backup');
   assert.deepEqual((await state()).config.services, config.services);
   // Sign-ins of the workspaces that stay are not touched.
   await open('Site work');
