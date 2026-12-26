@@ -1,5 +1,6 @@
 /** Menus of the app. Shortcuts act on the open service, not on the interface. */
 import { app, Menu, type MenuItemConstructorOptions } from 'electron';
+import { allowsOnePage } from '../core/catalog.js';
 import { t } from '../core/i18n.js';
 import type { Desk } from './desk.js';
 
@@ -73,7 +74,7 @@ export function buildServiceMenu(desk: Desk, serviceId: string): Menu | null {
   const alone = { left: serviceId, right: null };
   const { pair } = desk;
   // WhatsApp stops the first window when a second one is opened.
-  const single = new URL(service.startUrl).host === 'web.whatsapp.com';
+  const single = allowsOnePage(service.startUrl);
   return Menu.buildFromTemplate([
     { label: t('Open on the left'), enabled: desk.canOpenAt(serviceId, 'left'), click: () => desk.openBeside(serviceId, 'left') },
     { label: t('Open on the right'), enabled: desk.canOpenAt(serviceId, 'right'), click: () => desk.openBeside(serviceId, 'right') },

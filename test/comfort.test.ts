@@ -5,7 +5,7 @@ import { CATALOG } from '../src/core/catalog.js';
 import { parseConfig, updateService, updateWorkspace } from '../src/core/config.js';
 import { sampleConfig } from './sample.js';
 import { iconCandidates } from '../src/core/icons.js';
-import { shouldCheck, type CheckFacts } from '../src/core/idle.js';
+import { checkForecast, shouldCheck, sleepForecast, type CheckFacts, type IdleFacts } from '../src/core/idle.js';
 import { sleepTimes } from '../src/core/power.js';
 import { contrast, makePalette, middle, over, PALETTES } from '../src/core/palettes.js';
 import { matchesAny } from '../src/core/links.js';
@@ -135,4 +135,32 @@ test('a service keeps its choice of icon', () => {
 
 test('icons are not a way to other files', () => {
   assert.equal(resolveUiFile('/app', 'webappdesk://ui/icon/../main/main.js'), null);
+});
+
+test('forecast: when an open service goes to sleep, or why it does not', () => {
+  const minute = 60_000;
+  const facts: IdleFacts = { now: 100 * minute, lastUse: 90 * minute, active: false, busy: false, hibernateAfter: 30, homeAfter: 0, atStart: true };
+  const of = (change: Partial<IdleFacts>) => sleepForecast({ ...facts, ...change });
+  assert.deepEqual(of({}), { kind: 'sleep', minutes: 20 });
+  assert.deepEqual(of({ now: 100.5 * minute }), { kind: 'sleep', minutes: 20 }, 'rounded up');
+  assert.deepEqual(of({ hibernateAfter: 5 }), { kind: 'sleep', minutes: 1 }, 'late: at the next look');
+  assert.deepEqual(of({ active: true, busy: true }), { kind: 'used' });
+  assert.deepEqual(of({ busy: true }), { kind: 'busy' });
+  assert.deepEqual(of({ hibernateAfter: 0, busy: true }), { kind: 'awake' });
+  // Going back to the start page counts as a use: the wait begins again there.
+  assert.deepEqual(of({ homeAfter: 15, atStart: false }), { kind: 'sleep', minutes: 35 });
+  assert.deepEqual(of({ homeAfter: 15 }), { kind: 'sleep', minutes: 20 });
+  assert.deepEqual(of({ homeAfter: 60, atStart: false }), { kind: 'sleep', minutes: 20 });
+});
+
+test('forecast: when a sleeping service is checked, one at a time', () => {
+  const minute = 60_000;
+  const facts: CheckFacts = { now: 100 * minute, lastCheck: 90 * minute, every: 30, notify: true, open: true };
+  const of = (change: Partial<CheckFacts>, ahead = 0) => checkForecast({ ...facts, ...change }, ahead);
+  assert.deepEqual(of({}), { kind: 'check', minutes: 20 });
+  assert.deepEqual(of({ lastCheck: 0 }), { kind: 'check', minutes: 1 }, 'late');
+  assert.deepEqual(of({ lastCheck: 0 }, 3), { kind: 'check', minutes: 4 }, 'others come first');
+  assert.deepEqual(of({ every: 0 }), { kind: 'unchecked' });
+  assert.deepEqual(of({ notify: false }), { kind: 'unchecked' });
+  assert.deepEqual(of({ open: false }), { kind: 'closed' });
 });

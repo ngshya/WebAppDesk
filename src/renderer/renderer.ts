@@ -3,7 +3,7 @@
  * Text always goes through text nodes, so names and addresses typed by the user
  * or sent by a site can never become code.
  */
-import { CATALOG, type CatalogEntry } from '../core/catalog.js';
+import { allowsOnePage, CATALOG, freeName, type CatalogEntry } from '../core/catalog.js';
 import { BAR_MAX, BAR_MIN, barFrom, TOOLBAR_HEIGHT, TOP_BAR_HEIGHT, type ToolbarPlace } from '../core/layout.js';
 import { hasFavorite } from '../core/favorites.js';
 import { language, loadLanguage, locale, mark, t } from '../core/i18n.js';
@@ -11,7 +11,7 @@ import { suggestPattern } from '../core/links.js';
 import { isOnScreen, PANE_MARK, RATIO_MAX, RATIO_MIN, SPLIT_GAP } from '../core/split.js';
 import { makePalette } from '../core/palettes.js';
 import { openUntil } from '../core/schedule.js';
-import type { AppState, DeskApi, NewService, NotificationReason, Result, Service, Workspace } from '../core/model.js';
+import type { AppState, DeskApi, Forecast, NewService, NotificationReason, Result, Service, Workspace } from '../core/model.js';
 import { explain } from './certificate-text.js';
 import { button, find, make, minutes } from './dom.js';
 import { drawSettings, showTab } from './settings.js';
@@ -71,6 +71,34 @@ function code(service: Service): HTMLElement {
   return element;
 }
 
+/** Words for what happens next to a service. */
+function forecastText(next: Forecast): string {
+  switch (next.kind) {
+    case 'sleep': return next.minutes === 1 ? t('Goes to sleep in about a minute') : t('Goes to sleep in {count} minutes', { count: next.minutes });
+    case 'check': return next.minutes === 1 ? t('Looks for news in about a minute') : t('Looks for news in {count} minutes', { count: next.minutes });
+    case 'used': return t('In use: it does not go to sleep');
+    case 'busy': return t('It does not go to sleep now: it is loading, plays sound or has unsent text');
+    case 'awake': return t('It never goes to sleep by itself');
+    case 'unchecked': return t('It does not look for news while it sleeps');
+    case 'closed': return t('It does not look for news now: it is outside its hours');
+  }
+}
+
+/** Memory of an open service, or null when it is asleep or not measured yet. */
+function memoryText(serviceId: string): string | null {
+  const row = state.status[serviceId]?.opened && state.memory?.rows.find((item) => item.serviceIds.includes(serviceId));
+  if (!row) return null;
+  // Pages of the same site can share a process: their memory cannot be told apart.
+  const others = row.serviceIds.filter((id) => id !== serviceId).flatMap((id) => serviceById(id)?.name ?? []);
+  return others.length ? t('Memory: {size}, together with {names}', { size: size(row.kb), names: others.join(', ') }) : t('Memory: {size}', { size: size(row.kb) });
+}
+
+/** Adds to the title of a tile its memory and what happens next. Asked each time: it depends on the clock and on the battery. */
+async function drawForecast(tile: HTMLElement): Promise<void> {
+  const next = await desk.forecast(tile.dataset.id!);
+  tile.title = [tile.dataset.title, next && forecastText(next), next && memoryText(tile.dataset.id!)].filter(Boolean).join('\n');
+}
+
 function drawService(service: Service): HTMLElement {
   const status = state.status[service.id];
   const isActive = service.id === state.config.activeServiceId;
@@ -89,6 +117,9 @@ function drawService(service: Service): HTMLElement {
   else if (status?.audible) states.push(['sound', t('playing sound')]);
   if (status?.detached) states.push(['window', t('in its own window')]);
   if (states.length) tile.title += ` (${states.map(([, words]) => words).join(', ')})`;
+  // Kept apart: the forecast after it changes.
+  tile.dataset.title = tile.title;
+  tile.addEventListener('pointerenter', () => void drawForecast(tile));
   tile.append(code(service), make('span', 'name', service.name));
   // The words are in the title of the tile, read also by screen readers.
   if (states.length) tile.append(make('span', 'state', ...states.map(([name]) => icon(name))));
@@ -97,7 +128,10 @@ function drawService(service: Service): HTMLElement {
   if (!status?.opened) {
     // A pointer that stops here is about to click. One that passes by is not.
     let rest: ReturnType<typeof setTimeout> | undefined;
-    tile.addEventListener('pointerenter', () => { rest = setTimeout(() => void desk.prepare(service.id), 200); });
+    tile.addEventListener('pointerenter', () => {
+      // A tile drawn again is replaced without a "leave": the old one must not act.
+      rest = setTimeout(() => { if (tile.isConnected) void desk.prepare(service.id); }, 200);
+    });
     tile.addEventListener('pointerleave', () => clearTimeout(rest));
   }
 
@@ -206,6 +240,9 @@ function drawBar(): void {
     find('#groups').replaceChildren(...config.workspaces.map(drawGroup));
     if (focused) document.querySelector<HTMLElement>(`[data-id="${CSS.escape(focused)}"]`)?.focus();
   });
+  // The state may have changed the times, for example when the charger is unplugged.
+  const under = document.querySelector<HTMLElement>('.service:hover');
+  if (under) void drawForecast(under);
   whenChanged('bar', config.settings.bar, () => setBar(config.settings.bar.position, config.settings.bar.size));
 
   const count = (id: string, value: number): void => {
@@ -674,7 +711,7 @@ serviceForm.addEventListener('submit', (event) => {
     startUrl: field('startUrl').value, keep: lines(field('keep').value), auth: lines(field('auth').value),
   };
   const sent = edited === null ? desk.addService({ ...common, workspaceId: field('workspaceId').value }) : desk.updateService(edited, {
-    ...common, messages: field('messages').checked, muted: field(t('muted')).checked, forceDark: field('forceDark').checked, awakeOnBattery: field('awakeOnBattery').checked,
+    ...common, messages: field('messages').checked, muted: field('muted').checked, forceDark: field('forceDark').checked, awakeOnBattery: field('awakeOnBattery').checked,
     scheduleId: field('scheduleId').value || null, homeAfter: Number(field('homeAfter').value),
     hibernateAfter: field('hibernateAfter').value === '' ? null : Number(field('hibernateAfter').value),
     checkEvery: field('checkEvery').value === '' ? null : Number(field('checkEvery').value),
@@ -729,8 +766,9 @@ function drawPicker(): void {
       }, 'pick');
       pick.append(pickIcon(entry), make('span', '', entry.name));
       pick.dataset.name = entry.name;
-      pick.disabled = taken.has(hostOf(entry.startUrl));
-      if (pick.disabled) pick.title = t('Already in this workspace');
+      const isHere = taken.has(hostOf(entry.startUrl));
+      pick.disabled = isHere && allowsOnePage(entry.startUrl);
+      if (isHere) pick.title = t('Already in this workspace');
       pick.setAttribute('aria-pressed', String(chosen.has(entry)));
       return pick;
     })))));
@@ -748,9 +786,10 @@ find('#pick-other').addEventListener('click', () => { const workspaceId = pickWo
 find('#pick-add').addEventListener('click', () => {
   const names = new Set(services().map((item) => item.name));
   const chosen = [...picked].flatMap(([workspaceId, entries]) => [...entries].map((entry): NewService => {
-    // The same service twice: the workspace tells them apart, also in notifications.
-    const name = names.has(entry.name) ? `${entry.name} ${state.config.workspaces.find((item) => item.id === workspaceId)?.name ?? ''}`.slice(0, 60) : entry.name;
-    names.add(entry.name);
+    // The same service twice: the name tells them apart, also in notifications.
+    const isAgain = services().some((item) => item.workspaceId === workspaceId && hostOf(item.startUrl) === hostOf(entry.startUrl));
+    const name = freeName(entry.name, state.config.workspaces.find((item) => item.id === workspaceId)?.name ?? '', names, isAgain);
+    names.add(name);
     return { name, code: entry.code, workspaceId, startUrl: entry.startUrl, keep: [...entry.keep], auth: [...entry.auth] };
   }));
   void desk.addServices(chosen).then((result) => finish(pickDialog, result));

@@ -3,9 +3,9 @@ import { mkdtempSync, readdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { CATALOG } from '../src/core/catalog.js';
-import { addService, addWorkspace, moveService, parseConfig, parseNewService, removeService } from '../src/core/config.js';
-import { sampleConfig } from './sample.js';
+import { CATALOG, freeName } from '../src/core/catalog.js';
+import { addService, addWorkspace, moveService, parseConfig, parseNewService, removeService, updateService } from '../src/core/config.js';
+import { catalogService, sampleConfig } from './sample.js';
 import { matchesAny } from '../src/core/links.js';
 import type { NewService } from '../src/core/model.js';
 import { loadConfig, saveConfig } from '../src/core/store.js';
@@ -26,14 +26,37 @@ test('the default setup is valid and has WhatsApp in two workspaces', () => {
   assert.equal(new Set(whatsapp.map((item) => item.workspaceId)).size, 2);
 });
 
-test('adding a service works once per workspace, then asks for another one', () => {
+test('a site can be there several times, also in one workspace', () => {
   const start = sampleConfig(ids());
   const [work, personal] = start.workspaces.map((item) => item.id) as [string, string];
   const first = addService(start, forum(work), () => 'new-1');
   assert.deepEqual(first.result, { ok: true });
   assert.equal(first.config.services.at(-1)?.code, 'FC');
-  assert.equal(addService(first.config, forum(work), () => 'new-2').result.ok, false);
-  assert.equal(addService(first.config, forum(personal), () => 'new-2').result.ok, true);
+  const second = addService(first.config, { ...forum(work), startUrl: 'https://forum.example.com/topic/2' }, () => 'new-2');
+  assert.deepEqual(second.result, { ok: true });
+  assert.equal(addService(second.config, forum(personal), () => 'new-3').result.ok, true);
+  assert.equal(updateService(second.config, 'new-2', { startUrl: 'https://forum.example.com/home' }).result.ok, true);
+  assert.deepEqual(parseConfig(structuredClone(second.config)), second.config, 'read back from disk');
+});
+
+test('WhatsApp, which stops the first page when a second one opens, is there once per workspace', () => {
+  const start = sampleConfig(ids());
+  const [work, personal] = start.workspaces.map((item) => item.id) as [string, string];
+  const again = addService(start, catalogService('WhatsApp', work, 'Again'), () => 'new');
+  assert.equal(again.result.ok, false);
+  assert.equal(again.config, start);
+  const other = addService(start, forum(personal), () => 'new').config;
+  assert.equal(updateService(other, 'new', { startUrl: 'https://web.whatsapp.com/' }).result.ok, false);
+  const own = start.services.find((item) => item.name === 'WhatsApp work')!;
+  assert.equal(updateService(start, own.id, { name: 'Renamed' }).result.ok, true, 'it is not its own twin');
+});
+
+test('a second copy gets a name of its own', () => {
+  assert.equal(freeName('Claude', 'Work', new Set(), false), 'Claude');
+  assert.equal(freeName('Claude', 'Work', new Set(['Claude']), false), 'Claude Work');
+  assert.equal(freeName('Claude', 'Work', new Set(['Claude']), true), 'Claude 2');
+  assert.equal(freeName('Claude', 'Work', new Set(['Claude', 'Claude Work', 'Claude 2']), false), 'Claude 3');
+  assert.ok(freeName('Claude', 'W'.repeat(60), new Set(['Claude']), false).length <= 60);
 });
 
 test('bad input is refused and changes nothing', () => {

@@ -79,6 +79,7 @@ function connectBridge(desk: Desk, window: BrowserWindow): void {
     chooseIcon: onService((id) => desk.chooseIcon(id)),
     hibernate: onService((id) => desk.hibernate(id)),
     prepare: onService((id) => desk.prepare(id)),
+    forecast: onService((id) => desk.forecast(id)),
     lastView: onService((id) => desk.lastView(id)),
     detach: onService((id) => desk.detach(id)),
     attach: onService((id) => desk.attach(id)),

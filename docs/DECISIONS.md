@@ -101,3 +101,5 @@ Newest last. Do not rewrite an old one: add a new one that replaces it.
 | 95 | 2026-12-26 | The interface has several languages, and follows that of the computer unless the user chooses one | Asked by the user. English is used for the languages that are missing |
 | 96 | 2026-12-26 | The English text is the key of its translations, without a library | The code stays readable, nothing is added at run time, and a test finds what is missing or no longer used |
 | 97 | 2026-12-26 | Code, comments, documents and commits stay in English | Asked by the user |
+| 98 | 2026-12-26 | The same site can be there several times in a workspace, except WhatsApp. Replaces 4 | Asked by the user: two pages of one account are useful, such as two conversations. WhatsApp stops the first page when a second one opens |
+| 99 | 2026-12-26 | The label of a service tells when it sleeps or looks for news, with the same facts that decide it | Asked by the user. A second calculation would sooner or later say something else. It is asked when the pointer arrives, so nothing runs in the meantime. The memory limit can still put a service to sleep before |

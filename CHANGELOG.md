@@ -5,6 +5,13 @@ What changes for who uses the app. Versions are numbered as in
 
 ## [Unreleased]
 
+### Added
+- The same site can be added several times in one workspace, for example two Claude conversations. They share the sign-in. Only WhatsApp stays one per workspace: it allows one page per account.
+- With the pointer on a service, its label tells in how many minutes it goes to sleep or, if it sleeps, when it looks for news, and how much memory it uses. The times follow the charger, the battery and a low charge.
+
+### Fixed
+- In a language other than English, the changes made in "Edit" of a service were not saved.
+
 ## [0.9.0] - 2026-12-26
 
 ### Added

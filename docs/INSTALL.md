@@ -45,15 +45,17 @@ chip, "Processor" means Intel.
 Steps 3 and 4 are needed for each version installed from the `.dmg`, but not with
 [`npm run update`](#update).
 
-If "Open Anyway" is missing or asks for an administrator, use the Terminal. This
+**On a company Mac,** if "Open Anyway" is missing or asks for an administrator,
+stop here and ask who manages it: it is a rule of the company, not a fault.
+
+On your own Mac, if "Open Anyway" does not appear, use the Terminal. This
 command takes away the mark of the download, for this app only:
 
 ```bash
 xattr -dr com.apple.quarantine /Applications/WebAppDesk.app
 ```
 
-If you put it in your home, write `~/Applications/WebAppDesk.app` instead. On a
-company Mac a rule can still block it: ask who manages it.
+If you put it in your home, write `~/Applications/WebAppDesk.app` instead.
 
 **Remove it:** quit it with Cmd+Q, and move it from Applications to the Trash.
 
