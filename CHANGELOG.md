@@ -5,6 +5,8 @@ What changes for who uses the app. Versions are numbered as in
 
 ## [Unreleased]
 
+## [0.9.2] - 2026-12-26
+
 ### Changed
 - The bar of the window now holds the toolbar: no more space is lost to an empty bar. Its left part is always free, to move the window.
 - One button beside Home shows or hides the address, instead of one on the open service. The choice is remembered.
