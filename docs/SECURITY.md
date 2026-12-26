@@ -1,0 +1,43 @@
+# Security
+
+The sites are treated as untrusted: one of them could be attacked or show hostile adverts.
+
+| Problem | Protection |
+|---|---|
+| A page tries to reach the computer | Sandbox always on, no Node, and only a one-way channel for notifications in the pages of services |
+| A page sends false notifications | Text only, cut to a length, at most 20 in 10 seconds; accepted only from the main page or the background worker of a service |
+| A page pretends to be the interface | Each message is accepted only from the exact page of the interface |
+| Hostile text in names or titles | Always written as text, and the interface runs only its own files |
+| The interface reads other files | Private address with two allowed folders, no `file://` |
+| Links that open files or programs | Only http, https, mail and phone leave the app; at most 10 in 10 seconds |
+| Fake sign-in windows | Their title always starts with the real site |
+| Permissions | All denied except notifications, copy and full screen; microphone, camera and screen are asked |
+| Dangerous downloads | Clean names, no overwriting, programs never opened from the app, at most 20 in a minute |
+| Guessing the PIN | Slow hash; after 5 mistakes a wait that doubles up to 1 hour, also after a restart |
+| Locked app | The interface receives no names, addresses or notifications, and every other action is refused |
+| Malformed icons | Opened only in the sandbox of the page they come from |
+| Proxy | A wrong address is refused, never ignored; pages wait until the proxy is set |
+| Wrong certificates | Refused, with no way to continue |
+| Passkeys | Refused, never read or stored |
+| Personal certificates | Never sent to a site |
+| Damaged or modified settings | Checked field by field; the damaged file is kept aside |
+| Crash while saving | Written to a temporary file first |
+| Two copies of the app | The second one only shows the first |
+
+## What it does not protect from
+
+- Anyone who can use your computer account can open the app and its sign-ins. The PIN closes the app but does not encrypt the data: who can read the disk can read the sign-ins, or delete the PIN file.
+- Cookies are not encrypted yet: it needs a signed package. Until then, treat the data folder as secret and keep the disk encrypted.
+- The certificate button uses a connection of its own, on the same network. It shows the common kinds of interception, not a program reading the screen or the memory.
+- Security fixes of Chromium arrive with Electron: update it often (`npm outdated`).
+
+## Releases
+
+- Only the last job of a release can write in the repository. All the others can only read.
+- Actions of GitHub are pinned to a commit, and libraries to the lock file. Dependabot proposes the updates.
+- The Windows installer writes only in the folders and settings of the present user.
+- `npm run update` compares each file with `SHA256SUMS`. This finds a broken download, not a stolen GitHub account: for that, signed packages are needed.
+
+## Before giving the app to others
+
+Signed packages, automatic updates, cookie encryption (the other Electron fuses are already set), and a check of the terms of each service.

@@ -1,0 +1,39 @@
+{
+  "name": "webappdesk",
+  "productName": "WebAppDesk",
+  "version": "0.9.0",
+  "description": "One desktop window for your web apps, grouped in isolated workspaces.",
+  "author": "Shuyi Yang",
+  "repository": "github:ngshya/WebAppDesk",
+  "private": true,
+  "type": "module",
+  "main": "dist/src/main/main.js",
+  "scripts": {
+    "build": "tsc -p . && node scripts/copy-assets.mjs",
+    "start": "npm run build && node scripts/sign-dev.mjs && electron .",
+    "test": "npm run build && node --test \"dist/test/*.test.js\" \"scripts/*.test.mjs\"",
+    "test:e2e": "npm run build && node --test \"dist/test/e2e/*.e2e.js\"",
+    "prebuild": "node -e \"require(\\\"fs\\\").rmSync(\\\"dist\\\",{recursive:true,force:true})\"",
+    "package": "npm run build && node scripts/package.mjs",
+    "install:mac": "npm run build && node scripts/package.mjs --install",
+    "package:dmg": "npm run build && node scripts/package.mjs --dmg",
+    "package:deb": "npm run build && node scripts/package.mjs --deb",
+    "package:zip": "npm run build && node scripts/package.mjs --zip",
+    "package:mac": "npm run build && node scripts/package.mjs --zip --dmg",
+    "package:setup": "npm run build && node scripts/package.mjs --setup",
+    "smoke": "node scripts/smoke.mjs",
+    "release:check": "node scripts/release.mjs check",
+    "update": "node scripts/update.mjs"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "devDependencies": {
+    "@electron/fuses": "^2.1.3",
+    "@electron/packager": "^20.3.1",
+    "@types/node": "^24.19.5",
+    "electron": "^45.8.2",
+    "playwright-core": "^1.63.0",
+    "typescript": "^5.9.3"
+  }
+}
