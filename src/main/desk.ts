@@ -27,6 +27,7 @@ import { parseSettings } from '../core/settings.js';
 import { closeSplit, isOnScreen, openBeside, paneBounds, RATIO_MAX, RATIO_MIN, show, type Side } from '../core/split.js';
 import { saveConfig } from '../core/store.js';
 import { cleanUserAgent } from '../core/user-agent.js';
+import { within } from '../core/wait.js';
 import { checkCertificate } from './certificate-check.js';
 import { Downloads } from './downloads.js';
 import { Icons } from './icons.js';
@@ -79,8 +80,8 @@ export class Desk {
   readonly #onScreen = new Set<Notification>();
   #refused = false;
   #lastNotification = 0;
-  /** Page left a moment ago: it stays visible, under the new one, for its picture. */
-  #leaving: string | null = null;
+  /** Pages left a moment ago: they stay visible, under the new one, for their picture. */
+  readonly #leaving = new Set<string>();
   #logins: PendingLogin[] = [];
   #lastLogin = 0;
   readonly #credentials = new Map<string, { user: string; password: string }>();
@@ -216,9 +217,10 @@ export class Desk {
       if (this.window.isDestroyed()) return;
       this.#layout();
       this.#applySound();
-      this.window.webContents.send('state', this.state());
+      const state = this.state();
+      this.window.webContents.send('state', state);
       // The app icon shows the total, where the system supports it.
-      const unread = Object.values(this.state().status).reduce((total, item) => total + item.unread, 0);
+      const unread = Object.values(state.status).reduce((total, item) => total + item.unread, 0);
       app.setBadgeCount(this.covered ? 0 : unread);
     }, 40);
   };
@@ -366,9 +368,9 @@ export class Desk {
     if (!page || this.covered || this.#windows.has(serviceId)) return;
     // Reading is a use too, and leaves no other trace: the wait starts now.
     page.lastUse = Date.now();
-    this.#leaving = serviceId;
-    await Promise.race([this.#picture(serviceId, page), new Promise((done) => setTimeout(done, 400))]);
-    if (this.#leaving === serviceId) this.#leaving = null;
+    this.#leaving.add(serviceId);
+    await within(400, this.#picture(serviceId, page), undefined);
+    this.#leaving.delete(serviceId);
     this.#layout();
   }
 
@@ -511,7 +513,7 @@ export class Desk {
       const bounds = placeOf(id);
       const active = this.isOnScreen(id);
       const checking = id === this.#checking;
-      const visible = !covered && (checking || (!this.#panelOpen && ((active && page.status.error === null) || id === this.#leaving)));
+      const visible = !covered && (checking || (!this.#panelOpen && ((active && page.status.error === null) || this.#leaving.has(id))));
       // A page that wakes up leaves only one pixel in the corner of the window.
       // Completely outside, the browser would treat it as hidden and give it no
       // size, and many sites draw nothing until they are seen. Meanwhile the
@@ -520,7 +522,7 @@ export class Desk {
       page.view.setBounds(page.status.waking || checking ? aside : bounds);
       page.view.setVisible(visible);
       // Only while the old page is still there: each call redraws the window.
-      if (visible && id === activeServiceId && this.#leaving) this.window.contentView.addChildView(page.view);
+      if (visible && id === activeServiceId && this.#leaving.size > 0) this.window.contentView.addChildView(page.view);
     }
   }
 
@@ -617,7 +619,7 @@ export class Desk {
     const { url, unread } = page.status;
     if (this.isOnScreen(serviceId) && !this.covered && !this.#panelOpen && this.window.isVisible()) {
       // A page that does not answer must not stop the others from sleeping.
-      await Promise.race([this.#picture(serviceId, page), new Promise((done) => setTimeout(done, 1500))]);
+      await within(1500, this.#picture(serviceId, page), undefined);
     }
     // The address is always the latest, even when the picture is older.
     this.#lastViews.set(serviceId, { image: this.#lastViews.get(serviceId)?.image ?? null, url, length: await page.textLength() });
@@ -750,7 +752,7 @@ export class Desk {
     this.#hibernated.set(serviceId, { at: Date.now(), unread });
     // Many sites do not announce what arrived before they were opened.
     const announced = this.#notifications.some((item) => item.id > before && item.serviceId === serviceId);
-    if (unread > asleep.unread && !announced) this.#announce(service, '', `${unread} unread`, () => undefined);
+    if (unread > asleep.unread && !announced) this.#announce(service, '', t('{count} unread', { count: unread }), () => undefined);
     this.#publish();
   }
 
@@ -762,7 +764,9 @@ export class Desk {
     const service = this.#service(serviceId);
     if (!service?.used || this.covered || this.#views.has(serviceId)) return;
     // This costs nearly nothing, so it is done in any case.
-    this.#session(service.workspaceId).session.preconnect({ url: service.startUrl, numSockets: 2 });
+    const own = this.#session(service.workspaceId);
+    // Never before the proxy is set: the connection would go out without it.
+    void own.ready.then(() => own.session.preconnect({ url: service.startUrl, numSockets: 2 }), () => undefined);
     if (this.#checking || this.#saving !== 'normal' || !this.#hibernated.has(serviceId)) return;
     this.#checking = serviceId;
     this.#isPreparing = true;
@@ -1114,7 +1118,7 @@ export class Desk {
   }
 
   #afterCover(): void {
-    this.#leaving = null;
+    this.#leaving.clear();
     this.stopFind();
     // At once, without waiting for the next publication.
     this.#layout();

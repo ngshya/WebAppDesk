@@ -222,6 +222,7 @@ const words: Dictionary = {
   '1 hour': '1 小时',
   '{count} hours': '{count} 小时',
   '{name}, {count} unread': '{name}，{count} 条未读',
+  '{count} unread': '{count} 条未读',
   'looking for news': '正在检查新消息',
   'asleep': '休眠中',
   'muted': '已静音',

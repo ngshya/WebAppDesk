@@ -1,6 +1,6 @@
 /** Entry point: one window, one bridge, safe defaults. */
 import { randomUUID } from 'node:crypto';
-import { appendFileSync } from 'node:fs';
+import { statSync, writeFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { dirname, extname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -202,7 +202,10 @@ function logError(error: unknown): void {
   const text = error instanceof Error ? error.stack ?? error.message : String(error);
   console.error(text);
   try {
-    appendFileSync(join(app.getPath('userData'), 'errors.log'), `${new Date().toISOString()} ${text}\n`, { mode: 0o600 });
+    const path = join(app.getPath('userData'), 'errors.log');
+    // It starts again when it is long: an error that repeats must not fill the disk.
+    const isLong = (statSync(path, { throwIfNoEntry: false })?.size ?? 0) > 1_000_000;
+    writeFileSync(path, `${new Date().toISOString()} ${text}\n`, { mode: 0o600, flag: isLong ? 'w' : 'a' });
   } catch {
     // The disk may be full: there is nowhere else to write it.
   }

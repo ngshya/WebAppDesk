@@ -14,6 +14,12 @@ What changes for who uses the app. Versions are numbered as in
 
 ### Fixed
 - In a language other than English, the changes made in "Edit" of a service were not saved.
+- A page that is stuck no longer keeps the other services awake, and "Hibernate" closes it. Before, only quitting the app did.
+- With a proxy, the connection prepared while the pointer rests on a service waits until the proxy is set.
+- The notification with the number of unread messages, after a check, is in the language of the app.
+
+### Changed
+- `errors.log` starts again when it reaches 1 MB, and the icon of a site is no longer read past its limit of size.
 
 ## [0.9.0] - 2026-12-26
 

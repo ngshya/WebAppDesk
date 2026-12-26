@@ -451,6 +451,30 @@ test('hibernation: the page goes away, its last view stays, and it comes back wh
   await ui.locator('.last-view:not([hidden])').waitFor({ state: 'detached' });
 });
 
+test('a page that is stuck does not keep the others awake, and can be closed', { timeout: 60_000 }, async () => {
+  await call('hibernate', 'sw');
+  await open('Site personal');
+  await inPage(site, `location.href = '/deep'`);
+  await until(urls, (list) => list.includes(`${site}/deep`), 'inner page');
+  // Opened now, so that it is asked after the one that is stuck.
+  await open('Site work');
+  await open('Broken certificate');
+  const others = (await urls()).filter((url) => url.startsWith(site)).length;
+  await inPage(`${site}/deep`, 'setTimeout(() => { for (;;); }, 50); 1');
+  await new Promise((done) => setTimeout(done, 200));
+  await call('hibernateOthers');
+  let value = await state();
+  assert.equal(value.status.sw?.hibernated, true, 'the other one sleeps');
+  assert.equal(value.status.sp?.opened, true, 'it may hold unsent text: only the user closes it');
+  await call('hibernate', 'sp');
+  value = await state();
+  assert.equal(value.status.sp?.hibernated, true);
+  await until(urls, (list) => list.filter((url) => url.startsWith(site)).length === others - 2, 'closed');
+  await open('Site work');
+  await open('Site personal');
+  await until(state, (next) => next.status.sp?.waking === false && next.status.sw?.waking === false, 'both awake');
+});
+
 test('memory in use is shown for each open service', async () => {
   await call('measure');
   const value = await until(state, (item) => Boolean(item.memory?.rows.length), 'memory');

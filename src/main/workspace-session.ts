@@ -49,9 +49,9 @@ interface Options {
   spellcheck: Settings['spellcheck'];
   onDownload: (item: DownloadItem) => void;
   onMedia: (contents: WebContents) => void;
-  /** Whether a notification that did not pass through the page may be shown. */
   /** A background worker of a site wants to show a notification or a count. */
   onWorker: (scope: string, channel: 'page-notification' | 'page-badge', data: unknown, reply: (id: unknown) => void) => void;
+  /** Whether a notification that did not pass through the page may be shown. */
   allowsUnread: (contents: WebContents | null, origin: string) => boolean;
 }
 

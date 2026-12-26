@@ -222,6 +222,7 @@ const words: Dictionary = {
   '1 hour': '1 heure',
   '{count} hours': '{count} heures',
   '{name}, {count} unread': '{name}, {count} non lus',
+  '{count} unread': '{count} non lus',
   'looking for news': 'cherche du nouveau',
   'asleep': 'en veille',
   'muted': 'son coupé',
