@@ -1,0 +1,76 @@
+# Features
+
+"Tested" means covered by automatic tests on Linux.
+macOS and Windows are to be checked by hand.
+
+| Area | Feature | Status |
+|---|---|---|
+| Services | 28 ready-made services, plus any other site | Tested; all the new ones opened by hand, without signing in |
+| Services | Chosen from a list, several at once and for more than one workspace; other sites with an "Advanced" part | Tested |
+| Services | Split view: two side by side, on the side chosen from the menu, with a line to drag | Tested |
+| Services | "Always awake" also after a restart | Tested |
+| Services | New try by itself without network or after a crash | Tested; wake-up of the computer to be checked by hand |
+| Workspaces | Hours: outside them, silent and asleep | Tested |
+| Notifications | "Unread" list in the panel of the bell | Tested |
+| Look | Button for the address bar beside the open service, also Ctrl or Cmd+L | Tested |
+| Installation | Releases on GitHub, installed with `npm run update` | Tested with a simulated release on Linux; to be tried on GitHub and on macOS |
+| Installation | Start at login | Written and removed on Linux by hand; to be checked on macOS |
+| Home | What to read, favorites (one service or a pair side by side), memory and hours; shown at start, if wanted | Tested |
+| Services | Edit name, initials, address and patterns; remove | Tested |
+| Services | Reorder inside a workspace by dragging | Rule tested, dragging not |
+| Services | Return to the start page after a time without use | Rule tested |
+| Workspaces | Any number, free names and colors, separate sign-ins, rename, delete with their data | Tested |
+| Services | Icon of the site, initials, or an image of the user | Tested |
+| Workspaces | Reorder by dragging or from the menu | Tested |
+| Workspaces | Collapse, with the total of unread messages | Tested |
+| Workspaces | Proxy: of the computer, none, fixed, PAC file; password asked and never saved | Fixed proxy with password tested |
+| Links | Stay, sign-in, default browser, blocked | Tested |
+| Security | HTTPS certificate button | Tested; intercepted traffic seen live, public certificates seen on a Mac |
+| Resources | Page loaded only at the first click | Tested |
+| Resources | Real memory and processor use, total and per service, and whether the graphics card is used | Tested on Linux; on macOS only the reading of the numbers |
+| Resources | Sleeping services checked for news from time to time | Tested by hand from the menu; the timer only as a rule |
+| Resources | Hibernation by hand or after a time, last view until the page is complete | Tested; the timer only as a rule |
+| Resources | Memory limit of 1.5 GB: one service at a time sleeps, chats last, never those just used | Rule tested, seen working with seven real sites |
+| Resources | Fast wake-up: files and compiled code on disk, start when the pointer rests on a service | Tested; times measured with real sites, without signing in |
+| Energy | Energy saver on battery, times and lowest charge chosen by the user, favorites always awake | Tested with a simulated battery; to be checked on a laptop |
+| Notifications | On or off per service, hours per weekday | Tested |
+| Notifications | Filter by words, for all services or one | Tested |
+| Notifications | List with the reason of each decision | Tested |
+| Notifications | A click opens the service and the chat | Not tested |
+| Notifications | Test button, and a warning when the system refuses them | Tested with a simulated refusal; to be checked on a Mac |
+| Notifications | Do not disturb, with a duration | Tested |
+| Notifications | Unread count from the icon number or the title | Tested; on Telegram only with a count made by hand |
+| Privacy | Privacy mode from the bar, the menu, the system bar and a global shortcut | Button tested, the others not |
+| Privacy | PIN, lock after a time without use, fingerprint on macOS | PIN tested, timer and fingerprint not |
+| Windows | Service in its own window, copy of a page in a new window | First one tested |
+| Daily use | Quick switch, find in page, downloads, zoom, right-click menu | First three tested |
+| Daily use | Spell check | Not tested |
+| Daily use | Backup and restore | Tested |
+| Look | Toolbar that appears when needed, with the address to copy | Tested |
+| Look | Sound, mute and sleep shown as icons, also in the narrow bar | Tested |
+| Look | Light, dark and black; sites follow; dark colors forced on a service | Tested |
+| Look | Bar on the left, right or top, resizable, only initials when narrow | Tested |
+| Look | 13 palettes and free colors, separate for light, dark and black | Tested |
+| Sound | A service that plays sound is never put to sleep by the app | Tested with real sound |
+| Sound | Mute everything from the settings, or one service | Tested through do not disturb |
+| Calls | Microphone, camera and screen sharing on request | Refusals tested, real calls not |
+| Installation | `.deb` for Linux; from the Terminal on macOS | `.deb` installed and opened; copy to Applications on macOS tested only with stand-ins |
+
+## Known limits
+
+- Services never opened receive no messages. Sleeping ones find them at the next check.
+- No passkeys, fingerprint or security keys to sign in to sites. An account that accepts nothing else cannot be used.
+- A copy of a page in a new window is not possible with WhatsApp: it allows one window per account.
+- Volume can only be on or off: the browser engine offers no level per page.
+- "Black" is a look of the app. Sites only know light and dark.
+- After leaving a service through a redirect, links stay in the window until "Back to start".
+- Unread counts exist only for sites that give them, on their icon or in their title.
+- No sites that need a personal certificate.
+
+- Spotify cannot play music inside the app: it needs a copy protection that standard Electron does not have.
+- WeChat does not allow the web version for every account.
+- After a restart, services that are not on the screen and have no "Always awake" receive messages only at the periodic checks, or once opened.
+
+## Next
+
+See [TODO.md](TODO.md).

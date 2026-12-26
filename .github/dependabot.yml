@@ -1,0 +1,18 @@
+# Security fixes of Chromium arrive with Electron: this is what keeps them coming.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    target-branch: develop
+    schedule:
+      interval: weekly
+    groups:
+      # Everything but Electron in one pull request.
+      tools:
+        patterns: ["*"]
+        exclude-patterns: [electron]
+  - package-ecosystem: github-actions
+    directory: /
+    target-branch: develop
+    schedule:
+      interval: monthly
