@@ -1,7 +1,7 @@
 # WebAppDesk
 
 One desktop window for your web apps, grouped in isolated workspaces.
-Version 0.1.1 is a prototype: its purpose is to check that real sign-ins work.
+Version 0.2.0 has all the planned desktop features. It is not packaged or signed yet.
 
 ## Run it
 
@@ -30,7 +30,7 @@ Settings, cookies and sign-ins are in the user data folder of the system:
 - Linux: `~/.config/webappdesk`
 - Windows: `%APPDATA%\webappdesk`
 
-`config.json` holds only services, workspaces and window size. To start again
+`config.json` holds services, workspaces and settings. `pin.json` holds the hash of the PIN. To start again
 from zero, quit the app and delete the folder: you will be signed out everywhere.
 
 ## Code map
@@ -42,3 +42,18 @@ from zero, quit the app and delete the folder: you will be signed out everywhere
 | `src/renderer` | The interface |
 | `test` | Tests of the rules, and `test/e2e` for the real app |
 | `docs` | [Features](docs/FEATURES.md), [decisions](docs/DECISIONS.md), [security](docs/SECURITY.md) |
+
+## Shortcuts
+
+Ctrl instead of Cmd on Windows and Linux.
+
+| Keys | Action |
+|---|---|
+| Cmd+K | Switch to a service |
+| Cmd+1 to 9 | Open a service by its position |
+| Cmd+F | Find in page |
+| Cmd+R, Cmd+Shift+H | Reload, back to start |
+| Cmd+Shift+P | Privacy mode |
+| Cmd+Option+Shift+P | Privacy mode from any app (Ctrl+Alt+Shift+P elsewhere) |
+| Cmd+Shift+L | Lock, when there is a PIN |
+| Cmd+, | Settings |

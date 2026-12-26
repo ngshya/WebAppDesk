@@ -3,8 +3,8 @@ import { isSiteOf } from './links.js';
 
 export type PermissionDecision = 'allow' | 'ask' | 'deny';
 
-/** Harmless, and expected by every chat app. */
-const ALLOWED: ReadonlySet<string> = new Set(['notifications', 'clipboard-sanitized-write', 'fullscreen']);
+/** Harmless, or followed by a choice of the user, as for sharing the screen. */
+const ALLOWED: ReadonlySet<string> = new Set(['notifications', 'clipboard-sanitized-write', 'fullscreen', 'display-capture']);
 /** Microphone and camera: the user is asked once per run. */
 const ASKED: ReadonlySet<string> = new Set(['media']);
 

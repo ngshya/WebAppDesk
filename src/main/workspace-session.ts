@@ -1,15 +1,34 @@
 /** One isolated browser session for each workspace. */
-import { dialog, session, systemPreferences, type BaseWindow, type Session } from 'electron';
+import { desktopCapturer, dialog, session, systemPreferences, type BaseWindow, type DownloadItem, type Session, type WebContents } from 'electron';
 import { CertificateLog, describeCertificate } from '../core/certificates.js';
-import type { Service } from '../core/model.js';
+import { isSiteOf } from '../core/links.js';
+import type { Service, Settings } from '../core/model.js';
 import { withoutPasskeys } from '../core/passkeys.js';
 import { decidePermission } from '../core/permissions.js';
+import type { ProxyConfig } from '../core/proxy.js';
 import { GOOGLE_SIGN_IN } from '../core/user-agent.js';
 import { USE_CHROMIUM_RESULT } from './certificate-check.js';
 
 export interface WorkspaceSession {
   readonly session: Session;
   readonly certificates: CertificateLog;
+  /** Ends when the proxy is set. Nothing may be loaded before. */
+  ready: Promise<void>;
+}
+
+/** Changes the proxy and drops the connections made without it. */
+export function applyProxy(own: WorkspaceSession, proxy: ProxyConfig): void {
+  own.ready = own.session.setProxy(proxy).then(() => own.session.closeAllConnections());
+}
+
+/** Turns the spell checker on or off. */
+export function applySpellcheck(own: Session, choice: Settings['spellcheck']): void {
+  own.setSpellCheckerEnabled(choice.enabled);
+  // macOS finds the language by itself. Elsewhere this downloads dictionaries,
+  // so it happens only after the user has chosen them.
+  if (process.platform !== 'darwin' && choice.enabled) {
+    own.setSpellCheckerLanguages(choice.languages.filter((code) => own.availableSpellCheckerLanguages.includes(code)));
+  }
 }
 
 interface Options {
@@ -21,12 +40,24 @@ interface Options {
   /** Current services of the workspace: they can change while the app runs. */
   services: () => Service[];
   onCertificate: () => void;
+  proxy: ProxyConfig;
+  spellcheck: Settings['spellcheck'];
+  onDownload: (item: DownloadItem) => void;
+  onMedia: (contents: WebContents) => void;
+  /** Whether a notification that did not pass through the page may be shown. */
+  allowsUnread: (contents: WebContents | null, origin: string) => boolean;
 }
 
 export function createWorkspaceSession(options: Options): WorkspaceSession {
   // "persist:" keeps cookies and sign-ins on disk, in a folder of its own.
   const own = session.fromPartition(`persist:workspace-${options.workspaceId}`);
   const certificates = new CertificateLog();
+  const result: WorkspaceSession = { session: own, certificates, ready: Promise.resolve() };
+  applyProxy(result, options.proxy);
+  applySpellcheck(own, options.spellcheck);
+  // The same session is prepared again after a backup is restored.
+  own.removeAllListeners('will-download');
+  own.on('will-download', (_event, item) => options.onDownload(item));
   own.setUserAgent(options.userAgent);
 
   // Google accepts the real identity on its sign-in pages, not the cleaned one.
@@ -52,13 +83,13 @@ export function createWorkspaceSession(options: Options): WorkspaceSession {
   const refused = new Set<string>();
 
   // Asked when a page uses a feature.
-  own.setPermissionRequestHandler((_contents, permission, callback, details) => {
+  own.setPermissionRequestHandler((contents, permission, callback, details) => {
     const origin = 'securityOrigin' in details && details.securityOrigin ? details.securityOrigin : details.requestingUrl;
     const decision = decidePermission(permission, origin, keep());
     if (decision !== 'ask') return callback(decision === 'allow');
 
     const kinds = 'mediaTypes' in details ? [...(details.mediaTypes ?? [])].sort() : [];
-    // Without a kind it is a screen or tab capture: not offered in this version.
+    // Without a kind it is an old way to record the screen without asking.
     if (kinds.length === 0) return callback(false);
     const host = new URL(origin).host;
     const key = `${host} ${kinds.join('+')}`;
@@ -69,13 +100,17 @@ export function createWorkspaceSession(options: Options): WorkspaceSession {
       answers.set(key, answer);
     }
     void answer.then((granted) => {
-      if (!granted) refused.add(host);
+      if (granted) options.onMedia(contents);
+      else refused.add(host);
       callback(granted);
     }, () => callback(false));
   });
 
   // Asked when a page only wants to know whether it could use a feature.
-  own.setPermissionCheckHandler((_contents, permission, origin) => {
+  own.setPermissionCheckHandler((contents, permission, origin) => {
+    // Pages use the app's own notifications (see page-preload). What arrives
+    // here comes from frames and background workers.
+    if (permission === 'notifications' && !options.allowsUnread(contents, origin)) return false;
     const decision = decidePermission(permission, origin, keep());
     return decision === 'allow' || (decision === 'ask' && !refused.has(new URL(origin).host));
   });
@@ -83,7 +118,14 @@ export function createWorkspaceSession(options: Options): WorkspaceSession {
   // USB, serial, HID and Bluetooth devices are never offered to web pages.
   own.setDevicePermissionHandler(() => false);
 
-  return { session: own, certificates };
+  // Screen sharing: the system shows its own list, or the app a simple one.
+  own.setDisplayMediaRequestHandler((request, callback) => {
+    const host = isSiteOf(request.securityOrigin, keep()) ? new URL(request.securityOrigin).host : null;
+    if (!host) return callback({});
+    askForScreen(options.window, host).then((video) => callback(video ? { video } : {}), () => callback({}));
+  }, { useSystemPicker: true });
+
+  return result;
 }
 
 /** Asks the user, then macOS, for microphone or camera. */
@@ -104,4 +146,14 @@ async function askForMedia(window: BaseWindow, host: string, kinds: string[]): P
     if (!(await systemPreferences.askForMediaAccess(kind === 'video' ? 'camera' : 'microphone'))) return false;
   }
   return true;
+}
+
+/** Lets the user choose what to share, where the system has no list. */
+async function askForScreen(window: BaseWindow, host: string): Promise<Electron.DesktopCapturerSource | null> {
+  const sources = (await desktopCapturer.getSources({ types: ['screen', 'window'], thumbnailSize: { width: 0, height: 0 } })).slice(0, 12);
+  const { response } = await dialog.showMessageBox(window, {
+    type: 'question', message: `What do you want to share with ${host}?`,
+    buttons: ['Cancel', ...sources.map((source) => source.name.slice(0, 60))], defaultId: 0, cancelId: 0,
+  });
+  return sources[response - 1] ?? null;
 }

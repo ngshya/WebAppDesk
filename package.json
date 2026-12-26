@@ -1,7 +1,7 @@
 {
   "name": "webappdesk",
   "productName": "WebAppDesk",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "One desktop window for your web apps, grouped in isolated workspaces.",
   "private": true,
   "type": "module",

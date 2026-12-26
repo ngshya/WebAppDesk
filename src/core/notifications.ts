@@ -1,0 +1,68 @@
+/** Decides what happens to a notification. */
+import { matchesText } from './filter.js';
+import type { NotificationReason, Service, Settings } from './model.js';
+import { isOpen } from './schedule.js';
+
+export interface NotificationFacts {
+  title: string;
+  body: string;
+  service: Pick<Service, 'id' | 'notify' | 'scheduleId' | 'muted'>;
+  settings: Settings;
+  privacy: boolean;
+  locked: boolean;
+  now: Date;
+}
+
+export interface NotificationDecision {
+  show: boolean;
+  silent: boolean;
+  highlight: boolean;
+  /** Show only which service it is, not who writes or what. */
+  hideText: boolean;
+  reason: NotificationReason;
+}
+
+/** Hours of the service. Hours deleted in the meantime mean "always". */
+function insideHours({ service, settings, now }: NotificationFacts): boolean {
+  const schedule = settings.schedules.find((item) => item.id === service.scheduleId);
+  return !schedule || isOpen(schedule, now);
+}
+
+/** Order of importance: Privacy mode, the service, the filter, the hours. */
+export function decideNotification(facts: NotificationFacts): NotificationDecision {
+  const { service, settings, locked } = facts;
+  const drop = (reason: NotificationReason): NotificationDecision =>
+    ({ show: false, silent: true, highlight: false, hideText: false, reason });
+  if (facts.privacy) return drop('privacy');
+  if (!service.notify) return drop('service');
+
+  let silent = settings.muted || service.muted;
+  let highlight = false;
+  let anytime = false;
+  const text = `${facts.title}\n${facts.body}`;
+  const rules = settings.filter.rules.filter((rule) => rule.serviceIds.length === 0 || rule.serviceIds.includes(service.id));
+  // Without text or without rules for this service there is nothing to judge:
+  // better one notification too many than an important one lost.
+  if (settings.filter.enabled && rules.length > 0 && text.trim()) {
+    const matches = rules.filter((rule) => matchesText(text, rule.text));
+    if (matches.length === 0) {
+      if (settings.filter.otherwise === 'hide') return drop('filter');
+      silent = true;
+    }
+    highlight = matches.some((rule) => rule.action === 'highlight');
+    anytime = matches.some((rule) => rule.anytime);
+  }
+  if (!anytime && !insideHours(facts)) return drop('hours');
+  return { show: true, silent, highlight, hideText: locked, reason: 'shown' };
+}
+
+/**
+ * Tells whether a notification that the app cannot read may be shown.
+ *
+ * Background workers of a site show notifications without passing through the
+ * page. They are allowed only when nothing had to be checked or hidden.
+ */
+export function allowsUnread(facts: Omit<NotificationFacts, 'title' | 'body'>): boolean {
+  if (facts.privacy || facts.locked || facts.settings.filter.enabled || !facts.service.notify) return false;
+  return !facts.settings.muted && !facts.service.muted && insideHours({ ...facts, title: '', body: '' });
+}

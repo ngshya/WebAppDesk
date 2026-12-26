@@ -21,3 +21,14 @@ Newest last. Do not rewrite an old one: add a new one that replaces it.
 | 15 | 2026-12-26 | Google services and Google sign-in pages see the full identity, with Electron and the app. Limits decision 10 | Tested with an address that does not exist: cleaned identity refused 2 times out of 2, full identity accepted 2 out of 2. Pretending to be Chrome is what Google refuses |
 | 16 | 2026-12-26 | Passkeys and security keys are refused at once | macOS gives passkeys only to signed apps listed by the site. Without this, the page waits forever. The site can offer another method |
 | 17 | 2026-12-26 | The certificate check uses `net.request`, not `session.fetch` | An error after the headers of a HEAD answer reached nobody and showed a dialog |
+| 18 | 2026-12-26 | Notifications of the pages are replaced by the app's own | The only way to filter them before they appear. Those of background workers, which cannot be read, are shown only when no rule is active |
+| 19 | 2026-12-26 | Order: Privacy mode, service, filter, hours. A service without rules is not filtered | Better one notification too many than an important one lost |
+| 20 | 2026-12-26 | Last views and the notification list stay in memory only | They show private messages: they must not reach the disk. After a restart there is no last view |
+| 21 | 2026-12-26 | A page that wakes up is loaded outside the visible area, not hidden | Browsers do not draw hidden pages, so it would never be complete |
+| 22 | 2026-12-26 | Hibernation is off by default | A hibernated service receives no messages |
+| 23 | 2026-12-26 | The proxy belongs to the workspace, not to the service | Services of one workspace share the session, and the proxy is a property of the session |
+| 24 | 2026-12-26 | The certificate check uses the proxy of the workspace | The proxy may be the one that reads the traffic |
+| 25 | 2026-12-26 | "Forgot PIN" signs out everywhere | A PIN that can be skipped would protect nothing |
+| 26 | 2026-12-26 | The filter uses words and `*`, not regular expressions | A regular expression can be made endless by a hostile message |
+| 27 | 2026-12-26 | Only common documents can be opened from the list of downloads | Programs and pages are shown in their folder, so that opening them is a choice |
+| 28 | 2026-12-26 | Closing the window keeps the app running on every system. Replaces 14 | Notifications continue. It can be turned off; without a system bar icon the app quits |

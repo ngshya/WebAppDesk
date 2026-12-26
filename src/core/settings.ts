@@ -1,0 +1,81 @@
+/** Defaults and checks of the general settings. */
+import { BAR_MAX, BAR_MIN } from './layout.js';
+import type { DayHours, Rule, Schedule, Settings } from './model.js';
+import { isId, isRecord, isText, readBoolean, readChoice, readList, readMinutes, readNumber } from './read.js';
+
+const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+export function defaultSettings(): Settings {
+  return {
+    theme: 'system',
+    bar: { position: 'left', size: 236 },
+    keepRunning: true,
+    globalShortcut: true,
+    muted: false,
+    // An example ready to be assigned. No service uses it by default.
+    schedules: [{
+      id: 'office-hours', name: 'Office hours',
+      days: Array.from({ length: 7 }, (_, day): DayHours => ({ on: day < 5, from: '08:30', to: '18:30' })),
+    }],
+    filter: { enabled: false, otherwise: 'hide', rules: [] },
+    lockAfter: 0,
+    // Never by default: a hibernated service receives no messages.
+    hibernateAfter: 0,
+    blurLastView: false,
+    spellcheck: { enabled: false, languages: [] },
+    askDownload: false,
+  };
+}
+
+function readSchedule(value: unknown): Schedule | null {
+  if (!isRecord(value) || !isId(value.id) || !isText(value.name, 60)) return null;
+  if (!Array.isArray(value.days) || value.days.length !== 7) return null;
+  const days = value.days.map((day: unknown): DayHours | null =>
+    isRecord(day) && typeof day.on === 'boolean' && TIME.test(String(day.from)) && TIME.test(String(day.to))
+      ? { on: day.on, from: String(day.from), to: String(day.to) } : null);
+  return days.every((day) => day !== null) ? { id: value.id, name: value.name, days } : null;
+}
+
+function readRule(value: unknown): Rule | null {
+  if (!isRecord(value) || !isId(value.id) || !isText(value.text, 200)) return null;
+  return {
+    id: value.id, text: value.text,
+    action: readChoice(value.action, ['pass', 'highlight'], 'pass'),
+    serviceIds: readList(value.serviceIds, (id) => (isId(id) ? id : null), 200),
+    anytime: readBoolean(value.anytime, false),
+  };
+}
+
+/** Reads the settings. What is missing or wrong takes its default, alone. */
+export function parseSettings(value: unknown): Settings {
+  const base = defaultSettings();
+  if (!isRecord(value)) return base;
+  const bar = isRecord(value.bar) ? value.bar : {};
+  const filter = isRecord(value.filter) ? value.filter : {};
+  const spellcheck = isRecord(value.spellcheck) ? value.spellcheck : {};
+  return {
+    theme: readChoice(value.theme, ['system', 'light', 'dark', 'black'], base.theme),
+    bar: {
+      position: readChoice(bar.position, ['left', 'right', 'top'], base.bar.position),
+      size: readNumber(bar.size, BAR_MIN, BAR_MAX, base.bar.size),
+    },
+    keepRunning: readBoolean(value.keepRunning, base.keepRunning),
+    globalShortcut: readBoolean(value.globalShortcut, base.globalShortcut),
+    muted: readBoolean(value.muted, base.muted),
+    // An empty list is a choice of the user; only a missing one gets the example.
+    schedules: Array.isArray(value.schedules) ? readList(value.schedules, readSchedule, 50) : base.schedules,
+    filter: {
+      enabled: readBoolean(filter.enabled, false),
+      otherwise: readChoice(filter.otherwise, ['hide', 'silent'], 'hide'),
+      rules: readList(filter.rules, readRule, 200),
+    },
+    lockAfter: readMinutes(value.lockAfter, base.lockAfter),
+    hibernateAfter: readMinutes(value.hibernateAfter, base.hibernateAfter),
+    blurLastView: readBoolean(value.blurLastView, base.blurLastView),
+    spellcheck: {
+      enabled: readBoolean(spellcheck.enabled, false),
+      languages: readList(spellcheck.languages, (code) => (typeof code === 'string' && /^[a-z]{2,3}(-[A-Za-z0-9]{2,8})?$/.test(code) ? code : null), 10),
+    },
+    askDownload: readBoolean(value.askDownload, base.askDownload),
+  };
+}

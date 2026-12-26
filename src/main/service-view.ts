@@ -1,51 +1,88 @@
 /** The page of one service, with the rules that keep it in its place. */
-import { dialog, WebContentsView, type BaseWindow, type BrowserWindow, type Session, type WebContents, type WebPreferences } from 'electron';
+import {
+  BrowserWindow, dialog, nativeTheme, WebContentsView,
+  type BaseWindow, type Session, type WebContents, type WebPreferences,
+} from 'electron';
 import { describeLoadError } from '../core/errors.js';
-import { decideNavigation, decidePopup, unreadFromTitle } from '../core/links.js';
-import { PASSKEY_FEATURE } from '../core/passkeys.js';
+import { decideNavigation, decidePopup, matchesAny, unreadFromTitle } from '../core/links.js';
 import type { Service, ServiceStatus } from '../core/model.js';
+import { PASSKEY_FEATURE } from '../core/passkeys.js';
 import { usesOwnIdentity } from '../core/user-agent.js';
+import { addContextMenu } from './context-menu.js';
 
 /** Enough for any sign-in; stops a page that opens windows without end. */
 const MAX_POPUPS = 5;
+/** Longest time the last view covers a page that is waking up. */
+const MAX_WAKE_MS = 20_000;
+/** Scripts of the app run apart from those of the page, which cannot see them. */
+const PRIVATE_WORLD = 999;
+/** Inverts everything, then pictures and videos again. */
+const DARK_CSS = `html { filter: invert(1) hue-rotate(180deg) !important; background: #fff !important; }
+  img, video, canvas, picture, [style*="background-image"] { filter: invert(1) hue-rotate(180deg) !important; }`;
 
 interface Options {
   service: Service;
   session: Session;
+  /** Ends when the session can be used. */
+  ready: Promise<void>;
   ownUserAgent: string;
+  preload: string;
+  /** Page to open first, usually the start page. */
+  url: string;
+  /** The service comes back from hibernation. */
+  waking: boolean;
   window: BaseWindow;
   openExternal: (url: string) => void;
   onChange: () => void;
   onNavigate: () => void;
 }
 
-type LiveStatus = Omit<ServiceStatus, 'opened' | 'certificate' | 'otherLocalHosts'>;
+type LiveStatus = Pick<ServiceStatus, 'loading' | 'unread' | 'url' | 'error' | 'audible' | 'waking'>;
 
 export class ServiceView {
+  /** Replaced when the user edits the service. */
+  service: Service;
   readonly view: WebContentsView;
   readonly status: LiveStatus;
+  /** Last time the user did something in it. */
+  lastUse = Date.now();
   readonly #options: Options;
   readonly #popups = new Set<BrowserWindow>();
+  /** Windows hidden by Privacy mode or by the lock, to show again later. */
+  #hidden: BrowserWindow[] | null = null;
+  #usesMedia = false;
+  #darkKey: string | null = null;
 
   constructor(options: Options) {
     this.#options = options;
-    this.status = { loading: true, unread: 0, url: options.service.startUrl, error: null };
+    this.service = options.service;
+    this.status = { loading: true, unread: 0, url: options.url, error: null, audible: false, waking: options.waking };
     this.view = new WebContentsView({ webPreferences: this.#preferences() });
     this.view.setBackgroundColor('#ffffff');
     // Set before the first load: changing it later would reload the page.
     if (usesOwnIdentity(options.service.startUrl)) this.contents.setUserAgent(options.ownUserAgent);
     this.#guard(this.contents);
     this.#follow();
-    this.home();
+    this.#load(options.url);
+    if (options.waking) void this.#waitUntilComplete();
   }
 
   get contents(): WebContents {
     return this.view.webContents;
   }
 
+  /** Microphone or camera granted to this page, and sound playing: a call. */
+  get inCall(): boolean {
+    return this.#usesMedia && this.contents.isCurrentlyAudible();
+  }
+
+  noteMedia(): void {
+    this.#usesMedia = true;
+  }
+
   /** Opens the preset address. */
   home(): void {
-    this.#load(this.#options.service.startUrl);
+    this.#load(this.service.startUrl);
   }
 
   /** Reloads the page, or opens it again after an error. */
@@ -60,10 +97,94 @@ export class ServiceView {
     if (!this.contents.isDestroyed()) this.contents.close();
   }
 
+  owns(contents: WebContents): boolean {
+    return contents === this.contents || [...this.#popups].some((popup) => popup.webContents === contents);
+  }
+
+  /** Processes of the page, of its frames and of its windows. */
+  processIds(): number[] {
+    const all = [this.contents, ...[...this.#popups].map((popup) => popup.webContents)].filter((item) => !item.isDestroyed());
+    return [...new Set(all.flatMap((item) => item.mainFrame.framesInSubtree.map((frame) => frame.osProcessId)))].filter((pid) => pid > 0);
+  }
+
+  /** Hides or shows again the extra windows of the service. */
+  cover(covered: boolean): void {
+    if (covered && !this.#hidden) {
+      this.#hidden = [...this.#popups].filter((popup) => popup.isVisible());
+      for (const popup of this.#hidden) popup.hide();
+    } else if (!covered && this.#hidden) {
+      for (const popup of this.#hidden) if (!popup.isDestroyed()) popup.showInactive();
+      this.#hidden = null;
+    }
+  }
+
+  /** Opens the current page a second time, in a window that can be moved. */
+  openCopy(): void {
+    const copy = new BrowserWindow({ width: 760, height: 720, autoHideMenuBar: true, webPreferences: this.#preferences() });
+    if (usesOwnIdentity(this.service.startUrl)) copy.webContents.setUserAgent(this.#options.ownUserAgent);
+    this.#adopt(copy);
+    copy.loadURL(this.status.url).catch(() => undefined);
+  }
+
+  /** Picture of the page for hibernation, or null when it cannot be taken. */
+  async capture(): Promise<string | null> {
+    if (this.status.error || this.status.waking) return null;
+    const image = await this.contents.capturePage().catch(() => null);
+    return image && !image.isEmpty() ? `data:image/jpeg;base64,${image.toJPEG(72).toString('base64')}` : null;
+  }
+
+  /** Tells whether the user is writing something that has not been sent. */
+  async hasUnsentText(): Promise<boolean> {
+    // Only the field in use counts: many sites have others always filled in.
+    return Boolean(await this.#ask(`(() => {
+      const field = document.activeElement;
+      if (!field) return false;
+      if (field.isContentEditable) return field.textContent.trim() !== '';
+      return ['INPUT', 'TEXTAREA'].includes(field.tagName) && String(field.value).trim() !== '';
+    })()`));
+  }
+
+  /** Applies or removes the forced dark colors. */
+  async applyDark(): Promise<void> {
+    const wanted = this.service.forceDark && nativeTheme.shouldUseDarkColors;
+    if (this.#darkKey) await this.contents.removeInsertedCSS(this.#darkKey).catch(() => undefined);
+    this.#darkKey = wanted ? await this.contents.insertCSS(DARK_CSS).catch(() => null) : null;
+  }
+
+  #ask(code: string): Promise<unknown> {
+    return this.contents.executeJavaScriptInIsolatedWorld(PRIVATE_WORLD, [{ code }]).catch(() => null);
+  }
+
   #load(url: string): void {
     this.#update({ error: null, loading: true, url });
-    // The failure is already reported by `did-fail-load`.
-    this.contents.loadURL(url).catch(() => undefined);
+    this.#options.ready.then(
+      // The failure is already reported by `did-fail-load`.
+      () => this.contents.isDestroyed() ? undefined : this.contents.loadURL(url).catch(() => undefined),
+      () => this.#update({ error: 'The proxy of this workspace could not be set.', loading: false }),
+    );
+  }
+
+  /**
+   * Ends the waking state when the page looks complete: loaded, with some text,
+   * and the same amount of it for a while. Many sites go on drawing for seconds
+   * after the browser says that they are loaded.
+   */
+  async #waitUntilComplete(): Promise<void> {
+    const deadline = Date.now() + MAX_WAKE_MS;
+    let last = -1;
+    let same = 0;
+    while (Date.now() < deadline && same < 3) {
+      await new Promise((done) => setTimeout(done, 400));
+      if (this.contents.isDestroyed()) return;
+      if (this.status.error) break;
+      if (this.status.loading) continue;
+      // Signed out: the sign-in page must be seen at once.
+      if (!matchesAny(this.contents.getURL(), this.service.keep)) break;
+      const length = Number(await this.#ask('document.body ? document.body.innerText.length : 0'));
+      same = length > 0 && length === last ? same + 1 : 0;
+      last = length;
+    }
+    this.#update({ waking: false });
   }
 
   #update(change: Partial<LiveStatus>): void {
@@ -75,14 +196,15 @@ export class ServiceView {
   #preferences(): WebPreferences {
     return {
       session: this.#options.session,
+      preload: this.#options.preload,
       sandbox: true,
       contextIsolation: true,
       nodeIntegration: false,
       webviewTag: false,
       safeDialogs: true,
       disableBlinkFeatures: PASSKEY_FEATURE,
-      // Outside macOS the dictionaries would be downloaded from Google.
-      spellcheck: process.platform === 'darwin',
+      // Whether it really works is decided by the session.
+      spellcheck: true,
     };
   }
 
@@ -92,7 +214,14 @@ export class ServiceView {
     contents.on('did-start-loading', () => this.#update({ loading: true }));
     contents.on('did-stop-loading', () => this.#update({ loading: false }));
     contents.on('page-title-updated', (_event, title) => this.#update({ unread: unreadFromTitle(title) }));
+    contents.on('audio-state-changed', (event) => this.#update({ audible: event.audible }));
+    contents.on('input-event', () => { this.lastUse = Date.now(); });
+    contents.on('dom-ready', () => {
+      this.#darkKey = null;
+      void this.applyDark();
+    });
     contents.on('did-navigate', (_event, url) => {
+      this.#usesMedia = false;
       this.#update({ url, error: null });
       this.#options.onNavigate();
     });
@@ -105,17 +234,18 @@ export class ServiceView {
       this.#update({ error, loading: false, url });
       this.#options.onNavigate();
     });
-    contents.on('render-process-gone', () => this.#update({ error: 'The page stopped working.', loading: false, unread: 0 }));
+    contents.on('render-process-gone', () => this.#update({ error: 'The page stopped working.', loading: false, unread: 0, audible: false }));
   }
 
   /** Applies the link rules to the page and to every window it opens. */
   #guard(contents: WebContents, popup?: BrowserWindow): void {
-    const { service, openExternal } = this.#options;
+    const { openExternal } = this.#options;
+    addContextMenu(contents, openExternal);
 
     // Links and scripts that change page. Redirects are left alone: company
     // sign-ins go through sites that cannot be listed in advance.
     contents.on('will-navigate', (event) => {
-      const decision = decideNavigation(event.url, contents.getURL(), service);
+      const decision = decideNavigation(event.url, contents.getURL(), this.service);
       if (decision === 'stay') return;
       event.preventDefault();
       if (decision === 'external') openExternal(event.url);
@@ -124,37 +254,48 @@ export class ServiceView {
     });
 
     contents.setWindowOpenHandler(({ url, disposition }) => {
-      const decision = decidePopup(url, contents.getURL(), service, disposition);
+      const decision = decidePopup(url, contents.getURL(), this.service, disposition);
       if (decision === 'external') openExternal(url);
       if (decision === 'here') contents.loadURL(url).catch(() => undefined);
-      if (decision !== 'window' || this.#popups.size >= MAX_POPUPS) return { action: 'deny' };
+      // While covered, a new window would show what must stay hidden.
+      if (decision !== 'window' || this.#popups.size >= MAX_POPUPS || this.#hidden) return { action: 'deny' };
       return {
         action: 'allow',
         overrideBrowserWindowOptions: { webPreferences: this.#preferences(), autoHideMenuBar: true, minWidth: 320, minHeight: 320 },
       };
     });
-
-    contents.on('did-create-window', (child) => {
-      this.#popups.add(child);
-      child.on('closed', () => this.#popups.delete(child));
-      // These windows have no address bar: the title always starts with the
-      // site, so a fake sign-in page cannot hide where it comes from.
-      child.on('page-title-updated', (event, title) => {
-        event.preventDefault();
-        const url = child.webContents.getURL();
-        child.setTitle(`${URL.canParse(url) ? new URL(url).host : ''} | ${title}`);
-      });
-      this.#guard(child.webContents, child);
-    });
+    contents.on('did-create-window', (child) => this.#adopt(child));
 
     // Without this, a page with unsent text would silently refuse to move.
     contents.on('will-prevent-unload', (event) => {
       const choice = dialog.showMessageBoxSync(this.#options.window, {
-        type: 'question', message: `Leave this page of ${service.name}?`, detail: 'Unsent text may be lost.',
+        type: 'question', message: `Leave this page of ${this.service.name}?`, detail: 'Unsent text may be lost.',
         buttons: ['Leave', 'Stay'], defaultId: 1, cancelId: 1,
       });
       // Here "prevent" means: ignore the refusal of the page.
       if (choice === 0) event.preventDefault();
     });
+  }
+
+  /** Follows a window that belongs to the service. */
+  #adopt(child: BrowserWindow): void {
+    this.#popups.add(child);
+    child.on('closed', () => this.#popups.delete(child));
+    // These windows have no address bar: the title always starts with the
+    // site, so a fake sign-in page cannot hide where it comes from.
+    child.on('page-title-updated', (event, title) => {
+      event.preventDefault();
+      const url = child.webContents.getURL();
+      child.setTitle(`${URL.canParse(url) ? new URL(url).host : ''} | ${title}`);
+    });
+    child.webContents.setAudioMuted(this.contents.isAudioMuted());
+    this.#guard(child.webContents, child);
+  }
+
+  /** Mutes the page and its windows. */
+  mute(muted: boolean): void {
+    for (const contents of [this.contents, ...[...this.#popups].map((popup) => popup.webContents)]) {
+      if (contents.isAudioMuted() !== muted) contents.setAudioMuted(muted);
+    }
   }
 }

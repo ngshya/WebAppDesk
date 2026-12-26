@@ -3,22 +3,24 @@
  * interface has it: the pages of the services never do.
  */
 import { contextBridge, ipcRenderer } from 'electron';
-import type { AppState, DeskApi } from '../core/model.js' with { 'resolution-mode': 'import' };
+import type { AppState, Command, DeskActions, DeskApi } from '../core/model.js' with { 'resolution-mode': 'import' };
 
-const api: DeskApi = {
-  getState: () => ipcRenderer.invoke('getState'),
-  // The event object stays here: it would give access to more than the state.
-  onState: (listener) => { ipcRenderer.on('state', (_event, state: AppState) => listener(state)); },
-  select: (serviceId) => ipcRenderer.invoke('select', serviceId),
-  home: () => ipcRenderer.invoke('home'),
-  reload: () => ipcRenderer.invoke('reload'),
-  openInBrowser: () => ipcRenderer.invoke('openInBrowser'),
-  setPanelOpen: (open) => ipcRenderer.invoke('setPanelOpen', open),
-  addService: (service) => ipcRenderer.invoke('addService', service),
-  removeService: (serviceId) => ipcRenderer.invoke('removeService', serviceId),
-  addWorkspace: (name, color) => ipcRenderer.invoke('addWorkspace', name, color),
-  moveService: (serviceId, beforeId) => ipcRenderer.invoke('moveService', serviceId, beforeId),
-  checkCertificate: () => ipcRenderer.invoke('checkCertificate'),
+/** Every action, written once. The type makes a missing or wrong name an error. */
+const ACTIONS: Record<keyof DeskActions, true> = {
+  getState: true, select: true, home: true, reload: true, setPanelOpen: true, serviceMenu: true,
+  addService: true, updateService: true, removeService: true, moveService: true,
+  addWorkspace: true, updateWorkspace: true, removeWorkspace: true, updateSettings: true,
+  checkCertificate: true, hibernate: true, lastView: true, detach: true, attach: true,
+  setPrivacy: true, lock: true, unlock: true, unlockWithTouchId: true, setPin: true, forgotPin: true,
+  find: true, stopFind: true, download: true, clearNotifications: true, answerLogin: true,
+  exportBackup: true, importBackup: true,
 };
+
+const api = {
+  ...Object.fromEntries(Object.keys(ACTIONS).map((name) => [name, (...args: unknown[]) => ipcRenderer.invoke(name, ...args)])),
+  // The event object stays here: it would give access to more than the data.
+  onState: (listener: (state: AppState) => void) => { ipcRenderer.on('state', (_event, state: AppState) => listener(state)); },
+  onCommand: (listener: (command: Command) => void) => { ipcRenderer.on('command', (_event, command: Command) => listener(command)); },
+} as unknown as DeskApi;
 
 contextBridge.exposeInMainWorld('desk', api);

@@ -13,7 +13,8 @@ import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import electronPath from 'electron';
 import { _electron, type ElectronApplication, type Page } from 'playwright-core';
-import type { Config, DeskApi, Service } from '../../src/core/model.js';
+import type { AppState, Config, DeskActions, Service } from '../../src/core/model.js';
+import { defaultSettings } from '../../src/core/settings.js';
 
 const folder = mkdtempSync(join(tmpdir(), 'wad-e2e-'));
 const configPath = join(folder, 'config.json');
@@ -25,6 +26,15 @@ let login = '';
 let secure = '';
 
 const page: RequestListener = (request, response) => {
+  if (request.url === '/file') {
+    response.setHeader('content-disposition', 'attachment; filename="report.pdf"');
+    return void response.end('content');
+  }
+  if (request.url === '/worker.js') {
+    response.setHeader('content-type', 'text/javascript');
+    return void response.end(`onmessage = (event) => registration.showNotification('from worker')
+      .then(() => event.source.postMessage('shown'), () => event.source.postMessage('refused'));`);
+  }
   response.setHeader('content-type', 'text/html');
   response.end(`<title>(4) Site</title><h1>${request.url}</h1>`);
 };
@@ -46,7 +56,22 @@ async function until<T>(read: () => Promise<T>, wanted: (value: T) => boolean, w
   }
 }
 
-const state = () => ui.evaluate(() => (window as unknown as { desk: DeskApi }).desk.getState());
+/** Calls an action of the interface, as its buttons do. */
+const call = <T = unknown>(name: keyof DeskActions, ...args: unknown[]): Promise<T> =>
+  ui.evaluate(([action, values]) => (window as unknown as { desk: Record<string, (...items: unknown[]) => unknown> }).desk[action]!(...values),
+    [name, args] as const) as Promise<T>;
+const state = (): Promise<AppState> => call<AppState>('getState');
+/** Answers the next system dialogs with the button at this position. */
+const answerDialogs = (response: number): Promise<void> => app.evaluate(({ dialog }, value) => {
+  dialog.showMessageBox = (async () => ({ response: value, checkboxChecked: false })) as unknown as typeof dialog.showMessageBox;
+}, response);
+/** Shows a notification from the page and returns what the app decided. */
+async function notifyFrom(title: string, body: string): Promise<string | undefined> {
+  const before = (await state()).notifications[0]?.id ?? 0;
+  await inPage(site, `new Notification(${JSON.stringify(title)}, { body: ${JSON.stringify(body)} }); 1`);
+  const next = await until(state, (value) => (value.notifications[0]?.id ?? 0) > before, 'notification');
+  return next.notifications[0]?.reason;
+}
 
 /** Runs code inside the page of a service, as the site itself would. */
 const inPage = (url: string, code: string): Promise<unknown> =>
@@ -71,14 +96,17 @@ async function open(name: string): Promise<void> {
   }, `opening ${name}`);
 }
 
-async function launch(): Promise<void> {
+async function launch({ locked = false } = {}): Promise<void> {
   app = await _electron.launch({
     executablePath: electronPath as unknown as string,
     args: ['.', `--user-data-dir=${folder}`],
     timeout: 20_000,
+    // The driver would otherwise force light colors on every page.
+    colorScheme: null,
   });
   ui = await app.firstWindow();
-  await tile('Site work').waitFor();
+  await (locked ? ui.getByRole('heading', { name: 'WebAppDesk is locked' }) : tile('Site work')).waitFor();
+  ui.setDefaultTimeout(10_000);
   // Links to the outside are recorded instead of opening a real browser.
   await app.evaluate(({ shell }) => {
     const list: string[] = [];
@@ -101,10 +129,11 @@ before(async () => {
   const service = (id: string, name: string, workspaceId: string, base: string): Service => ({
     id, name, code: id.toUpperCase(), workspaceId, startUrl: `${base}/start`,
     keep: [`${new URL(base).host}/*`], auth: [`${new URL(login).host}/*`],
+    notify: true, scheduleId: null, muted: false, hibernateAfter: null, homeAfter: 0, forceDark: false,
   });
   const config: Config = {
-    version: 1, activeServiceId: null, window: null,
-    workspaces: [{ id: 'w', name: 'Work', color: '#F4B942' }, { id: 'p', name: 'Personal', color: '#7FD0BA' }],
+    version: 1, activeServiceId: null, window: null, settings: defaultSettings(),
+    workspaces: [{ id: 'w', name: 'Work', color: '#F4B942', proxy: { mode: 'direct', address: '', bypass: '' } }, { id: 'p', name: 'Personal', color: '#7FD0BA', proxy: { mode: 'direct', address: '', bypass: '' } }],
     services: [service('sw', 'Site work', 'w', site), service('sp', 'Site personal', 'p', site), service('bad', 'Broken certificate', 'w', secure)],
   };
   mkdirSync(folder, { recursive: true });
@@ -235,11 +264,236 @@ test('a custom service is added from the dialog, a twin is refused', async () =>
 });
 
 test('text typed by the user is never run as code', async () => {
+  await ui.getByRole('button', { name: 'Settings' }).click();
+  await ui.getByRole('tab', { name: 'Workspaces' }).click();
+  await ui.getByLabel('Name of the new workspace').fill('<img src=x onerror=alert(1)>');
   await ui.getByRole('button', { name: 'Add workspace' }).click();
-  await ui.getByRole('dialog').getByLabel('Name').fill('<img src=x onerror=alert(1)>');
-  await ui.getByRole('button', { name: 'Add', exact: true }).click();
+  await ui.locator('#settings-dialog [data-close]').click();
   await ui.getByText('<img src=x onerror=alert(1)>', { exact: true }).waitFor();
   assert.equal(await ui.locator('nav img').count(), 0);
+});
+
+// ---- Version 0.2 -----------------------------------------------------------------
+
+test('notifications: shown, filtered, outside the hours, held back', async () => {
+  // Only the personal page is needed: with one page `inPage` cannot be mistaken.
+  await call('hibernate', 'sw');
+  await open('Site personal');
+  assert.equal(await inPage(site, 'Notification.permission'), 'granted');
+  assert.equal(await notifyFrom('Anna', 'hello'), 'shown');
+
+  const settings = defaultSettings();
+  await call('updateSettings', { filter: { enabled: true, otherwise: 'hide', rules: [{ id: 'r', text: 'urgent', action: 'highlight', serviceIds: [], anytime: false }] } });
+  assert.equal(await notifyFrom('Anna', 'hello again'), 'filter');
+  assert.equal(await notifyFrom('Anna', 'URGENT call me'), 'shown');
+  assert.equal((await state()).notifications[0]?.highlight, true);
+
+  await call('updateSettings', { filter: settings.filter, schedules: [{ id: 'never', name: 'Never', days: settings.schedules[0]!.days.map((day) => ({ ...day, on: false })) }] });
+  assert.deepEqual(await call('updateService', 'sp', { scheduleId: 'never' }), { ok: true });
+  assert.equal(await notifyFrom('Anna', 'late'), 'hours');
+  // Deleting the hours frees the service from them.
+  await call('updateSettings', { schedules: [] });
+  assert.equal((await state()).config.services.find((item) => item.id === 'sp')?.scheduleId, null);
+  assert.equal(await notifyFrom('Anna', 'now'), 'shown');
+});
+
+test('background workers cannot go around Privacy mode', async () => {
+  const ask = `(async () => {
+    const registration = await navigator.serviceWorker.register('/worker.js');
+    await navigator.serviceWorker.ready;
+    return new Promise((done) => {
+      navigator.serviceWorker.onmessage = (event) => done(event.data);
+      (registration.active ?? registration.waiting ?? registration.installing).postMessage('go');
+    });
+  })()`;
+  assert.equal(await inPage(site, ask), 'shown');
+  await call('setPrivacy', true);
+  assert.equal(await inPage(site, ask), 'refused');
+  await call('setPrivacy', false);
+});
+
+test('Privacy mode covers everything, holds notifications back and mutes', async () => {
+  await ui.getByRole('button', { name: 'Privacy mode' }).click();
+  await ui.getByRole('heading', { name: 'Privacy mode is on' }).waitFor();
+  const visible = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.contentView.children.filter((view) => view.getVisible()).length);
+  assert.equal(await visible(), 0, 'no page is visible');
+  assert.equal(await notifyFrom('Anna', 'secret'), 'privacy');
+  await ui.getByText('1 notification held back').waitFor();
+  const muted = () => app.evaluate(({ webContents }, address) => webContents.getAllWebContents().filter((item) => item.getURL().startsWith(address)).every((item) => item.isAudioMuted()), site);
+  assert.equal(await muted(), true);
+  await ui.getByRole('button', { name: 'Show', exact: true }).click();
+  await until(visible, (count) => count === 1, 'page visible again');
+  assert.equal(await muted(), false);
+});
+
+test('hibernation: the page goes away, its last view stays, and it comes back where it was', async () => {
+  await inPage(site, `location.href = '/deep'`);
+  await until(urls, (list) => list.includes(`${site}/deep`), 'inner page');
+  await until(state, (value) => value.status.sp?.loading === false, 'loaded');
+  await call('hibernate', 'sp');
+  await ui.getByRole('heading', { name: 'Site personal is hibernated' }).waitFor();
+  assert.ok(!(await urls()).some((url) => url.startsWith(site)), 'the page is closed');
+  assert.match(await call<string>('lastView', 'sp'), /^data:image\/jpeg;base64,.{500}/);
+  await ui.locator('#last-view').waitFor();
+  await ui.getByRole('button', { name: 'Wake up' }).click();
+  // Until the page is complete the last view covers it.
+  assert.equal((await state()).status.sp?.waking, true);
+  await until(state, (value) => value.status.sp?.waking === false, 'complete');
+  assert.ok((await urls()).includes(`${site}/deep`));
+  await ui.locator('#last-view').waitFor({ state: 'hidden' });
+});
+
+test('memory in use is shown for each open service', async () => {
+  const value = await until(state, (item) => Boolean(item.memory?.rows.length), 'memory');
+  assert.ok(value.memory!.totalKb > 50_000);
+  assert.ok(value.memory!.rows.some((row) => row.serviceIds.includes('sp') && row.kb > 1000));
+});
+
+test('a service moves to its own window and back without reloading', async () => {
+  await inPage(site, 'window.kept = 1');
+  await call('detach', 'sp');
+  await ui.getByRole('heading', { name: 'Site personal is in its own window' }).waitFor();
+  assert.equal(await inPage(site, 'window.kept'), 1);
+  await ui.getByRole('button', { name: 'Bring back here' }).click();
+  await until(state, (value) => value.status.sp?.detached === false, 'back');
+  assert.equal(await inPage(site, 'window.kept'), 1);
+});
+
+test('find in page counts the matches', async () => {
+  await inPage(site, `document.body.innerHTML = '<p>needle and needle</p>'; 1`);
+  await app.evaluate(({ Menu }) => { Menu.getApplicationMenu()!.items.flatMap((item) => item.submenu?.items ?? []).find((item) => item.label === 'Find in page')!.click(); });
+  await ui.getByPlaceholder('Find in page').fill('needle');
+  await ui.getByText('1 of 2').waitFor();
+  await ui.getByRole('button', { name: 'Next' }).click();
+  await ui.getByText('2 of 2').waitFor();
+  await ui.locator('#find-close').click();
+});
+
+test('quick switch opens a service from the keyboard', async () => {
+  await ui.getByRole('button', { name: 'Switch to' }).click();
+  await ui.getByRole('combobox', { name: 'Service or workspace' }).fill('site pers');
+  await ui.keyboard.press('Enter');
+  await until(state, (value) => value.config.activeServiceId === 'sp', 'switched');
+  await new Promise((done) => setTimeout(done, 300));
+  assert.equal(await ui.locator('dialog[open]').count(), 0);
+});
+
+test('downloads go to the folder without overwriting', async () => {
+  const downloads = join(folder, 'downloads');
+  mkdirSync(downloads, { recursive: true });
+  writeFileSync(join(downloads, 'report.pdf'), 'mine');
+  await app.evaluate(({ app: self }, path) => self.setPath('downloads', path), downloads);
+  await inPage(site, `location.href = '/file'`);
+  const value = await until(state, (item) => item.downloads[0]?.state === 'done', 'download');
+  assert.equal(value.downloads[0]?.name, 'report (1).pdf');
+  assert.equal(value.downloads[0]?.canOpen, true);
+  assert.equal(readFileSync(join(downloads, 'report.pdf'), 'utf8'), 'mine');
+  assert.equal(readFileSync(join(downloads, 'report (1).pdf'), 'utf8'), 'content');
+});
+
+test('theme reaches the pages, and dark colors can be forced', async () => {
+  const dark = () => inPage(site, `matchMedia('(prefers-color-scheme: dark)').matches`);
+  await call('updateSettings', { theme: 'black' });
+  await until(dark, (value) => value === true, 'dark page');
+  assert.equal(await ui.evaluate(() => getComputedStyle(document.body).backgroundColor), 'rgb(0, 0, 0)');
+  await call('updateService', 'sp', { forceDark: true });
+  const inverted = () => inPage(site, `getComputedStyle(document.documentElement).filter`);
+  await until(inverted, (value) => String(value).includes('invert'), 'forced dark');
+  await call('updateSettings', { theme: 'light' });
+  await until(inverted, (value) => value === 'none', 'back to light');
+  assert.equal(await dark(), false);
+});
+
+test('the bar moves to the top and to the right, and pages follow', async () => {
+  const place = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.contentView.children.find((view) => view.getVisible())?.getBounds());
+  await call('updateSettings', { bar: { position: 'top', size: 236 } });
+  await until(place, (bounds) => bounds?.x === 0 && bounds.y === 104, 'top');
+  await call('updateSettings', { bar: { position: 'right', size: 80 } });
+  await until(place, (bounds) => bounds?.x === 0 && bounds.y === 52, 'right');
+  await ui.locator('body[data-bar=right][data-compact]').waitFor();
+  // Dragging the edge changes the width.
+  const box = (await ui.locator('#edge').boundingBox())!;
+  await ui.mouse.move(box.x + 3, 300);
+  await ui.mouse.down();
+  await ui.mouse.move((box.x - 117), 300, { steps: 4 });
+  await ui.mouse.up();
+  await until(state, (value) => value.config.settings.bar.size === 197, 'dragged');
+  await call('updateSettings', { bar: { position: 'left', size: 236 } });
+});
+
+test('a proxy is used by its workspace only, and asks for its password', async () => {
+  const seen: string[] = [];
+  const proxy = createServer((request, response) => {
+    if (!request.headers['proxy-authorization']) {
+      response.writeHead(407, { 'proxy-authenticate': 'Basic realm="x"' });
+      return void response.end();
+    }
+    seen.push(`${request.url} ${Buffer.from(request.headers['proxy-authorization'].slice(6), 'base64').toString()}`);
+    response.setHeader('content-type', 'text/html');
+    response.end('<title>Proxy</title><h1>through the proxy</h1>');
+  });
+  const address = `127.0.0.1:${await listen(proxy)}`;
+  assert.equal((await call<{ ok: boolean }>('updateWorkspace', 'p', { proxy: { mode: 'fixed', address: 'nonsense', bypass: '' } })).ok, false);
+  assert.deepEqual(await call('updateService', 'sp', { startUrl: 'http://service.example/', keep: ['service.example/*'], forceDark: false }), { ok: true });
+  assert.deepEqual(await call('updateWorkspace', 'p', { proxy: { mode: 'fixed', address, bypass: '' } }), { ok: true });
+  await call('home');
+  await ui.getByRole('heading', { name: 'The proxy asks for a password' }).waitFor();
+  await ui.getByLabel('User name').fill('anna');
+  await ui.getByRole('textbox', { name: 'Password' }).fill('secret');
+  await ui.getByRole('button', { name: 'Sign in' }).click();
+  await until(() => inPage('http://service.example', 'document.body.innerText').catch(() => ''), (text) => text === 'through the proxy', 'page through the proxy');
+  assert.ok(seen.some((line) => line === 'http://service.example/ anna:secret'));
+  assert.doesNotMatch(readFileSync(configPath, 'utf8'), /secret/);
+  // The other workspace goes straight to its site.
+  const before = seen.length;
+  await open('Site work');
+  assert.equal(seen.length, before);
+  await call('updateWorkspace', 'p', { proxy: { mode: 'direct', address: '', bypass: '' } });
+  await call('updateService', 'sp', { startUrl: `${site}/start`, keep: [`${new URL(site).host}/*`] });
+});
+
+test('the screen cannot be recorded without a choice of the user', async () => {
+  await answerDialogs(0);
+  const old = `navigator.mediaDevices.getUserMedia({ video: { mandatory: { chromeMediaSource: 'desktop', chromeMediaSourceId: 'screen:0:0' } } }).then(() => 'recorded', (error) => error.name)`;
+  // Refused both by the rule and by the answer "Cancel".
+  await answerDialogs(1);
+  assert.notEqual(await inPage(site, old), 'recorded');
+  await answerDialogs(0);
+  assert.notEqual(await inPage(site, `navigator.mediaDevices.getDisplayMedia({ video: true }).then(() => 'recorded', (error) => error.name)`), 'recorded');
+});
+
+test('backup: saved, refused when wrong, restored', async () => {
+  const path = join(folder, 'backup.json');
+  await app.evaluate(({ dialog }, file) => {
+    dialog.showSaveDialog = (async () => ({ canceled: false, filePath: file })) as unknown as typeof dialog.showSaveDialog;
+    dialog.showOpenDialog = (async () => ({ canceled: false, filePaths: [file] })) as unknown as typeof dialog.showOpenDialog;
+  }, path);
+  const { config } = await state();
+  assert.deepEqual(await call('exportBackup'), { ok: true });
+  const saved = readFileSync(path, 'utf8');
+  writeFileSync(path, '{}');
+  assert.equal((await call<{ ok: boolean }>('importBackup')).ok, false);
+  writeFileSync(path, saved);
+  await call('updateService', 'sw', { name: 'Changed' });
+  await answerDialogs(0);
+  assert.deepEqual(await call('importBackup'), { ok: true });
+  assert.deepEqual((await state()).config.services, config.services);
+  // Sign-ins of the workspaces that stay are not touched.
+  await open('Site work');
+  assert.equal(await inPage(site, 'localStorage.account'), 'work');
+});
+
+test('deleting a workspace deletes its sign-ins', async () => {
+  await answerDialogs(0);
+  assert.deepEqual(await call('addWorkspace', 'Trial', '#123456'), { ok: true });
+  const id = (await state()).config.workspaces.at(-1)!.id;
+  await call('addService', { name: 'Trial site', code: 'TR', workspaceId: id, startUrl: `${login}/trial`, keep: [`${new URL(login).host}/*`], auth: [] });
+  await until(urls, (list) => list.includes(`${login}/trial`), 'trial page');
+  await inPage(`${login}/trial`, `document.cookie = 'trial=1; max-age=9999'; 1`);
+  assert.deepEqual(await call('removeWorkspace', id), { ok: true });
+  assert.ok((await state()).config.services.every((item) => item.workspaceId !== id));
+  const left = await app.evaluate(async ({ session }, name) => (await session.fromPartition(name).cookies.get({})).length, `persist:workspace-${id}`);
+  assert.equal(left, 0);
 });
 
 test('services, workspaces and sign-ins survive a restart', async () => {
@@ -249,4 +503,35 @@ test('services, workspaces and sign-ins survive a restart', async () => {
   await tile('Forum').waitFor();
   await open('Site work');
   assert.equal(await inPage(site, 'localStorage.account + document.cookie'), 'workaccount=work');
+});
+
+test('lock: starts locked, shows and does nothing until the PIN is right', async () => {
+  assert.deepEqual(await call('setPin', '', '2468'), { ok: true });
+  assert.equal((await call<{ ok: boolean }>('setPin', '1111', null)).ok, false, 'removing needs the PIN');
+  await app.close();
+  await launch({ locked: true });
+  const value = await state();
+  assert.equal(value.locked, true);
+  assert.deepEqual([value.config.services, value.config.workspaces, value.notifications], [[], [], []]);
+  await assert.rejects(call('updateSettings', { muted: true }), /Refused/);
+  await assert.rejects(call('select', 'sw'), /Refused/);
+  const visible = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.contentView.children.filter((view) => view.getVisible()).length);
+  assert.equal(visible, 0);
+  await ui.getByLabel('PIN', { exact: true }).fill('1357');
+  await ui.getByRole('button', { name: 'Unlock' }).click();
+  await ui.getByText('Wrong PIN.').waitFor();
+  await ui.getByLabel('PIN', { exact: true }).fill('2468');
+  await ui.getByRole('button', { name: 'Unlock' }).click();
+  await tile('Site work').waitFor();
+});
+
+test('forgot PIN: signs out everywhere and keeps the services', async () => {
+  await open('Site work');
+  assert.equal(await inPage(site, 'localStorage.account'), 'work');
+  await call('lock');
+  await answerDialogs(0);
+  await ui.getByRole('button', { name: 'Forgot PIN' }).click();
+  await until(state, (value) => !value.locked && !value.hasPin, 'open again');
+  await open('Site work');
+  assert.equal(await inPage(site, 'String(localStorage.account) + document.cookie'), 'undefined');
 });

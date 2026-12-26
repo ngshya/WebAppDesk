@@ -1,20 +1,20 @@
 /** Creation, checks and changes of the saved configuration. */
 import { CATALOG } from './catalog.js';
-import type { Config, NewService, Result, Service, Workspace } from './model.js';
+import type { Config, NewService, ProxySettings, Result, Service, Workspace } from './model.js';
+import { toProxyConfig } from './proxy.js';
+import { isId, isRecord, isText, readBoolean, readChoice, readMinutes } from './read.js';
+import { defaultSettings, parseSettings } from './settings.js';
 
 type Id = () => string;
 type Outcome = { config: Config; result: Result };
 
 const COLOR = /^#[0-9a-f]{6}$/i;
-/** Ids become part of the name of a session folder: keep them harmless. */
-const SAFE_ID = /^[A-Za-z0-9-]{1,64}$/;
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
-const isText = (value: unknown, max: number): value is string =>
-  typeof value === 'string' && value.trim().length > 0 && value.length <= max;
 const isPatternList = (value: unknown): value is string[] =>
   Array.isArray(value) && value.length <= 50 && value.every((item) => isText(item, 300));
+
+/** Values of a new service that the user can change later. */
+const SERVICE_DEFAULTS = { notify: true, scheduleId: null, muted: false, hibernateAfter: null, homeAfter: 0, forceDark: false } as const;
+const SYSTEM_PROXY: ProxySettings = { mode: 'system', address: '', bypass: '' };
 
 function webHost(address: string): string | null {
   try {
@@ -27,14 +27,14 @@ function webHost(address: string): string | null {
 
 /** First-run setup: two workspaces, with WhatsApp in both. */
 export function defaultConfig(newId: Id): Config {
-  const work: Workspace = { id: newId(), name: 'Work', color: '#F4B942' };
-  const personal: Workspace = { id: newId(), name: 'Personal', color: '#7FD0BA' };
+  const work: Workspace = { id: newId(), name: 'Work', color: '#F4B942', proxy: { ...SYSTEM_PROXY } };
+  const personal: Workspace = { id: newId(), name: 'Personal', color: '#7FD0BA', proxy: { ...SYSTEM_PROXY } };
   const make = (catalogName: string, workspace: Workspace, name = catalogName): Service => {
     const entry = CATALOG.find((item) => item.name === catalogName);
     if (!entry) throw new Error(`Unknown catalog entry: ${catalogName}`);
     return {
       id: newId(), name, code: entry.code, workspaceId: workspace.id,
-      startUrl: entry.startUrl, keep: [...entry.keep], auth: [...entry.auth],
+      startUrl: entry.startUrl, keep: [...entry.keep], auth: [...entry.auth], ...SERVICE_DEFAULTS,
     };
   };
   return {
@@ -47,6 +47,36 @@ export function defaultConfig(newId: Id): Config {
     ],
     activeServiceId: null,
     window: null,
+    settings: defaultSettings(),
+  };
+}
+
+/** Reads a workspace. A wrong proxy refuses it: it must never mean "no proxy". */
+function readWorkspace(item: unknown): Workspace | null {
+  if (!isRecord(item) || !isId(item.id) || !isText(item.name, 60)) return null;
+  if (typeof item.color !== 'string' || !COLOR.test(item.color)) return null;
+  const proxy = isRecord(item.proxy) ? {
+    mode: readChoice(item.proxy.mode, ['system', 'direct', 'fixed', 'pac'], 'system'),
+    address: String(item.proxy.address ?? ''), bypass: String(item.proxy.bypass ?? ''),
+  } : { ...SYSTEM_PROXY };
+  return toProxyConfig(proxy) ? { id: item.id, name: item.name, color: item.color, proxy } : null;
+}
+
+/** Reads a service. What came with later versions has a default. */
+function readService(item: unknown): Service | null {
+  if (!isRecord(item) || !isId(item.id) || !isId(item.workspaceId) || !isText(item.name, 60) || !isText(item.code, 3)) return null;
+  if (typeof item.startUrl !== 'string' || !webHost(item.startUrl)) return null;
+  if (!isPatternList(item.keep) || !isPatternList(item.auth)) return null;
+  return {
+    id: item.id, name: item.name, code: item.code, workspaceId: item.workspaceId,
+    startUrl: item.startUrl, keep: item.keep, auth: item.auth,
+    notify: readBoolean(item.notify, true),
+    scheduleId: isId(item.scheduleId) ? item.scheduleId : null,
+    muted: readBoolean(item.muted, false),
+    // Null is a value here: "as chosen for all services".
+    hibernateAfter: typeof item.hibernateAfter === 'number' ? readMinutes(item.hibernateAfter, 0) : null,
+    homeAfter: readMinutes(item.homeAfter, 0),
+    forceDark: readBoolean(item.forceDark, false),
   };
 }
 
@@ -55,38 +85,18 @@ export function parseConfig(data: unknown): Config | null {
   if (!isRecord(data) || data.version !== 1) return null;
   if (!Array.isArray(data.workspaces) || !Array.isArray(data.services)) return null;
 
-  const ids = new Set<string>();
-  const freshId = (value: unknown): value is string => {
-    if (typeof value !== 'string' || !SAFE_ID.test(value) || ids.has(value)) return false;
-    ids.add(value);
-    return true;
-  };
+  const workspaces = data.workspaces.map(readWorkspace);
+  const services = data.services.map(readService);
+  if (!workspaces.every((item) => item !== null) || !services.every((item) => item !== null)) return null;
+  const all = [...workspaces, ...services].map((item) => item.id);
+  if (new Set(all).size !== all.length) return null;
+  if (!services.every((service) => workspaces.some((item) => item.id === service.workspaceId))) return null;
 
-  const workspaces: Workspace[] = [];
-  for (const item of data.workspaces as unknown[]) {
-    if (!isRecord(item) || !freshId(item.id) || !isText(item.name, 60)) return null;
-    if (typeof item.color !== 'string' || !COLOR.test(item.color)) return null;
-    workspaces.push({ id: item.id, name: item.name, color: item.color });
-  }
-
-  const services: Service[] = [];
-  for (const item of data.services as unknown[]) {
-    if (!isRecord(item) || !freshId(item.id) || !isText(item.name, 60) || !isText(item.code, 3)) return null;
-    if (typeof item.startUrl !== 'string' || !webHost(item.startUrl)) return null;
-    if (!isPatternList(item.keep) || !isPatternList(item.auth)) return null;
-    const { workspaceId } = item;
-    if (!workspaces.some((workspace) => workspace.id === workspaceId)) return null;
-    services.push({
-      id: item.id, name: item.name, code: item.code, workspaceId: workspaceId as string,
-      startUrl: item.startUrl, keep: item.keep, auth: item.auth,
-    });
-  }
-
-  const active = services.find((service) => service.id === data.activeServiceId);
   return {
     version: 1, workspaces, services,
-    activeServiceId: active?.id ?? null,
+    activeServiceId: services.find((service) => service.id === data.activeServiceId)?.id ?? null,
     window: parseWindow(data.window),
+    settings: parseSettings(data.settings),
   };
 }
 
@@ -111,6 +121,12 @@ export function parseNewService(value: unknown): NewService | null {
 
 const fail = (config: Config, error: string): Outcome => ({ config, result: { ok: false, error } });
 
+/** Two copies in one workspace share cookies, so they would be the same account. */
+const findTwin = (config: Config, workspaceId: string, host: string, exceptId = ''): Service | undefined =>
+  config.services.find((item) => item.id !== exceptId && item.workspaceId === workspaceId && webHost(item.startUrl) === host);
+const twinMessage = (twin: Service, workspace: Workspace): string =>
+  `${twin.name} already uses this site in ${workspace.name}. For a second account, choose another workspace.`;
+
 /** Adds a service and makes it the open one. The input is never modified. */
 export function addService(config: Config, input: NewService, newId: Id): Outcome {
   const name = input.name.trim();
@@ -124,17 +140,12 @@ export function addService(config: Config, input: NewService, newId: Id): Outcom
     return fail(config, 'Enter at least one pattern for the links to keep here.');
   }
 
-  // Two copies in one workspace share cookies, so they would be the same account.
-  const twin = config.services.find(
-    (item) => item.workspaceId === workspace.id && webHost(item.startUrl) === host,
-  );
-  if (twin) {
-    return fail(config, `${twin.name} already uses this site in ${workspace.name}. For a second account, choose another workspace.`);
-  }
+  const twin = findTwin(config, workspace.id, host);
+  if (twin) return fail(config, twinMessage(twin, workspace));
 
   const service: Service = {
     id: newId(), name, code: input.code.trim().toUpperCase(), workspaceId: workspace.id,
-    startUrl: input.startUrl.trim(), keep: [...input.keep], auth: [...input.auth],
+    startUrl: input.startUrl.trim(), keep: [...input.keep], auth: [...input.auth], ...SERVICE_DEFAULTS,
   };
   return {
     config: { ...config, services: [...config.services, service], activeServiceId: service.id },
@@ -176,7 +187,48 @@ export function addWorkspace(config: Config, name: string, color: string, newId:
     return fail(config, `A workspace named ${clean} already exists.`);
   }
   return {
-    config: { ...config, workspaces: [...config.workspaces, { id: newId(), name: clean, color }] },
+    config: { ...config, workspaces: [...config.workspaces, { id: newId(), name: clean, color, proxy: { ...SYSTEM_PROXY } }] },
+    result: { ok: true },
+  };
+}
+
+/** Changes a service. Its id and its workspace cannot change: the sign-in would be lost. */
+export function updateService(config: Config, serviceId: string, change: unknown): Outcome {
+  const old = config.services.find((item) => item.id === serviceId);
+  if (!old || !isRecord(change)) return fail(config, 'The service could not be read.');
+  const merged: Record<string, unknown> = { ...old, ...change, id: old.id, workspaceId: old.workspaceId };
+  if (typeof merged.name === 'string') merged.name = merged.name.trim();
+  if (typeof merged.code === 'string') merged.code = merged.code.trim().toUpperCase();
+  const next = readService(merged);
+  if (!next || next.keep.length === 0) return fail(config, 'Check the name, the initials, the address and the patterns.');
+  const workspace = config.workspaces.find((item) => item.id === old.workspaceId)!;
+  const twin = findTwin(config, workspace.id, webHost(next.startUrl) ?? '', old.id);
+  if (twin) return fail(config, twinMessage(twin, workspace));
+  return { config: { ...config, services: config.services.map((item) => (item === old ? next : item)) }, result: { ok: true } };
+}
+
+/** Changes the name, the color or the proxy of a workspace. */
+export function updateWorkspace(config: Config, workspaceId: string, change: unknown): Outcome {
+  const old = config.workspaces.find((item) => item.id === workspaceId);
+  if (!old || !isRecord(change)) return fail(config, 'The workspace could not be read.');
+  const next = readWorkspace({ ...old, ...change, id: old.id });
+  if (!next) return fail(config, 'Check the name, the color and the proxy address. Example: proxy.example.com:8080, without a password.');
+  if (config.workspaces.some((item) => item !== old && item.name.toLowerCase() === next.name.trim().toLowerCase())) {
+    return fail(config, `A workspace named ${next.name} already exists.`);
+  }
+  return { config: { ...config, workspaces: config.workspaces.map((item) => (item === old ? next : item)) }, result: { ok: true } };
+}
+
+/** Removes a workspace with its services. One must always be left. */
+export function removeWorkspace(config: Config, workspaceId: string): Outcome {
+  if (config.workspaces.length < 2) return fail(config, 'At least one workspace is needed.');
+  const services = config.services.filter((item) => item.workspaceId !== workspaceId);
+  return {
+    config: {
+      ...config, services,
+      workspaces: config.workspaces.filter((item) => item.id !== workspaceId),
+      activeServiceId: services.find((item) => item.id === config.activeServiceId)?.id ?? null,
+    },
     result: { ok: true },
   };
 }

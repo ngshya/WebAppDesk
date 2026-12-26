@@ -1,40 +1,101 @@
 /** Connects configuration, pages and interface. The only owner of the state. */
 import { randomUUID } from 'node:crypto';
-import { app, dialog, shell, type BrowserWindow } from 'electron';
+import { readFile, stat, writeFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import {
+  app, BaseWindow, dialog, nativeTheme, Notification, powerMonitor, session, shell, systemPreferences,
+  type AuthInfo, type BrowserWindow, type WebContents,
+} from 'electron';
+import { createBackup, readBackup } from '../core/backup.js';
 import { certificateForPage } from '../core/certificates.js';
-import { addService, addWorkspace, moveService, parseNewService, removeService } from '../core/config.js';
-import { SIDEBAR_WIDTH, TOOLBAR_HEIGHT } from '../core/layout.js';
+import { addService, addWorkspace, moveService, parseNewService, removeService, removeWorkspace, updateService, updateWorkspace } from '../core/config.js';
+import { idleAction } from '../core/idle.js';
+import { pageBounds } from '../core/layout.js';
 import { RateLimiter } from '../core/limiter.js';
-import { decideNavigation } from '../core/links.js';
-import type { AppState, Config, Result, Service } from '../core/model.js';
+import { decideNavigation, isSiteOf, matchesAny } from '../core/links.js';
+import { attributeMemory } from '../core/memory.js';
+import type { AppState, Command, Config, LoginRequest, MemoryReport, NotificationRecord, Result, Service } from '../core/model.js';
+import { allowsUnread, decideNotification } from '../core/notifications.js';
+import { toProxyConfig, type ProxyConfig } from '../core/proxy.js';
+import { isRecord } from '../core/read.js';
+import { parseSettings } from '../core/settings.js';
 import { saveConfig } from '../core/store.js';
 import { cleanUserAgent } from '../core/user-agent.js';
 import { checkCertificate } from './certificate-check.js';
+import { Downloads } from './downloads.js';
+import { PinStore } from './pin-store.js';
 import { ServiceView } from './service-view.js';
-import { createWorkspaceSession, type WorkspaceSession } from './workspace-session.js';
+import { applyProxy, applySpellcheck, createWorkspaceSession, type WorkspaceSession } from './workspace-session.js';
 
 /** A site is not checked again by itself before this time. */
 const CHECK_EVERY_MS = 5 * 60_000;
+const MAX_NOTIFICATIONS = 200;
+const PAGE_PRELOAD = join(dirname(fileURLToPath(import.meta.url)), 'page-preload.cjs');
+
+interface PendingLogin { request: LoginRequest; key: string; answer: (user?: string, password?: string) => void }
 
 export class Desk {
   #config: Config;
   #panelOpen = false;
   #saveFailed = false;
   #publishing = false;
+  #privacy = false;
+  #locked: boolean;
+  #heldBack = 0;
+  #memory: MemoryReport | null = null;
+  #find: AppState['find'] = null;
+  #notifications: NotificationRecord[] = [];
+  #lastNotification = 0;
+  /** Page left a moment ago: it stays visible, under the new one, for its picture. */
+  #leaving: string | null = null;
+  #logins: PendingLogin[] = [];
+  #lastLogin = 0;
+  readonly #credentials = new Map<string, { user: string; password: string }>();
   readonly #views = new Map<string, ServiceView>();
+  readonly #windows = new Map<string, BaseWindow>();
   readonly #sessions = new Map<string, WorkspaceSession>();
+  /** Last picture and address of each service. In memory only, never on disk. */
+  readonly #lastViews = new Map<string, { image: string | null; url: string }>();
+  readonly #hibernated = new Set<string>();
   readonly #checkedAt = new Map<string, number>();
+  readonly #downloads = new Downloads(() => this.#publish());
+  readonly #pin: PinStore;
   readonly #ownUserAgent = app.userAgentFallback;
   readonly #userAgent = cleanUserAgent(app.userAgentFallback);
   /** Ten links in ten seconds: more than a person, less than a broken page. */
   readonly #externalLimit = new RateLimiter(10, 10_000);
+  readonly #notificationLimit = new RateLimiter(20, 10_000);
+  readonly #timers: NodeJS.Timeout[];
+
+  /** Called when the menus must show another state. */
+  onMenuChange: () => void = () => undefined;
 
   constructor(private readonly window: BrowserWindow, private readonly configPath: string, config: Config) {
     this.#config = config;
+    this.#pin = new PinStore(join(dirname(configPath), 'pin.json'));
+    // With a PIN the app always starts locked.
+    this.#locked = this.#pin.exists;
+    nativeTheme.themeSource = this.#themeSource();
+    nativeTheme.on('updated', () => { for (const page of this.#views.values()) void page.applyDark(); });
     window.on('resize', () => this.#layout());
+    powerMonitor.on('lock-screen', () => { if (this.#config.settings.lockAfter > 0) this.lock(); });
+    this.#timers = [
+      setInterval(() => void this.#checkIdle(), 30_000),
+      setInterval(() => this.#checkLock(), 5_000),
+      setInterval(() => this.#measureMemory(), 5_000),
+    ];
   }
 
   // ---- State ---------------------------------------------------------------
+
+  get privacy(): boolean { return this.#privacy; }
+  get locked(): boolean { return this.#locked; }
+  get hasPin(): boolean { return this.#pin.exists; }
+  get settings(): Config['settings'] { return this.#config.settings; }
+  get services(): readonly Service[] { return this.#config.services; }
+  /** Nothing of the services may be seen. */
+  get covered(): boolean { return this.#privacy || this.#locked; }
 
   state(): AppState {
     const status: AppState['status'] = {};
@@ -43,13 +104,30 @@ export class Desk {
       const log = this.#sessions.get(service.workspaceId)?.certificates;
       const certificate = page && log ? certificateForPage(page.status.url, log) : null;
       status[service.id] = {
-        ...(page?.status ?? { loading: false, unread: 0, url: service.startUrl, error: null }),
+        ...(page?.status ?? { loading: false, unread: 0, url: service.startUrl, error: null, audible: false, waking: false }),
         opened: page !== undefined,
+        hibernated: this.#hibernated.has(service.id),
+        detached: this.#windows.has(service.id),
         certificate,
         otherLocalHosts: log?.otherLocalHosts(certificate?.host ?? '') ?? [],
       };
     }
-    return { config: this.#config, status };
+    const base: AppState = {
+      platform: process.platform,
+      config: this.#config, status,
+      privacy: this.#privacy, heldBack: this.#heldBack, locked: this.#locked, hasPin: this.#pin.exists,
+      touchId: process.platform === 'darwin' && systemPreferences.canPromptTouchID(),
+      downloads: this.#downloads.list(), notifications: this.#notifications, memory: this.#memory,
+      login: this.#logins[0]?.request ?? null, find: this.#find,
+      dictionaries: process.platform === 'darwin' ? [] : session.defaultSession.availableSpellCheckerLanguages,
+    };
+    if (!this.#locked) return base;
+    // While locked the interface does not even receive what it must not show.
+    const { settings } = this.#config;
+    return {
+      ...base, status: {}, downloads: [], notifications: [], memory: null, login: null, find: null,
+      config: { ...this.#config, workspaces: [], services: [], activeServiceId: null, settings: { ...settings, filter: { ...settings.filter, rules: [] } } },
+    };
   }
 
   /** Sends the state to the interface, once for many changes close together. */
@@ -60,18 +138,33 @@ export class Desk {
       this.#publishing = false;
       if (this.window.isDestroyed()) return;
       this.#layout();
+      this.#applySound();
       this.window.webContents.send('state', this.state());
       // The app icon shows the total, where the system supports it.
       const unread = [...this.#views.values()].reduce((total, page) => total + page.status.unread, 0);
-      app.setBadgeCount(unread);
+      app.setBadgeCount(this.covered ? 0 : unread);
     });
   };
+
+  /** Asks the interface to open one of its panels. */
+  command(command: Command): void {
+    if (this.covered) return;
+    this.show();
+    this.window.webContents.focus();
+    this.window.webContents.send('command', command);
+  }
+
+  show(): void {
+    if (this.window.isMinimized()) this.window.restore();
+    this.window.show();
+  }
 
   #apply(config: Config): void {
     if (config === this.#config) return;
     this.#config = config;
     this.#save();
     this.#publish();
+    this.onMenuChange();
   }
 
   #save(): void {
@@ -85,6 +178,10 @@ export class Desk {
     }
   }
 
+  #service(id: unknown): Service | undefined {
+    return this.#config.services.find((item) => item.id === id);
+  }
+
   // ---- Pages ---------------------------------------------------------------
 
   /** Opens the last used service, if any. Called when the interface is ready. */
@@ -93,72 +190,142 @@ export class Desk {
   }
 
   select(serviceId: string): void {
-    const service = this.#config.services.find((item) => item.id === serviceId);
+    const service = this.#service(serviceId);
     if (!service) return;
+    const previous = this.#config.activeServiceId;
+    if (previous && previous !== serviceId) void this.#leave(previous);
+    this.stopFind();
     // The page is created at the first click: unused services cost no memory.
-    if (!this.#views.has(serviceId)) this.#views.set(serviceId, this.#createView(service));
+    if (!this.#views.has(serviceId)) this.#open(service);
+    this.#views.get(serviceId)!.lastUse = Date.now();
     this.#apply({ ...this.#config, activeServiceId: serviceId });
+    this.#windows.get(serviceId)?.focus();
     this.#publish();
     void this.#autoCheck(serviceId);
   }
 
-  /** Opens the service at a position of the side bar, counting from 0. */
+  /** Takes a picture of the page before hiding it: a hidden page has none. */
+  async #leave(serviceId: string): Promise<void> {
+    const page = this.#views.get(serviceId);
+    if (!page || this.covered || this.#windows.has(serviceId)) return;
+    this.#leaving = serviceId;
+    await Promise.race([this.#picture(serviceId, page), new Promise((done) => setTimeout(done, 400))]);
+    if (this.#leaving === serviceId) this.#leaving = null;
+    this.#layout();
+  }
+
+  async #picture(serviceId: string, page: ServiceView): Promise<void> {
+    const image = await page.capture();
+    if (image) this.#lastViews.set(serviceId, { image, url: page.status.url });
+  }
+
+  /** Opens the service at a position of the bar, counting from 0. */
   selectAt(index: number): void {
     const ordered = this.#config.workspaces.flatMap((workspace) =>
       this.#config.services.filter((service) => service.workspaceId === workspace.id));
     const service = ordered[index];
-    if (service) this.select(service.id);
+    if (service && !this.covered) this.select(service.id);
   }
 
-  #createView(service: Service): ServiceView {
+  #open(service: Service): void {
+    const own = this.#session(service.workspaceId);
+    const waking = this.#hibernated.delete(service.id);
+    // After hibernation the service comes back where it was, if still allowed.
+    const last = waking ? this.#lastViews.get(service.id)?.url : undefined;
     const page = new ServiceView({
-      service,
-      session: this.#session(service.workspaceId).session,
+      service, waking,
+      url: last && matchesAny(last, service.keep) ? last : service.startUrl,
+      session: own.session,
+      ready: own.ready,
       ownUserAgent: this.#ownUserAgent,
+      preload: PAGE_PRELOAD,
       window: this.window,
       openExternal: (url) => this.#openExternal(url),
       onChange: this.#publish,
       onNavigate: () => void this.#autoCheck(service.id),
     });
+    page.contents.on('found-in-page', (_event, result) => {
+      if (!this.#find) return;
+      this.#find = { matches: result.matches, current: result.activeMatchOrdinal };
+      this.#publish();
+    });
+    this.#views.set(service.id, page);
     this.window.contentView.addChildView(page.view);
-    return page;
   }
 
   #session(workspaceId: string): WorkspaceSession {
     let own = this.#sessions.get(workspaceId);
     if (!own) {
+      const services = (): Service[] => this.#config.services.filter((item) => item.workspaceId === workspaceId);
       own = createWorkspaceSession({
-        workspaceId,
+        workspaceId, services,
         userAgent: this.#userAgent,
         ownUserAgent: this.#ownUserAgent,
         window: this.window,
-        services: () => this.#config.services.filter((item) => item.workspaceId === workspaceId),
+        proxy: this.#proxy(workspaceId),
+        spellcheck: this.#config.settings.spellcheck,
         onCertificate: this.#publish,
+        onDownload: (item) => this.#downloads.add(item, this.#config.settings.askDownload),
+        onMedia: (contents) => this.#owner(contents)?.noteMedia(),
+        allowsUnread: (contents, origin) => {
+          // Windows of a service would repeat what its page already shows.
+          const page = contents ? this.#owner(contents) : undefined;
+          if (page && page.contents !== contents) return false;
+          return services().filter((service) => isSiteOf(origin, service.keep))
+            .every((service) => allowsUnread({ service, settings: this.#config.settings, privacy: this.#privacy, locked: this.#locked, now: new Date() }));
+        },
       });
       this.#sessions.set(workspaceId, own);
     }
     return own;
   }
 
+  #proxy(workspaceId: string): ProxyConfig {
+    const workspace = this.#config.workspaces.find((item) => item.id === workspaceId);
+    // The settings have been checked: null here is a mistake of the app, and
+    // going out without the chosen proxy would be the worst answer.
+    const proxy = workspace && toProxyConfig(workspace.proxy);
+    if (!proxy) throw new Error('Unknown proxy');
+    return proxy;
+  }
+
+  #owner(contents: WebContents): ServiceView | undefined {
+    return [...this.#views.values()].find((page) => page.owns(contents));
+  }
+
   /** Shows the active page and hides the others. */
   #layout(): void {
+    if (this.window.isDestroyed()) return;
     const [width = 0, height = 0] = this.window.getContentSize();
+    const bounds = pageBounds(width, height, this.#config.settings.bar);
+    const { covered } = this;
     for (const [id, page] of this.#views) {
+      page.cover(covered);
+      const own = this.#windows.get(id);
+      if (own) {
+        const [ownWidth = 0, ownHeight = 0] = own.getContentSize();
+        page.view.setBounds({ x: 0, y: 0, width: ownWidth, height: ownHeight });
+        page.view.setVisible(!covered);
+        continue;
+      }
       // Pages are drawn above the interface, so dialogs and messages of the
       // interface can be seen only while the page is hidden.
-      const visible = id === this.#config.activeServiceId && !this.#panelOpen && page.status.error === null;
+      const active = id === this.#config.activeServiceId;
+      const visible = !covered && !this.#panelOpen && ((active && page.status.error === null) || id === this.#leaving);
+      // A page that wakes up stays outside the window: it goes on drawing, as a
+      // hidden one would not, and the interface shows the last view instead.
+      page.view.setBounds(page.status.waking ? { ...bounds, x: width + 10 } : bounds);
       page.view.setVisible(visible);
-      if (visible) {
-        page.view.setBounds({
-          x: SIDEBAR_WIDTH, y: TOOLBAR_HEIGHT,
-          width: Math.max(0, width - SIDEBAR_WIDTH), height: Math.max(0, height - TOOLBAR_HEIGHT),
-        });
-      }
+      // Only while the old page is still there: each call redraws the window.
+      if (visible && active && this.#leaving) this.window.contentView.addChildView(page.view);
     }
   }
 
+  /** The page that menus and shortcuts act on. */
   get active(): ServiceView | undefined {
-    return this.#views.get(this.#config.activeServiceId ?? '');
+    if (this.covered) return undefined;
+    const focused = [...this.#windows].find(([, own]) => own.isFocused())?.[0];
+    return this.#views.get(focused ?? this.#config.activeServiceId ?? '');
   }
 
   setPanelOpen(open: boolean): void {
@@ -169,14 +336,295 @@ export class Desk {
     else this.active?.contents.focus();
   }
 
-  openCurrentInBrowser(): void {
-    if (this.active) this.#openExternal(this.active.status.url);
+  openInBrowser(serviceId: string): void {
+    const page = this.#views.get(serviceId);
+    if (page) this.#openExternal(page.status.url);
   }
 
   #openExternal(url: string): void {
     // Checked again here, because this is the only door to the computer.
     if (decideNavigation(url, '', { keep: [], auth: [] }) !== 'external') return;
     if (this.#externalLimit.take()) shell.openExternal(url).catch(() => undefined);
+  }
+
+  // ---- Separate windows ----------------------------------------------------
+
+  /** Moves the page of a service to a window of its own. */
+  detach(serviceId: string): void {
+    const service = this.#service(serviceId);
+    if (!service || this.covered || this.#windows.has(serviceId)) return;
+    if (!this.#views.has(serviceId)) this.select(serviceId);
+    const page = this.#views.get(serviceId)!;
+    const own = new BaseWindow({ width: 900, height: 720, minWidth: 360, minHeight: 320, title: service.name, autoHideMenuBar: true });
+    this.#windows.set(serviceId, own);
+    this.window.contentView.removeChildView(page.view);
+    own.contentView.addChildView(page.view);
+    own.on('resize', () => this.#layout());
+    own.on('close', () => this.#comeBack(serviceId, own));
+    this.#publish();
+  }
+
+  /** Brings the page back to the main window. */
+  attach(serviceId: string): void {
+    this.#windows.get(serviceId)?.close();
+  }
+
+  #comeBack(serviceId: string, own: BaseWindow): void {
+    // The page must leave the window before it closes, or it would close too.
+    const page = this.#views.get(serviceId);
+    if (page) {
+      own.contentView.removeChildView(page.view);
+      if (!this.window.isDestroyed()) this.window.contentView.addChildView(page.view);
+    }
+    this.#windows.delete(serviceId);
+    this.#publish();
+  }
+
+  openCopy(serviceId: string): void {
+    if (!this.covered) this.#views.get(serviceId)?.openCopy();
+  }
+
+  // ---- Hibernation and memory ------------------------------------------------
+
+  isOpen(serviceId: string): boolean { return this.#views.has(serviceId); }
+
+  /** Closes the page and keeps its last view. */
+  async hibernate(serviceId: string): Promise<void> {
+    const page = this.#views.get(serviceId);
+    if (!page) return;
+    this.attach(serviceId);
+    const { url } = page.status;
+    if (serviceId === this.#config.activeServiceId && !this.covered && !this.#panelOpen) await this.#picture(serviceId, page);
+    // The address is always the latest, even when the picture is older.
+    this.#lastViews.set(serviceId, { image: this.#lastViews.get(serviceId)?.image ?? null, url });
+    // Another click may have closed it while the picture was being taken.
+    if (this.#views.get(serviceId) !== page) return;
+    this.#closePage(serviceId);
+    this.#hibernated.add(serviceId);
+    this.#publish();
+  }
+
+  async hibernateOthers(): Promise<void> {
+    for (const [id, page] of [...this.#views]) {
+      if (id !== this.#config.activeServiceId && !page.inCall) await this.hibernate(id);
+    }
+  }
+
+  lastView(serviceId: string): string | null {
+    return this.#lastViews.get(serviceId)?.image ?? null;
+  }
+
+  #closePage(serviceId: string): void {
+    const page = this.#views.get(serviceId);
+    if (!page) return;
+    this.attach(serviceId);
+    this.window.contentView.removeChildView(page.view);
+    this.#views.delete(serviceId);
+    page.close();
+  }
+
+  async #checkIdle(): Promise<void> {
+    for (const [id, page] of [...this.#views]) {
+      const { service } = page;
+      const facts = {
+        now: Date.now(), lastUse: page.lastUse,
+        active: id === this.#config.activeServiceId || this.#windows.has(id),
+        busy: page.inCall || page.status.audible || page.status.waking || page.status.loading,
+        hibernateAfter: service.hibernateAfter ?? this.#config.settings.hibernateAfter,
+        homeAfter: service.homeAfter,
+        atStart: page.status.url === service.startUrl,
+      };
+      const action = idleAction(facts);
+      if (!action || await page.hasUnsentText()) continue;
+      if (action === 'hibernate') await this.hibernate(id);
+      else {
+        page.home();
+        // Some start pages change address by themselves: wait a whole period.
+        page.lastUse = Date.now();
+      }
+    }
+  }
+
+  #measureMemory(): void {
+    if (!this.window.isVisible() || this.covered) return;
+    this.#memory = attributeMemory(
+      app.getAppMetrics().map((item) => ({ pid: item.pid, kb: item.memory.workingSetSize })),
+      [...this.#views].map(([id, page]) => ({ id, pids: page.processIds() })),
+    );
+    this.#publish();
+  }
+
+  // ---- Notifications ---------------------------------------------------------
+
+  /** A page wants to show a notification. The data can be anything. */
+  notify(contents: WebContents, data: unknown): void {
+    const page = [...this.#views.values()].find((item) => item.contents === contents);
+    if (!page || !isRecord(data) || !Number.isInteger(data.id) || !this.#notificationLimit.take()) return;
+    const title = String(data.title ?? '').slice(0, 300);
+    const body = String(data.body ?? '').slice(0, 2000);
+    const { service } = page;
+    const decision = decideNotification({
+      title, body, service, settings: this.#config.settings, privacy: this.#privacy, locked: this.#locked, now: new Date(),
+    });
+    if (decision.reason === 'privacy') this.#heldBack += 1;
+    this.#lastNotification += 1;
+    this.#notifications = [
+      { id: this.#lastNotification, serviceId: service.id, title, body, at: Date.now(), reason: decision.reason, highlight: decision.highlight },
+      ...this.#notifications,
+    ].slice(0, MAX_NOTIFICATIONS);
+    this.#publish();
+    if (!decision.show || !Notification.isSupported()) return;
+
+    const notification = new Notification({
+      title: decision.hideText ? 'WebAppDesk' : `${decision.highlight ? '★ ' : ''}${title || service.name}`,
+      body: decision.hideText ? `New notification from ${service.name}` : body,
+      silent: decision.silent || data.silent === true,
+    });
+    notification.on('click', () => {
+      this.show();
+      if (this.covered) return;
+      this.select(service.id);
+      if (!contents.isDestroyed()) contents.send('page-notification-click', data.id);
+    });
+    notification.show();
+  }
+
+  clearNotifications(): void {
+    this.#notifications = [];
+    this.#publish();
+  }
+
+  // ---- Privacy, lock and sound -----------------------------------------------
+
+  setPrivacy(on: boolean): void {
+    if (on === this.#privacy) return;
+    if (on) this.#heldBack = 0;
+    this.#privacy = on;
+    this.#afterCover();
+  }
+
+  lock(): void {
+    if (!this.#pin.exists || this.#locked) return;
+    this.#locked = true;
+    this.#afterCover();
+  }
+
+  unlock(pin: unknown): Result {
+    if (typeof pin !== 'string') return { ok: false, error: 'Wrong PIN.' };
+    const result = this.#pin.check(pin);
+    if (result.ok) this.#uncover();
+    return result;
+  }
+
+  async unlockWithTouchId(): Promise<Result> {
+    try {
+      await systemPreferences.promptTouchID('unlock WebAppDesk');
+    } catch {
+      return { ok: false, error: 'Fingerprint not recognized. Use the PIN.' };
+    }
+    this.#uncover();
+    return { ok: true };
+  }
+
+  #uncover(): void {
+    this.#locked = false;
+    this.#afterCover();
+  }
+
+  setPin(current: unknown, next: unknown): Result {
+    if (typeof current !== 'string' || (next !== null && typeof next !== 'string')) return { ok: false, error: 'The PIN could not be read.' };
+    const result = this.#pin.set(current, next);
+    this.#publish();
+    this.onMenuChange();
+    return result;
+  }
+
+  /** The PIN cannot be recovered: what it protected is removed with it. */
+  async forgotPin(): Promise<void> {
+    const { response } = await dialog.showMessageBox(this.window, {
+      type: 'warning', message: 'Remove the PIN and sign out everywhere?',
+      detail: 'You will have to sign in again to every service. Workspaces, services and settings stay.',
+      buttons: ['Sign out everywhere', 'Cancel'], defaultId: 1, cancelId: 1,
+    });
+    if (response !== 0) return;
+    for (const id of [...this.#views.keys()]) this.#closePage(id);
+    // First the sign-ins, then the PIN: if something fails, the app stays locked.
+    for (const workspace of this.#config.workspaces) await this.#clearWorkspace(workspace.id);
+    this.#lastViews.clear();
+    this.#hibernated.clear();
+    this.#notifications = [];
+    this.#credentials.clear();
+    this.#pin.remove();
+    this.#config = { ...this.#config, activeServiceId: null };
+    this.#save();
+    this.#uncover();
+  }
+
+  #afterCover(): void {
+    this.#leaving = null;
+    this.stopFind();
+    // At once, without waiting for the next publication.
+    this.#layout();
+    if (this.covered) this.window.webContents.focus();
+    this.#publish();
+    this.onMenuChange();
+  }
+
+  #checkLock(): void {
+    const { lockAfter } = this.#config.settings;
+    if (lockAfter > 0 && !this.#locked && powerMonitor.getSystemIdleTime() >= lockAfter * 60) this.lock();
+  }
+
+  #applySound(): void {
+    for (const page of this.#views.values()) {
+      // Privacy mode does not interrupt a call.
+      page.mute(this.#config.settings.muted || page.service.muted || (this.#privacy && !page.inCall));
+    }
+  }
+
+  // ---- Find, downloads, sign-in to proxies -------------------------------------
+
+  find(text: unknown, forward: unknown): void {
+    const page = this.active;
+    if (!page || typeof text !== 'string') return;
+    if (!text) return this.stopFind();
+    this.#find ??= { matches: 0, current: 0 };
+    page.contents.findInPage(text.slice(0, 200), { forward: forward !== false, findNext: true });
+  }
+
+  stopFind(): void {
+    if (!this.#find) return;
+    this.#find = null;
+    this.#views.get(this.#config.activeServiceId ?? '')?.contents.stopFindInPage('keepSelection');
+    this.#publish();
+  }
+
+  download(id: unknown, action: unknown): void {
+    if (typeof id === 'number' && typeof action === 'string') this.#downloads.act(id, action);
+  }
+
+  /** A proxy or a site asks for a password. It is kept until the app is closed. */
+  askLogin(info: AuthInfo, answer: PendingLogin['answer']): void {
+    this.#lastLogin += 1;
+    this.#logins.push({
+      request: { id: this.#lastLogin, host: `${info.host}:${info.port}`, isProxy: info.isProxy },
+      key: `${info.isProxy ? 'proxy' : 'site'} ${info.host}:${info.port}`, answer,
+    });
+    this.#publish();
+  }
+
+  answerLogin(id: unknown, user: unknown, password: unknown): void {
+    const pending = this.#logins.find((item) => item.request.id === id);
+    if (!pending) return;
+    const given = typeof user === 'string' && typeof password === 'string' ? { user, password } : null;
+    if (given) this.#credentials.set(pending.key, given);
+    // A page opens many connections: one answer is enough for all of them.
+    for (const item of this.#logins.filter((other) => other.key === pending.key)) {
+      if (given) item.answer(given.user, given.password);
+      else item.answer();
+    }
+    this.#logins = this.#logins.filter((item) => item.key !== pending.key);
+    this.#publish();
   }
 
   // ---- Certificates --------------------------------------------------------
@@ -194,18 +642,21 @@ export class Desk {
   }
 
   async #check(serviceId: string): Promise<Result> {
-    const service = this.#config.services.find((item) => item.id === serviceId);
+    const service = this.#service(serviceId);
     const url = this.#views.get(serviceId)?.status.url;
     if (!service || !url?.startsWith('https:')) return { ok: false, error: 'This page has no certificate.' };
     const { hostname } = new URL(url);
     this.#checkedAt.set(hostname, Date.now());
-    const info = await checkCertificate(url, this.#userAgent);
+    const info = await checkCertificate({
+      address: url, userAgent: this.#userAgent, proxy: this.#proxy(service.workspaceId),
+      findLogin: (host, port) => this.#credentials.get(`proxy ${host}:${port}`),
+    });
     if (!info) {
       // Not a result: the next visit tries again.
       this.#checkedAt.delete(hostname);
-      return { ok: false, error: 'The site did not answer. The details below are from the last check.' };
+      return { ok: false, error: 'The site did not answer. The details above are from the last check.' };
     }
-    this.#session(service.workspaceId).certificates.record(info);
+    this.#sessions.get(service.workspaceId)?.certificates.record(info);
     this.#publish();
     return { ok: true };
   }
@@ -216,9 +667,50 @@ export class Desk {
     const service = parseNewService(input);
     if (!service) return { ok: false, error: 'The service could not be read.' };
     const { config, result } = addService(this.#config, service, randomUUID);
-    this.#apply(config);
-    if (result.ok && config.activeServiceId) this.select(config.activeServiceId);
+    const added = config.activeServiceId;
+    // The new one becomes active through `select`, which also leaves the old one.
+    this.#apply(result.ok ? { ...config, activeServiceId: this.#config.activeServiceId } : config);
+    if (result.ok && added) this.select(added);
     return result;
+  }
+
+  updateService(serviceId: unknown, change: unknown): Result {
+    const { config, result } = updateService(this.#config, String(serviceId), change);
+    this.#apply(config);
+    const page = this.#views.get(String(serviceId));
+    const service = this.#service(serviceId);
+    if (result.ok && page && service) {
+      page.service = service;
+      this.#windows.get(service.id)?.setTitle(service.name);
+      void page.applyDark();
+    }
+    return result;
+  }
+
+  async removeService(serviceId: unknown): Promise<boolean> {
+    const service = this.#service(serviceId);
+    if (!service) return false;
+    const { response } = await dialog.showMessageBox(this.window, {
+      type: 'question', message: `Remove ${service.name}?`,
+      detail: 'Its sign-in stays in the workspace. To delete it, sign out of the site first.',
+      buttons: ['Remove', 'Cancel'], defaultId: 1, cancelId: 1,
+    });
+    if (response !== 0) return false;
+    this.#forget(service.id);
+    this.#apply(removeService(this.#config, service.id));
+    return true;
+  }
+
+  #forget(serviceId: string): void {
+    this.#closePage(serviceId);
+    this.#hibernated.delete(serviceId);
+    this.#lastViews.delete(serviceId);
+    this.#notifications = this.#notifications.filter((item) => item.serviceId !== serviceId);
+  }
+
+  moveService(serviceId: unknown, beforeId: unknown): void {
+    if (typeof serviceId !== 'string' || (beforeId !== null && typeof beforeId !== 'string')) return;
+    this.#apply(moveService(this.#config, serviceId, beforeId));
   }
 
   addWorkspace(name: unknown, color: unknown): Result {
@@ -228,28 +720,108 @@ export class Desk {
     return result;
   }
 
-  moveService(serviceId: unknown, beforeId: unknown): void {
-    if (typeof serviceId !== 'string' || (beforeId !== null && typeof beforeId !== 'string')) return;
-    this.#apply(moveService(this.#config, serviceId, beforeId));
+  updateWorkspace(workspaceId: unknown, change: unknown): Result {
+    const id = String(workspaceId);
+    const before = JSON.stringify(this.#config.workspaces.find((item) => item.id === id)?.proxy);
+    const { config, result } = updateWorkspace(this.#config, id, change);
+    this.#apply(config);
+    const own = this.#sessions.get(id);
+    if (result.ok && own && before !== JSON.stringify(config.workspaces.find((item) => item.id === id)?.proxy)) {
+      applyProxy(own, this.#proxy(id));
+      // Pages must not go on with what they received the old way.
+      for (const service of config.services.filter((item) => item.workspaceId === id)) {
+        void own.ready.then(() => this.#views.get(service.id)?.reload());
+      }
+    }
+    return result;
   }
 
-  async removeService(serviceId: unknown): Promise<boolean> {
-    const service = this.#config.services.find((item) => item.id === serviceId);
-    if (!service) return false;
+  async removeWorkspace(workspaceId: unknown): Promise<Result> {
+    const workspace = this.#config.workspaces.find((item) => item.id === workspaceId);
+    if (!workspace) return { ok: false, error: 'The workspace could not be read.' };
+    const { config, result } = removeWorkspace(this.#config, workspace.id);
+    if (!result.ok) return result;
+    const services = this.#config.services.filter((item) => item.workspaceId === workspace.id);
     const { response } = await dialog.showMessageBox(this.window, {
-      type: 'question', message: `Remove ${service.name}?`,
-      detail: 'Its sign-in stays in the workspace. To delete it, sign out of the site first.',
-      buttons: ['Remove', 'Cancel'], defaultId: 1, cancelId: 1,
+      type: 'warning', message: `Delete ${workspace.name}?`,
+      detail: `This removes ${services.length} services and signs out of all of them on this computer. It cannot be undone.`,
+      buttons: ['Delete', 'Cancel'], defaultId: 1, cancelId: 1,
     });
-    if (response !== 0) return false;
-    const page = this.#views.get(service.id);
-    if (page) {
-      this.window.contentView.removeChildView(page.view);
-      this.#views.delete(service.id);
-      page.close();
+    if (response !== 0) return { ok: true };
+    for (const service of services) this.#forget(service.id);
+    this.#apply(config);
+    await this.#clearWorkspace(workspace.id);
+    return result;
+  }
+
+  /** Deletes cookies, sign-ins and files of a workspace. */
+  async #clearWorkspace(workspaceId: string): Promise<void> {
+    const own = session.fromPartition(`persist:workspace-${workspaceId}`);
+    await Promise.all([own.clearStorageData(), own.clearCache(), own.clearAuthCache()]);
+    this.#sessions.delete(workspaceId);
+  }
+
+  updateSettings(change: unknown): void {
+    if (!isRecord(change)) return;
+    const settings = parseSettings({ ...this.#config.settings, ...change });
+    // Hours that no longer exist are removed from the services too.
+    const services = this.#config.services.map((service) =>
+      service.scheduleId && !settings.schedules.some((item) => item.id === service.scheduleId) ? { ...service, scheduleId: null } : service);
+    this.#apply({ ...this.#config, settings, services });
+    this.#refresh();
+  }
+
+  /** Brings everything in step with new settings. */
+  #refresh(): void {
+    nativeTheme.themeSource = this.#themeSource();
+    for (const own of this.#sessions.values()) applySpellcheck(own.session, this.#config.settings.spellcheck);
+    for (const [id, page] of this.#views) page.service = this.#service(id) ?? page.service;
+  }
+
+  #themeSource(): typeof nativeTheme.themeSource {
+    const { theme } = this.#config.settings;
+    // Sites know only light and dark: black is a darker look of the app.
+    return theme === 'black' ? 'dark' : theme;
+  }
+
+  // ---- Backup --------------------------------------------------------------
+
+  async exportBackup(): Promise<Result> {
+    const { canceled, filePath } = await dialog.showSaveDialog(this.window, { defaultPath: 'webappdesk-backup.json', filters: [{ name: 'Backup', extensions: ['json'] }] });
+    if (canceled || !filePath) return { ok: true };
+    try {
+      await writeFile(filePath, createBackup(this.#config), { mode: 0o600 });
+      return { ok: true };
+    } catch (error) {
+      return { ok: false, error: `The backup was not saved. ${String(error)}` };
     }
-    this.#apply(removeService(this.#config, service.id));
-    return true;
+  }
+
+  async importBackup(): Promise<Result> {
+    const { canceled, filePaths } = await dialog.showOpenDialog(this.window, { properties: ['openFile'], filters: [{ name: 'Backup', extensions: ['json'] }] });
+    const [path] = filePaths;
+    if (canceled || !path) return { ok: true };
+    const refused: Result = { ok: false, error: 'This file is not a valid WebAppDesk backup. Nothing was changed.' };
+    // A real backup is a few kilobytes.
+    const text = await stat(path).then((info) => (info.size < 5_000_000 ? readFile(path, 'utf8') : ''), () => '');
+    const config = readBackup(text);
+    if (!config) return refused;
+    const { response } = await dialog.showMessageBox(this.window, {
+      type: 'question', message: 'Replace the current settings?',
+      detail: `The backup has ${config.workspaces.length} workspaces and ${config.services.length} services. Workspaces that are not in it are deleted, with their sign-ins.`,
+      buttons: ['Replace', 'Cancel'], defaultId: 1, cancelId: 1,
+    });
+    if (response !== 0) return { ok: true };
+    for (const id of [...this.#views.keys()]) this.#closePage(id);
+    const gone = this.#config.workspaces.filter((item) => !config.workspaces.some((other) => other.id === item.id));
+    for (const workspace of gone) await this.#clearWorkspace(workspace.id);
+    this.#sessions.clear();
+    this.#hibernated.clear();
+    this.#lastViews.clear();
+    this.#notifications = [];
+    this.#apply({ ...config, window: this.#config.window });
+    this.#refresh();
+    return { ok: true };
   }
 
   /** Remembers the window size. Called while the window is closing. */
@@ -261,6 +833,8 @@ export class Desk {
 
   /** Closes every page together with the windows it opened. */
   close(): void {
+    for (const timer of this.#timers) clearInterval(timer);
+    for (const own of [...this.#windows.values()]) own.close();
     for (const page of this.#views.values()) page.close();
     this.#views.clear();
   }

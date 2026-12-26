@@ -4,8 +4,18 @@
 export interface Workspace {
   readonly id: string;
   name: string;
-  /** Color shown in the side bar, as `#RRGGBB`. */
+  /** Color shown in the bar, as `#RRGGBB`. */
   color: string;
+  proxy: ProxySettings;
+}
+
+/** How a workspace reaches the internet. Passwords are asked, never saved. */
+export interface ProxySettings {
+  mode: 'system' | 'direct' | 'fixed' | 'pac';
+  /** `host:port` for a fixed proxy, or the address of a PAC file. */
+  address: string;
+  /** Sites reached without the proxy, separated by commas. */
+  bypass: string;
 }
 
 /** One web app inside one workspace. */
@@ -21,6 +31,57 @@ export interface Service {
   keep: string[];
   /** Sign-in pages that also stay inside, e.g. `accounts.google.com/*`. */
   auth: string[];
+  /** Whether this service may show notifications. */
+  notify: boolean;
+  /** Hours in which it may show them, or null for always. */
+  scheduleId: string | null;
+  muted: boolean;
+  /** Minutes without use before hibernation: 0 is never, null is the general choice. */
+  hibernateAfter: number | null;
+  /** Minutes without use before going back to the start page: 0 is never. */
+  homeAfter: number;
+  /** Inverts the colors of a site that has no dark theme. */
+  forceDark: boolean;
+}
+
+/** Hours of one day, as `HH:MM`. An end before the start passes midnight. */
+export interface DayHours { on: boolean; from: string; to: string }
+
+/** Named hours, one entry per day from Monday to Sunday. */
+export interface Schedule { readonly id: string; name: string; days: DayHours[] }
+
+/** One line of the notification filter. */
+export interface Rule {
+  readonly id: string;
+  /** Words to look for. `*` stands for any text. */
+  text: string;
+  action: 'pass' | 'highlight';
+  /** Services it applies to. Empty means all. */
+  serviceIds: string[];
+  /** Also outside the hours of the service. */
+  anytime: boolean;
+}
+
+export interface BarSettings { position: 'left' | 'right' | 'top'; size: number }
+
+/** Choices that are not about a single service. */
+export interface Settings {
+  theme: 'system' | 'light' | 'dark' | 'black';
+  bar: BarSettings;
+  /** Keep running, with notifications, after the window is closed. */
+  keepRunning: boolean;
+  /** Shortcut for Privacy mode that works in every app. */
+  globalShortcut: boolean;
+  muted: boolean;
+  schedules: Schedule[];
+  filter: { enabled: boolean; otherwise: 'hide' | 'silent'; rules: Rule[] };
+  /** Minutes of inactivity of the computer before locking. 0 is never. */
+  lockAfter: number;
+  hibernateAfter: number;
+  /** Blur the last view shown while a service wakes up. */
+  blurLastView: boolean;
+  spellcheck: { enabled: boolean; languages: string[] };
+  askDownload: boolean;
 }
 
 /** Everything saved on disk. It never holds cookies, passwords or messages. */
@@ -31,6 +92,7 @@ export interface Config {
   activeServiceId: string | null;
   /** Last size of the window, or null for the default one. */
   window: { width: number; height: number } | null;
+  settings: Settings;
 }
 
 /**
@@ -71,41 +133,123 @@ export interface ServiceStatus {
   certificate: CertificateInfo | null;
   /** Other sites contacted by the same workspace whose certificate is not public. */
   otherLocalHosts: string[];
+  audible: boolean;
+  hibernated: boolean;
+  /** Loading again: the last view is shown until the page is complete. */
+  waking: boolean;
+  /** Shown in a window of its own. */
+  detached: boolean;
 }
+
+/** Why a notification was shown or not. */
+export type NotificationReason = 'shown' | 'privacy' | 'service' | 'filter' | 'hours';
+
+/** One line of the notification list. Kept in memory only. */
+export interface NotificationRecord {
+  id: number;
+  serviceId: string;
+  title: string;
+  body: string;
+  at: number;
+  reason: NotificationReason;
+  highlight: boolean;
+}
+
+export interface DownloadInfo {
+  id: number;
+  name: string;
+  received: number;
+  /** 0 when the site does not say it. */
+  total: number;
+  state: 'running' | 'done' | 'failed' | 'cancelled';
+  canOpen: boolean;
+}
+
+export interface MemoryReport {
+  totalKb: number;
+  /** Memory of the app itself, without the services. */
+  appKb: number;
+  /** Services that share a process are in the same row. */
+  rows: Array<{ serviceIds: string[]; kb: number }>;
+}
+
+/** A site or a proxy that asks for a user name and a password. */
+export interface LoginRequest { id: number; host: string; isProxy: boolean }
 
 /** What the interface receives every time something changes. */
 export interface AppState {
+  platform: string;
   config: Config;
   status: Record<string, ServiceStatus>;
+  privacy: boolean;
+  /** Notifications held back since Privacy mode was turned on. */
+  heldBack: number;
+  locked: boolean;
+  hasPin: boolean;
+  touchId: boolean;
+  downloads: DownloadInfo[];
+  notifications: NotificationRecord[];
+  memory: MemoryReport | null;
+  login: LoginRequest | null;
+  /** Result of the search in the page, or null when it is closed. */
+  find: { matches: number; current: number } | null;
+  /** Dictionaries that can be chosen. Empty where the system decides. */
+  dictionaries: string[];
 }
 
 /** Fields the user fills in to add a service. */
-export interface NewService {
-  name: string;
-  code: string;
-  workspaceId: string;
-  startUrl: string;
-  keep: string[];
-  auth: string[];
-}
+export type NewService = Pick<Service, 'name' | 'code' | 'workspaceId' | 'startUrl' | 'keep' | 'auth'>;
 
 /** Result of an action that the user can get wrong. */
 export type Result = { ok: true } | { ok: false; error: string };
 
-/** Functions offered to the interface by the preload script. */
-export interface DeskApi {
+/** Requests sent by the menus to the interface. */
+export type Command = { name: 'find' | 'switch' | 'settings' } | { name: 'edit'; serviceId: string };
+
+/** Actions of the interface. The preload script offers exactly these. */
+export interface DeskActions {
   getState(): Promise<AppState>;
-  onState(listener: (state: AppState) => void): void;
   select(serviceId: string): Promise<void>;
   home(): Promise<void>;
   reload(): Promise<void>;
-  openInBrowser(): Promise<void>;
+  /** Hides the page while something of the interface must be seen. */
   setPanelOpen(open: boolean): Promise<void>;
+  /** Opens the menu of a service at the pointer. */
+  serviceMenu(serviceId: string): Promise<void>;
   addService(service: NewService): Promise<Result>;
+  updateService(serviceId: string, change: Partial<Service>): Promise<Result>;
   removeService(serviceId: string): Promise<boolean>;
-  addWorkspace(name: string, color: string): Promise<Result>;
   /** Puts a service before another one, or last when `beforeId` is null. */
   moveService(serviceId: string, beforeId: string | null): Promise<void>;
+  addWorkspace(name: string, color: string): Promise<Result>;
+  updateWorkspace(workspaceId: string, change: Partial<Workspace>): Promise<Result>;
+  removeWorkspace(workspaceId: string): Promise<Result>;
+  updateSettings(change: Partial<Settings>): Promise<void>;
   /** Makes a new connection to the open site and reads its certificate. */
   checkCertificate(): Promise<Result>;
+  hibernate(serviceId: string): Promise<void>;
+  /** Last view of a service as a `data:` address, or null. */
+  lastView(serviceId: string): Promise<string | null>;
+  detach(serviceId: string): Promise<void>;
+  attach(serviceId: string): Promise<void>;
+  setPrivacy(on: boolean): Promise<void>;
+  lock(): Promise<void>;
+  unlock(pin: string): Promise<Result>;
+  unlockWithTouchId(): Promise<Result>;
+  /** Sets, changes or (with null) removes the PIN. */
+  setPin(current: string, next: string | null): Promise<Result>;
+  /** Signs out of every service and removes the PIN. */
+  forgotPin(): Promise<void>;
+  find(text: string, forward: boolean): Promise<void>;
+  stopFind(): Promise<void>;
+  download(id: number, action: 'open' | 'show' | 'cancel' | 'forget'): Promise<void>;
+  clearNotifications(): Promise<void>;
+  answerLogin(id: number, user: string | null, password: string): Promise<void>;
+  exportBackup(): Promise<Result>;
+  importBackup(): Promise<Result>;
+}
+
+export interface DeskApi extends DeskActions {
+  onState(listener: (state: AppState) => void): void;
+  onCommand(listener: (command: Command) => void): void;
 }

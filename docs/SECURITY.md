@@ -4,13 +4,18 @@ The sites are treated as untrusted: one of them could be attacked or show hostil
 
 | Problem | Protection |
 |---|---|
-| A page tries to reach the computer | Sandbox always on, no Node, no bridge in the pages of services |
+| A page tries to reach the computer | Sandbox always on, no Node, and only a one-way channel for notifications in the pages of services |
+| A page sends false notifications | Text only, cut to a length, at most 20 in 10 seconds; the message is accepted only from the main page of a service |
 | A page pretends to be the interface | Each message is accepted only from the exact page of the interface |
 | Hostile text in names or titles | Always written as text, and the interface runs only its own files |
 | The interface reads other files | Private address with two allowed folders, no `file://` |
 | Links that open files or programs | Only http, https, mail and phone leave the app; at most 10 in 10 seconds |
 | Fake sign-in windows | Their title always starts with the real site |
-| Permissions | All denied except notifications, copy and full screen; microphone and camera are asked |
+| Permissions | All denied except notifications, copy and full screen; microphone, camera and screen are asked |
+| Dangerous downloads | Clean names, no overwriting, programs never opened from the app, at most 20 in a minute |
+| Guessing the PIN | Slow hash; after 5 mistakes a wait that doubles up to 1 hour, also after a restart |
+| Locked app | The interface receives no names, addresses or notifications, and every other action is refused |
+| Proxy | A wrong address is refused, never ignored; pages wait until the proxy is set |
 | Wrong certificates | Refused, with no way to continue |
 | Passkeys | Refused, never read or stored |
 | Personal certificates | Never sent to a site |
@@ -20,7 +25,7 @@ The sites are treated as untrusted: one of them could be attacked or show hostil
 
 ## What it does not protect from
 
-- Anyone who can use your computer account can open the app and its sign-ins. The PIN lock is not there yet and, alone, will not encrypt the data.
+- Anyone who can use your computer account can open the app and its sign-ins. The PIN closes the app but does not encrypt the data: who can read the disk can read the sign-ins, or delete the PIN file.
 - Cookie encryption depends on the final package, which does not exist yet. Until then, treat the data folder as secret and keep the disk encrypted.
 - The certificate button uses a connection of its own, on the same network. It shows the common kinds of interception, not a program reading the screen or the memory.
 - Security fixes of Chromium arrive with Electron: update it often (`npm outdated`).

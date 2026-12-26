@@ -1,94 +1,133 @@
 /**
  * The interface. It draws the state and sends requests; it decides nothing.
- * Text always goes through `textContent`, so names and addresses typed by the
- * user or sent by a site can never become code.
+ * Text always goes through text nodes, so names and addresses typed by the user
+ * or sent by a site can never become code.
  */
 import { CATALOG } from '../core/catalog.js';
-import { SIDEBAR_WIDTH, TOOLBAR_HEIGHT } from '../core/layout.js';
+import { BAR_MAX, BAR_MIN, barFrom, TOOLBAR_HEIGHT, TOP_BAR_HEIGHT } from '../core/layout.js';
 import { suggestPattern } from '../core/links.js';
-import type { AppState, DeskApi, Result, Service, Workspace } from '../core/model.js';
+import type { AppState, DeskApi, NotificationReason, Result, Service, Workspace } from '../core/model.js';
 import { explain } from './certificate-text.js';
+import { button, find, make, minutes } from './dom.js';
+import { drawSettings } from './settings.js';
 
 const desk = (window as unknown as { desk: DeskApi }).desk;
 let state: AppState;
-/** Service being dragged in the side bar. */
+/** Service being dragged in the bar. */
 let dragged: string | null = null;
+/** Number of the last notification already seen in its panel. */
+let seen = 0;
 
-/** Finds an element that must exist: a missing one is a mistake in the HTML. */
-function find<T extends HTMLElement = HTMLElement>(selector: string, root: ParentNode = document): T {
-  const element = root.querySelector<T>(selector);
-  if (!element) throw new Error(`Missing element: ${selector}`);
-  return element;
+const services = (): Service[] => state.config.services;
+const serviceById = (id: string | null): Service | undefined => services().find((item) => item.id === id);
+const activeService = (): Service | undefined => serviceById(state.config.activeServiceId);
+const workspaceOf = (service: Service): Workspace | undefined => state.config.workspaces.find((item) => item.id === service.workspaceId);
+const time = (value: number): string => new Date(value).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' });
+const size = (kb: number): string => (kb >= 1024 * 1024 ? `${(kb / 1024 / 1024).toFixed(1)} GB` : `${Math.round(kb / 1024)} MB`);
+
+/** Runs a drawing only when what it shows has changed, to leave focus and pointer alone. */
+const drawn = new Map<string, string>();
+function whenChanged(name: string, data: unknown, draw: () => void): void {
+  const key = JSON.stringify(data);
+  if (drawn.get(name) === key) return;
+  drawn.set(name, key);
+  draw();
 }
 
-function make(tag: string, className: string, text = ''): HTMLElement {
-  const element = document.createElement(tag);
-  element.className = className;
-  element.textContent = text;
+// ---- Bar -----------------------------------------------------------------------
+
+/** Initials of a service with the color of its workspace. */
+function code(service: Service): HTMLElement {
+  const element = make('span', 'code', service.code);
+  element.style.setProperty('--color', workspaceOf(service)?.color ?? '#ccc');
   return element;
 }
-
-const activeService = (): Service | undefined =>
-  state.config.services.find((item) => item.id === state.config.activeServiceId);
-
-// ---- Drawing -----------------------------------------------------------------
 
 function drawService(service: Service): HTMLElement {
   const status = state.status[service.id];
-  const button = make('button', 'service') as HTMLButtonElement;
-  button.dataset.id = service.id;
-  button.draggable = true;
-  button.classList.toggle('closed', !status?.opened);
-  button.setAttribute('aria-current', String(service.id === state.config.activeServiceId));
-  button.setAttribute('aria-label', status?.unread ? `${service.name}, ${status.unread} unread` : service.name);
-  button.append(make('span', 'code', service.code), make('span', 'name', service.name));
-  if (status?.unread) button.append(make('span', 'unread', status.unread > 99 ? '99+' : String(status.unread)));
-  button.addEventListener('click', () => void desk.select(service.id));
+  const tile = button('', () => desk.select(service.id), 'service');
+  tile.dataset.id = service.id;
+  tile.draggable = true;
+  tile.title = service.name;
+  tile.classList.toggle('closed', !status?.opened);
+  tile.classList.toggle('hibernated', Boolean(status?.hibernated));
+  tile.setAttribute('aria-current', String(service.id === state.config.activeServiceId));
+  tile.setAttribute('aria-label', status?.unread ? `${service.name}, ${status.unread} unread` : service.name);
+  const muted = service.muted || state.config.settings.muted;
+  const note = status?.hibernated ? 'asleep' : muted ? 'muted' : status?.audible ? 'sound' : status?.detached ? 'window' : '';
+  tile.append(code(service), make('span', 'name', service.name));
+  if (note) tile.append(make('span', 'state', note));
+  if (status?.unread) tile.append(make('span', 'unread', status.unread > 99 ? '99+' : String(status.unread)));
+  tile.addEventListener('contextmenu', () => void desk.serviceMenu(service.id));
 
   // Reordering: the dragged service goes before the one it is dropped on.
-  const accepts = (): boolean => dragged !== null && dragged !== service.id
-    && state.config.services.find((item) => item.id === dragged)?.workspaceId === service.workspaceId;
-  button.addEventListener('dragstart', () => { dragged = service.id; });
-  button.addEventListener('dragend', () => { dragged = null; drawGroups(); });
-  button.addEventListener('dragover', (event) => {
+  const accepts = (): boolean => dragged !== null && dragged !== service.id && serviceById(dragged)?.workspaceId === service.workspaceId;
+  tile.addEventListener('dragstart', () => { dragged = service.id; });
+  tile.addEventListener('dragend', () => { dragged = null; drawn.delete('groups'); drawBar(); });
+  tile.addEventListener('dragover', (event) => {
     if (!accepts()) return;
     event.preventDefault();
-    button.classList.add('drop');
+    tile.classList.add('drop');
   });
-  button.addEventListener('dragleave', () => button.classList.remove('drop'));
-  button.addEventListener('drop', (event) => {
+  tile.addEventListener('dragleave', () => tile.classList.remove('drop'));
+  tile.addEventListener('drop', (event) => {
     event.preventDefault();
     if (accepts() && dragged) void desk.moveService(dragged, service.id);
   });
-  return button;
+  return tile;
 }
 
 function drawGroup(workspace: Workspace): HTMLElement {
-  const group = make('section', 'group');
-  group.style.setProperty('--color', workspace.color);
-  const title = make('h2', '');
-  title.append(make('span', 'dot'), make('span', '', workspace.name));
-  group.append(title, ...state.config.services.filter((item) => item.workspaceId === workspace.id).map(drawService));
+  const title = make('h2', '', make('span', 'dot'), make('span', '', workspace.name));
+  title.title = workspace.name;
   // Dropping on the title moves the service to the end of its workspace.
   title.addEventListener('dragover', (event) => {
-    if (state.config.services.find((item) => item.id === dragged)?.workspaceId === workspace.id) event.preventDefault();
+    if (serviceById(dragged)?.workspaceId === workspace.id) event.preventDefault();
   });
   title.addEventListener('drop', () => { if (dragged) void desk.moveService(dragged, null); });
+  const group = make('section', 'group', title, ...services().filter((item) => item.workspaceId === workspace.id).map(drawService));
+  group.style.setProperty('--color', workspace.color);
   return group;
 }
 
-function drawGroups(): void {
-  // Replacing the buttons during a drag would cancel it.
-  if (dragged) return;
-  const focused = (document.activeElement as HTMLElement | null)?.dataset.id;
-  find('#groups').replaceChildren(...state.config.workspaces.map(drawGroup));
-  if (focused) document.querySelector<HTMLElement>(`[data-id="${CSS.escape(focused)}"]`)?.focus();
+function setBar(position: string, width: number): void {
+  document.documentElement.style.setProperty('--bar', `${width}px`);
+  document.body.dataset.bar = position;
+  document.body.toggleAttribute('data-compact', position !== 'top' && width < 150);
 }
+
+function drawBar(): void {
+  const { config, status } = state;
+  document.documentElement.dataset.theme = config.settings.theme;
+  // Replacing the tiles during a drag would cancel it.
+  if (dragged) return;
+  const live = config.services.map((item) => {
+    const own = status[item.id];
+    return [own?.opened, own?.unread, own?.hibernated, own?.audible, own?.detached];
+  });
+  whenChanged('groups', [config.workspaces, config.services, config.activeServiceId, config.settings.muted, live], () => {
+    const focused = (document.activeElement as HTMLElement | null)?.dataset.id;
+    find('#groups').replaceChildren(...config.workspaces.map(drawGroup));
+    if (focused) document.querySelector<HTMLElement>(`[data-id="${CSS.escape(focused)}"]`)?.focus();
+  });
+  whenChanged('bar', config.settings.bar, () => setBar(config.settings.bar.position, config.settings.bar.size));
+
+  const count = (id: string, value: number): void => {
+    if (value > 0) find(id).dataset.count = value > 99 ? '99+' : String(value);
+    else delete find(id).dataset.count;
+  };
+  // Only those that were not shown: the others have already been seen.
+  count('#notifications', state.notifications.filter((item) => item.id > seen && item.reason !== 'shown').length);
+  count('#downloads', state.downloads.filter((item) => item.state === 'running').length);
+  find('#memory').textContent = state.memory ? size(state.memory.totalKb) : '';
+}
+
+// ---- Toolbar and page area -------------------------------------------------------
 
 function drawToolbar(): void {
   const service = activeService();
   const status = service && state.status[service.id];
-  for (const id of ['home', 'reload', 'browser', 'remove']) find<HTMLButtonElement>(`#${id}`).disabled = !service;
+  for (const id of ['home', 'reload', 'more']) find<HTMLButtonElement>(`#${id}`).disabled = !service;
   find('#title').textContent = service ? `${service.name}${status?.loading ? ' (loading)' : ''}` : '';
 
   const chip = find('#certificate');
@@ -97,17 +136,111 @@ function drawToolbar(): void {
   chip.textContent = text;
   chip.title = 'Certificate details';
   chip.className = tone;
+
+  const { matches = 0, current = 0 } = state.find ?? {};
+  find('#find-count').textContent = state.find ? `${current} of ${matches}` : '';
 }
 
 function drawMessage(): void {
   const service = activeService();
-  const error = service && state.status[service.id]?.error;
-  find('#message h1').textContent = error ? `${service.name} is not available` : service ? '' : 'Choose a service';
-  find('#message p').textContent = error || (service ? '' : 'Pick one on the left, or add your own. A service uses memory only after you open it.');
-  find('#retry').hidden = !error;
+  const status = service && state.status[service.id];
+  const error = status?.error;
+  let [title, text] = ['', ''];
+  if (!service) [title, text] = ['Choose a service', 'Pick one in the bar, or add your own. A service uses memory only after you open it.'];
+  else if (error) [title, text] = [`${service.name} is not available`, error];
+  else if (status?.detached) [title, text] = [`${service.name} is in its own window`, ''];
+  else if (status?.hibernated) [title, text] = [`${service.name} is hibernated`, 'It uses no memory and receives no messages.'];
+  else if (status?.waking) [title, text] = ['Waking up. This is the last view.', ''];
+
+  const box = find('#message');
+  box.hidden = !title;
+  box.classList.toggle('small', Boolean(status?.waking));
+  find('h1', box).textContent = title;
+  find('p', box).textContent = text;
+  const again = find('#retry', box);
+  again.hidden = !error && !status?.hibernated;
+  again.textContent = error ? 'Try again' : 'Wake up';
+  find('#bring-back', box).hidden = !status?.detached;
+
+  // The last view is asked for only when it is needed: it is a whole picture.
+  const wanted = service && (status?.hibernated || status?.waking) && !error ? service.id : null;
+  whenChanged('last-view', [wanted, state.config.settings.blurLastView], () => {
+    const image = find<HTMLImageElement>('#last-view');
+    image.hidden = true;
+    image.removeAttribute('src');
+    image.classList.toggle('blur', state.config.settings.blurLastView);
+    if (!wanted) return;
+    void desk.lastView(wanted).then((address) => {
+      // Another service may have been chosen in the meantime.
+      if (!address || drawn.get('last-view') !== JSON.stringify([wanted, state.config.settings.blurLastView])) return;
+      image.src = address;
+      image.hidden = false;
+    });
+  });
 }
 
-const time = (value: number): string => new Date(value).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' });
+function drawCover(): void {
+  const cover = find('#cover');
+  const covered = state.locked || state.privacy;
+  if (covered && cover.hidden) {
+    // Open dialogs are above everything: they must go first.
+    for (const dialog of document.querySelectorAll('dialog')) dialog.close();
+    closeFind();
+    find<HTMLInputElement>('#unlock input').value = '';
+    find('[role=alert]', cover).textContent = '';
+  }
+  const appeared = covered && cover.hidden;
+  cover.hidden = !covered;
+  find('h1', cover).textContent = state.locked ? 'WebAppDesk is locked' : 'Privacy mode is on';
+  find('p', cover).textContent = state.locked ? '' : state.heldBack === 0 ? 'Notifications and sound are off.'
+    : `${state.heldBack} ${state.heldBack === 1 ? 'notification' : 'notifications'} held back. You will find them in the list.`;
+  find('#show').hidden = state.locked;
+  find('#unlock').hidden = !state.locked;
+  find('#touch-id').hidden = !state.touchId;
+  if (appeared) find(state.locked ? '#unlock input' : '#show').focus();
+}
+
+// ---- Lists -----------------------------------------------------------------------
+
+const REASONS: Record<NotificationReason, string> = {
+  shown: 'Shown', privacy: 'Held back by Privacy mode', service: 'Off for this service', filter: 'Stopped by the filter', hours: 'Outside the hours',
+};
+
+function drawLists(): void {
+  const empty = (text: string): HTMLElement => make('p', 'hint', text);
+  whenChanged('notifications', state.notifications, () => {
+    find('#notifications-list').replaceChildren(...state.notifications.map((item) => {
+      const service = serviceById(item.serviceId);
+      const row = make('div', `item${item.highlight ? ' star' : ''}`, service ? code(service) : null,
+        make('div', 'text', make('strong', '', item.title || service?.name || ''), make('div', '', item.body)),
+        make('div', 'side', time(item.at), make('div', '', REASONS[item.reason])));
+      if (service) row.append(button('Open', () => { find<HTMLDialogElement>('#notifications-dialog').close(); return desk.select(service.id); }));
+      return row;
+    }));
+    if (state.notifications.length === 0) find('#notifications-list').append(empty('None yet.'));
+  });
+  whenChanged('downloads', state.downloads, () => {
+    const words = { running: 'Downloading', done: 'Done', failed: 'Failed', cancelled: 'Cancelled' };
+    find('#downloads-list').replaceChildren(...state.downloads.map((item) => make('div', 'item',
+      make('div', 'text', make('strong', '', item.name), make('div', 'hint', item.state === 'running' && item.total
+        ? `${Math.floor((item.received / item.total) * 100)}% of ${size(item.total / 1024)}` : `${words[item.state]}, ${size(item.received / 1024)}`)),
+      item.state === 'running' && button('Cancel', () => desk.download(item.id, 'cancel')),
+      item.canOpen && button('Open', () => desk.download(item.id, 'open')),
+      item.state === 'done' && button('Show in folder', () => desk.download(item.id, 'show')),
+      item.state !== 'running' && button('Remove from list', () => desk.download(item.id, 'forget')))));
+    if (state.downloads.length === 0) find('#downloads-list').append(empty('None yet. Files go to the Downloads folder.'));
+  });
+  whenChanged('memory', state.memory, () => {
+    const { memory } = state;
+    if (!memory) return;
+    find('#memory-title').textContent = `Memory in use: ${size(memory.totalKb)}`;
+    find('#memory-list').replaceChildren(
+      ...memory.rows.map((row) => make('div', 'item',
+        make('div', 'text', row.serviceIds.map((id) => serviceById(id)?.name ?? '').join(', ')), make('div', '', size(row.kb)),
+        button('Hibernate', async () => { for (const id of row.serviceIds) await desk.hibernate(id); }))),
+      make('div', 'item', make('div', 'text', 'WebAppDesk itself'), make('div', '', size(memory.appKb))));
+  });
+}
 
 function drawCertificate(): void {
   const service = activeService();
@@ -134,16 +267,22 @@ function drawCertificate(): void {
 
 function draw(next: AppState): void {
   state = next;
-  drawGroups();
+  drawBar();
   drawToolbar();
   drawMessage();
+  drawLists();
   drawCertificate();
+  drawCover();
+  drawLogin();
 }
 
-// ---- Dialogs -----------------------------------------------------------------
+// ---- Dialogs -----------------------------------------------------------------------
 
 function openDialog(id: string): HTMLDialogElement {
   const dialog = find<HTMLDialogElement>(id);
+  if (dialog.open) return dialog;
+  // One at a time: they are all of the same importance.
+  for (const other of document.querySelectorAll('dialog')) other.close();
   find('[role=alert]', dialog).textContent = '';
   // The page of the service would cover the dialog: it is hidden meanwhile.
   void desk.setPanelOpen(true);
@@ -152,37 +291,38 @@ function openDialog(id: string): HTMLDialogElement {
 }
 
 for (const dialog of document.querySelectorAll('dialog')) {
-  // `close` also covers the Esc key.
-  dialog.addEventListener('close', () => void desk.setPanelOpen(false));
+  // `close` also covers the Esc key. It arrives later: another may be open by then.
+  dialog.addEventListener('close', () => { if (!document.querySelector('dialog[open]')) void desk.setPanelOpen(false); });
   find('[data-close]', dialog).addEventListener('click', () => dialog.close());
 }
 
 /** Shows the reason in the dialog, or closes it when all went well. */
 function finish(form: HTMLElement, result: Result): void {
-  const dialog = form.closest('dialog');
-  if (result.ok) dialog?.close();
+  if (result.ok) form.closest('dialog')?.close();
   else find('[role=alert]', form).textContent = result.error;
 }
 
+// ---- Add and edit a service ---------------------------------------------------------
+
 const serviceForm = find<HTMLFormElement>('#service-form');
-type Field = HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement;
+type Field = HTMLInputElement & HTMLTextAreaElement & HTMLSelectElement;
 const field = (name: string): Field => find<Field>(`[name=${name}]`, serviceForm);
 const lines = (text: string): string[] => text.split(/[\n,]/).map((line) => line.trim()).filter(Boolean);
 /** Pattern written by the app: it is updated until the user changes it. */
 let suggested = '';
+/** Service being edited, or null for a new one. */
+let edited: string | null = null;
 
 for (const entry of CATALOG) {
-  const button = make('button', '', entry.name) as HTMLButtonElement;
-  button.type = 'button';
-  button.title = entry.category;
-  button.addEventListener('click', () => {
+  const item = button(entry.name, () => {
     field('name').value = entry.name;
     field('code').value = entry.code;
     field('startUrl').value = entry.startUrl;
     field('keep').value = entry.keep.join('\n');
     field('auth').value = entry.auth.join('\n');
   });
-  find('#catalog').append(button);
+  item.title = entry.category;
+  find('#catalog').append(item);
 }
 
 field('startUrl').addEventListener('input', () => {
@@ -191,60 +331,251 @@ field('startUrl').addEventListener('input', () => {
   field('keep').value = suggested;
 });
 field('name').addEventListener('input', () => {
-  field('code').value = field('name').value.trim().slice(0, 2).toUpperCase();
+  if (!edited) field('code').value = field('name').value.trim().slice(0, 2).toUpperCase();
 });
 
-find('#add-service').addEventListener('click', () => {
+function openServiceForm(service: Service | null): void {
   serviceForm.reset();
   suggested = '';
+  edited = service?.id ?? null;
+  find('#service-title').textContent = service ? `Edit ${service.name}` : 'Add a service';
+  find('#service-save').textContent = service ? 'Save' : 'Add';
+  find('#catalog').hidden = service !== null;
+  find('#service-extra').hidden = service === null;
   field('workspaceId').replaceChildren(...state.config.workspaces.map((item) => new Option(item.name, item.id)));
-  field('workspaceId').value = activeService()?.workspaceId ?? state.config.workspaces[0]?.id ?? '';
+  field('workspaceId').value = (service ?? activeService())?.workspaceId ?? state.config.workspaces[0]?.id ?? '';
+  // Another workspace has other sign-ins: moving would sign the user out.
+  field('workspaceId').disabled = service !== null;
+  if (service) {
+    const fill = (name: string, options: Array<[string, string]>, value: string): void => {
+      field(name).replaceChildren(...options.map(([key, text]) => new Option(text, key)));
+      field(name).value = value;
+    };
+    for (const name of ['name', 'code', 'startUrl'] as const) field(name).value = service[name];
+    for (const name of ['keep', 'auth'] as const) field(name).value = service[name].join('\n');
+    for (const name of ['muted', 'forceDark'] as const) field(name).checked = service[name];
+    fill('scheduleId', [['', 'Always'], ...state.config.settings.schedules.map((item): [string, string] => [item.id, item.name])], service.scheduleId ?? '');
+    fill('hibernateAfter', [['', 'Same as the others'], ...minutes(service.hibernateAfter ?? 0, 'Never')], service.hibernateAfter === null ? '' : String(service.hibernateAfter));
+    fill('homeAfter', minutes(service.homeAfter, 'Never'), String(service.homeAfter));
+  }
   openDialog('#service-dialog');
-});
+}
+
 serviceForm.addEventListener('submit', (event) => {
   event.preventDefault();
-  void desk.addService({
-    name: field('name').value, code: field('code').value, workspaceId: field('workspaceId').value,
+  const common = {
+    name: field('name').value, code: field('code').value,
     startUrl: field('startUrl').value, keep: lines(field('keep').value), auth: lines(field('auth').value),
-  }).then((result) => finish(serviceForm, result));
+  };
+  const sent = edited === null ? desk.addService({ ...common, workspaceId: field('workspaceId').value }) : desk.updateService(edited, {
+    ...common, muted: field('muted').checked, forceDark: field('forceDark').checked,
+    scheduleId: field('scheduleId').value || null, homeAfter: Number(field('homeAfter').value),
+    hibernateAfter: field('hibernateAfter').value === '' ? null : Number(field('hibernateAfter').value),
+  });
+  void sent.then((result) => finish(serviceForm, result));
 });
 
-const workspaceForm = find<HTMLFormElement>('#workspace-form');
-find('#add-workspace').addEventListener('click', () => {
-  workspaceForm.reset();
-  openDialog('#workspace-dialog');
-});
-workspaceForm.addEventListener('submit', (event) => {
+// ---- Switch to -----------------------------------------------------------------------
+
+const switchText = find<HTMLInputElement>('#switch-text');
+let choice = 0;
+
+function drawSwitch(): void {
+  const words = switchText.value.toLowerCase().split(/\s+/).filter(Boolean);
+  const found = services().filter((service) => {
+    const text = `${service.name} ${workspaceOf(service)?.name ?? ''}`.toLowerCase();
+    return words.every((word) => text.includes(word));
+  });
+  choice = Math.max(0, Math.min(choice, found.length - 1));
+  find('#switch-list').replaceChildren(...found.map((service, index) => {
+    const option = make('div', '', code(service), make('span', '', service.name), make('span', 'hint', workspaceOf(service)?.name ?? ''));
+    option.id = `option-${index}`;
+    option.setAttribute('role', 'option');
+    option.setAttribute('aria-selected', String(index === choice));
+    option.addEventListener('click', () => {
+      find<HTMLDialogElement>('#switch-dialog').close();
+      void desk.select(service.id);
+    });
+    return option;
+  }));
+  switchText.setAttribute('aria-activedescendant', found.length ? `option-${choice}` : '');
+  document.getElementById(`option-${choice}`)?.scrollIntoView({ block: 'nearest' });
+}
+
+function openSwitch(): void {
+  switchText.value = '';
+  choice = 0;
+  openDialog('#switch-dialog');
+  drawSwitch();
+}
+switchText.addEventListener('input', () => { choice = 0; drawSwitch(); });
+switchText.addEventListener('keydown', (event) => {
+  if (!['Enter', 'ArrowDown', 'ArrowUp'].includes(event.key)) return;
+  // Also for Enter: once the panel is closed, the same key would press the
+  // button that opened it.
   event.preventDefault();
-  const data = new FormData(workspaceForm);
-  void desk.addWorkspace(String(data.get('name')), String(data.get('color'))).then((result) => finish(workspaceForm, result));
+  if (event.key === 'Enter') return document.getElementById(`option-${choice}`)?.click();
+  choice += event.key === 'ArrowDown' ? 1 : -1;
+  drawSwitch();
 });
 
-// ---- Toolbar -----------------------------------------------------------------
+// ---- Password for a proxy or a site ------------------------------------------------------
 
-find('#home').addEventListener('click', () => void desk.home());
-find('#reload').addEventListener('click', () => void desk.reload());
-find('#retry').addEventListener('click', () => void desk.reload());
-find('#browser').addEventListener('click', () => void desk.openInBrowser());
-find('#remove').addEventListener('click', () => {
+const loginForm = find<HTMLFormElement>('#login-form');
+const loginDialog = find<HTMLDialogElement>('#login-dialog');
+let loginId: number | null = null;
+
+function drawLogin(): void {
+  const { login } = state;
+  if (state.locked || state.privacy || !login || loginId === login.id) return;
+  // The user is doing something else: ask when it is finished.
+  if (document.querySelector('dialog[open]')) return;
+  loginId = login.id;
+  loginForm.reset();
+  find('#login-title').textContent = login.isProxy ? 'The proxy asks for a password' : 'This site asks for a password';
+  find('#login-text').textContent = login.host;
+  openDialog('#login-dialog');
+}
+loginForm.addEventListener('submit', (event) => {
+  event.preventDefault();
+  const data = new FormData(loginForm);
+  const id = loginId;
+  if (id !== null) void desk.answerLogin(id, String(data.get('user')), String(data.get('password')));
+  loginForm.reset();
+  loginDialog.dataset.answered = 'yes';
+  loginDialog.close();
+});
+loginDialog.addEventListener('close', () => {
+  // Covered by Privacy mode or by the lock: the question comes back later.
+  if (!loginDialog.dataset.answered && loginId !== null) {
+    if (state.locked || state.privacy) loginId = null;
+    else void desk.answerLogin(loginId, null, '');
+  }
+  delete loginDialog.dataset.answered;
+});
+
+// ---- Find in page ----------------------------------------------------------------------------
+
+const findForm = find<HTMLFormElement>('#find');
+const findText = find<HTMLInputElement>('input', findForm);
+
+function openFind(): void {
+  if (!activeService()) return;
+  findForm.hidden = false;
+  find('header').classList.add('finding');
+  findText.focus();
+  findText.select();
+}
+function closeFind(): void {
+  if (findForm.hidden) return;
+  findForm.hidden = true;
+  find('header').classList.remove('finding');
+  void desk.stopFind();
+}
+findText.addEventListener('input', () => void desk.find(findText.value, true));
+findForm.addEventListener('submit', (event) => { event.preventDefault(); void desk.find(findText.value, true); });
+findForm.addEventListener('keydown', (event) => { if (event.key === 'Escape') closeFind(); });
+find('#find-previous').addEventListener('click', () => void desk.find(findText.value, false));
+find('#find-close').addEventListener('click', closeFind);
+
+// ---- Buttons ----------------------------------------------------------------------------------
+
+const onClick = (id: string, action: () => unknown): void => find(id).addEventListener('click', () => void action());
+onClick('#home', () => desk.home());
+onClick('#reload', () => desk.reload());
+onClick('#more', () => { const service = activeService(); return service && desk.serviceMenu(service.id); });
+onClick('#retry', () => {
   const service = activeService();
-  if (service) void desk.removeService(service.id);
+  if (!service) return undefined;
+  return state.status[service.id]?.hibernated ? desk.select(service.id) : desk.reload();
 });
-find('#certificate').addEventListener('click', () => openDialog('#certificate-dialog'));
-find('#check').addEventListener('click', async () => {
-  const button = find<HTMLButtonElement>('#check');
+onClick('#bring-back', () => { const service = activeService(); return service && desk.attach(service.id); });
+onClick('#switch', openSwitch);
+onClick('#add-service', () => openServiceForm(null));
+onClick('#notifications', () => {
+  openDialog('#notifications-dialog');
+  seen = state.notifications[0]?.id ?? seen;
+  drawBar();
+});
+onClick('#notifications-clear', () => desk.clearNotifications());
+onClick('#downloads', () => openDialog('#downloads-dialog'));
+onClick('#memory', () => openDialog('#memory-dialog'));
+const openSettings = (): void => { openDialog('#settings-dialog'); drawSettings(desk, () => state); };
+onClick('#settings', openSettings);
+onClick('#privacy', () => desk.setPrivacy(true));
+onClick('#show', () => desk.setPrivacy(false));
+onClick('#certificate', () => openDialog('#certificate-dialog'));
+onClick('#check', async () => {
+  const check = find<HTMLButtonElement>('#check');
   const alert = find('[role=alert]', find('#certificate-dialog'));
-  button.disabled = true;
-  button.textContent = 'Checking';
+  check.disabled = true;
+  check.textContent = 'Checking';
   const result = await desk.checkCertificate();
   alert.textContent = result.ok ? '' : result.error;
-  button.disabled = false;
-  button.textContent = 'Check now';
+  check.disabled = false;
+  check.textContent = 'Check now';
 });
 
-// ---- Start -------------------------------------------------------------------
+const unlockForm = find<HTMLFormElement>('#unlock');
+const showUnlock = (result: Result): void => { find('#cover [role=alert]').textContent = result.ok ? '' : result.error; };
+unlockForm.addEventListener('submit', (event) => {
+  event.preventDefault();
+  const input = find<HTMLInputElement>('input', unlockForm);
+  const pin = input.value;
+  input.value = '';
+  void desk.unlock(pin).then(showUnlock);
+});
+onClick('#touch-id', () => desk.unlockWithTouchId().then(showUnlock));
+onClick('#forgot', () => desk.forgotPin());
 
-document.documentElement.style.setProperty('--sidebar', `${SIDEBAR_WIDTH}px`);
+// ---- Width of the bar ----------------------------------------------------------------------------
+
+const edge = find('#edge');
+// Otherwise the browser would also start to drag the tile next to the edge.
+edge.addEventListener('mousedown', (event) => event.preventDefault());
+edge.addEventListener('pointerdown', (event) => {
+  const { position } = state.config.settings.bar;
+  if (position === 'top') return;
+  // Follows the pointer outside the window too, where the system allows it.
+  edge.setPointerCapture(event.pointerId);
+  // The page would take the pointer as soon as it passes over it.
+  void desk.setPanelOpen(true);
+  let width = state.config.settings.bar.size;
+  const events = new AbortController();
+  const stop = (): void => {
+    if (events.signal.aborted) return;
+    events.abort();
+    void desk.updateSettings({ bar: { position, size: width } }).then(() => desk.setPanelOpen(false));
+  };
+  // On the window, not on the edge: hiding the page can release the pointer.
+  addEventListener('pointermove', (next) => {
+    // Sent by the system when the page is hidden: nobody moved the pointer.
+    if (next.buttons === 0) return;
+    width = barFrom(position, next.clientX, innerWidth);
+    setBar(position, width);
+  }, { signal: events.signal });
+  addEventListener('pointerup', stop, { signal: events.signal });
+  addEventListener('pointercancel', stop, { signal: events.signal });
+  // Released outside the window: the next click or a change of app ends it.
+  addEventListener('pointerdown', stop, { signal: events.signal, capture: true });
+  addEventListener('blur', stop, { signal: events.signal });
+});
+edge.addEventListener('keydown', (event) => {
+  const { position, size: width } = state.config.settings.bar;
+  if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+  const wider = (event.key === 'ArrowRight') === (position === 'left');
+  void desk.updateSettings({ bar: { position, size: Math.min(BAR_MAX, Math.max(BAR_MIN, width + (wider ? 16 : -16))) } });
+});
+
+// ---- Start -----------------------------------------------------------------------------------------
+
 document.documentElement.style.setProperty('--toolbar', `${TOOLBAR_HEIGHT}px`);
+document.documentElement.style.setProperty('--topbar', `${TOP_BAR_HEIGHT}px`);
 desk.onState(draw);
+desk.onCommand((command) => {
+  if (command.name === 'find') openFind();
+  if (command.name === 'switch') openSwitch();
+  if (command.name === 'settings') openSettings();
+  if (command.name === 'edit') openServiceForm(serviceById(command.serviceId) ?? null);
+});
 draw(await desk.getState());

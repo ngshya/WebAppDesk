@@ -3,19 +3,23 @@ import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { dirname, extname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { app, BrowserWindow, dialog, ipcMain, Menu, protocol, session, type IpcMainInvokeEvent } from 'electron';
+import { app, BrowserWindow, dialog, globalShortcut, ipcMain, Menu, nativeImage, protocol, session, Tray, type IpcMainInvokeEvent } from 'electron';
 import { DEFAULT_WINDOW, MIN_WINDOW } from '../core/layout.js';
-import type { DeskApi } from '../core/model.js';
+import type { DeskActions } from '../core/model.js';
 import { loadConfig } from '../core/store.js';
 import { resolveUiFile, UI_PAGE, UI_SCHEME } from '../core/ui-files.js';
 import { Desk } from './desk.js';
-import { buildMenu } from './menu.js';
+import { buildMenu, buildServiceMenu, buildTrayMenu } from './menu.js';
 
 /** Folder with the compiled `main`, `core` and `renderer`. */
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+const ASSETS = join(ROOT, '..', '..', 'assets');
+const PRIVACY_SHORTCUT = 'CommandOrControl+Alt+Shift+P';
+/** What can be asked while the app is locked. */
+const WHILE_LOCKED: ReadonlySet<string> = new Set(['getState', 'setPanelOpen', 'unlock', 'unlockWithTouchId', 'forgotPin']);
 const TYPES: Record<string, string> = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript' };
 /** The interface loads only its own files and talks to no site at all. */
-const CSP = "default-src 'none'; script-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+const CSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
 /** Serves the files of the interface through its private address. */
 function serveInterface(): void {
@@ -30,27 +34,67 @@ function serveInterface(): void {
 
 /** Connects the bridge. Every message is refused unless it is from our page. */
 function connectBridge(desk: Desk, window: BrowserWindow): void {
-  type Actions = { [Name in Exclude<keyof DeskApi, 'onState'>]: (...args: unknown[]) => unknown };
+  type Actions = { [Name in keyof DeskActions]: (...args: unknown[]) => unknown };
+  /** Actions on one service: the id is checked once, here. */
+  const onService = (action: (id: string) => unknown) => (id: unknown): unknown => (typeof id === 'string' ? action(id) : undefined);
   const actions: Actions = {
     getState: () => desk.state(),
-    select: (id) => { if (typeof id === 'string') desk.select(id); },
+    select: onService((id) => { if (!desk.covered) desk.select(id); }),
     home: () => desk.active?.home(),
     reload: () => desk.active?.reload(),
-    openInBrowser: () => desk.openCurrentInBrowser(),
     setPanelOpen: (open) => desk.setPanelOpen(open === true),
+    serviceMenu: onService((id) => buildServiceMenu(desk, id)?.popup({ window })),
     addService: (service) => desk.addService(service),
+    updateService: (id, change) => desk.updateService(id, change),
     removeService: (id) => desk.removeService(id),
-    addWorkspace: (name, color) => desk.addWorkspace(name, color),
     moveService: (id, beforeId) => desk.moveService(id, beforeId),
+    addWorkspace: (name, color) => desk.addWorkspace(name, color),
+    updateWorkspace: (id, change) => desk.updateWorkspace(id, change),
+    removeWorkspace: (id) => desk.removeWorkspace(id),
+    updateSettings: (change) => desk.updateSettings(change),
     checkCertificate: () => desk.checkCertificate(),
+    hibernate: onService((id) => desk.hibernate(id)),
+    lastView: onService((id) => desk.lastView(id)),
+    detach: onService((id) => desk.detach(id)),
+    attach: onService((id) => desk.attach(id)),
+    setPrivacy: (on) => desk.setPrivacy(on === true),
+    lock: () => desk.lock(),
+    unlock: (pin) => desk.unlock(pin),
+    unlockWithTouchId: () => desk.unlockWithTouchId(),
+    setPin: (current, next) => desk.setPin(current, next),
+    forgotPin: () => desk.forgotPin(),
+    find: (text, forward) => desk.find(text, forward),
+    stopFind: () => desk.stopFind(),
+    download: (id, action) => desk.download(id, action),
+    clearNotifications: () => desk.clearNotifications(),
+    answerLogin: (id, user, password) => desk.answerLogin(id, user, password),
+    exportBackup: () => desk.exportBackup(),
+    importBackup: () => desk.importBackup(),
   };
   const trusted = (event: IpcMainInvokeEvent): boolean =>
     event.senderFrame === window.webContents.mainFrame && event.senderFrame.url === UI_PAGE;
   for (const [name, action] of Object.entries(actions)) {
     ipcMain.handle(name, (event, ...args: unknown[]) => {
-      if (!trusted(event)) throw new Error('Refused');
+      if (!trusted(event) || (desk.locked && !WHILE_LOCKED.has(name))) throw new Error('Refused');
       return action(...args);
     });
+  }
+  // The only message accepted from the pages of the services.
+  ipcMain.on('page-notification', (event, data: unknown) => {
+    if (event.senderFrame === event.sender.mainFrame) desk.notify(event.sender, data);
+  });
+}
+
+/** Icon in the system bar. Some Linux desktops do not have one. */
+function createTray(desk: Desk): Tray | null {
+  try {
+    // On macOS a name that ends in "Template" follows the color of the bar.
+    const image = nativeImage.createFromPath(join(ASSETS, process.platform === 'darwin' ? 'trayTemplate.png' : 'tray.png'));
+    const tray = new Tray(image);
+    tray.on('double-click', () => desk.show());
+    return tray;
+  } catch {
+    return null;
   }
 }
 
@@ -63,6 +107,7 @@ function createWindow(): void {
     minHeight: MIN_WINDOW.height,
     title: 'WebAppDesk',
     backgroundColor: '#EDF1F0',
+    icon: join(ASSETS, 'icon.png'),
     webPreferences: {
       preload: join(ROOT, 'main', 'preload.cjs'),
       sandbox: true, contextIsolation: true, nodeIntegration: false, spellcheck: false,
@@ -75,25 +120,38 @@ function createWindow(): void {
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
 
   connectBridge(desk, window);
-  Menu.setApplicationMenu(buildMenu(desk));
+  const tray = createTray(desk);
+  const refreshMenus = (): void => {
+    Menu.setApplicationMenu(buildMenu(desk));
+    tray?.setContextMenu(buildTrayMenu(desk));
+    tray?.setToolTip(desk.privacy ? 'WebAppDesk, Privacy mode is on' : 'WebAppDesk');
+    // Registering fails quietly when another app already uses the shortcut.
+    const wanted = desk.settings.globalShortcut;
+    if (wanted && !globalShortcut.isRegistered(PRIVACY_SHORTCUT)) globalShortcut.register(PRIVACY_SHORTCUT, () => desk.setPrivacy(!desk.privacy));
+    if (!wanted) globalShortcut.unregister(PRIVACY_SHORTCUT);
+  };
+  desk.onMenuChange = refreshMenus;
+  refreshMenus();
   window.webContents.once('did-finish-load', () => desk.start());
 
-  // On macOS closing the window leaves the app, and its notifications, running.
+  app.on('login', (event, _contents, _details, info, answer) => {
+    // Without this, Electron refuses at once.
+    event.preventDefault();
+    desk.askLogin(info, answer);
+  });
+
+  // Closing the window can leave the app, and its notifications, running.
   let quitting = false;
   app.on('before-quit', () => { quitting = true; });
   window.on('close', (event) => {
     desk.saveWindow();
-    if (process.platform !== 'darwin' || quitting) return desk.close();
+    if (quitting || !desk.settings.keepRunning || (!tray && process.platform !== 'darwin')) return desk.close();
     event.preventDefault();
     window.hide();
   });
-  const show = (): void => {
-    if (window.isMinimized()) window.restore();
-    window.show();
-  };
-  app.on('activate', show);
-  app.on('second-instance', show);
-  app.on('window-all-closed', () => app.quit());
+  window.on('closed', () => app.quit());
+  app.on('activate', () => desk.show());
+  app.on('second-instance', () => desk.show());
 
   void window.loadURL(UI_PAGE);
 }
@@ -120,6 +178,8 @@ if (!app.requestSingleInstanceLock()) {
 
   app.whenReady().then(() => {
     serveInterface();
+    // Until there is a package, macOS would show the icon of Electron.
+    if (!app.isPackaged) app.dock?.setIcon(join(ASSETS, 'icon.png'));
     createWindow();
   }).catch((error: unknown) => {
     dialog.showErrorBox('WebAppDesk could not start', String(error));
