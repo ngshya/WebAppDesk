@@ -68,3 +68,5 @@ Newest last. Do not rewrite an old one: add a new one that replaces it.
 | 62 | 2026-12-26 | A service starts to load when the pointer rests on it for 200 ms | It saves the time between the decision and the click. Not on battery |
 | 63 | 2026-12-26 | One process for all the sites is not used | Tried: Chromium keeps different sites apart anyway, 1129 MB against 1143. It would also let one site see the memory of another |
 | 64 | 2026-12-26 | Sleeping pages are not saved whole on disk | Chromium cannot save a running page and start it again. Their files, compiled code and sign-ins are on disk already |
+| 65 | 2026-12-26 | The answer of the system to each notification is read and shown | macOS refuses those of apps that are not signed or not allowed, and says so only with an event. The list called them "shown" |
+| 66 | 2026-12-26 | `npm start` signs Electron locally on macOS | Electron comes with a signature that macOS does not accept for notifications |

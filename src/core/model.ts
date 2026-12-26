@@ -185,7 +185,7 @@ export interface ServiceStatus {
 }
 
 /** Why a notification was shown or not. */
-export type NotificationReason = 'shown' | 'privacy' | 'quiet' | 'service' | 'filter' | 'hours';
+export type NotificationReason = 'shown' | 'privacy' | 'quiet' | 'service' | 'filter' | 'hours' | 'system';
 
 /** One line of the notification list. Kept in memory only. */
 export interface NotificationRecord {
@@ -238,6 +238,8 @@ export interface AppState {
   downloads: DownloadInfo[];
   notifications: NotificationRecord[];
   memory: MemoryReport | null;
+  /** The system refused the last notification. */
+  notificationsRefused: boolean;
   /** Do not disturb is on now. */
   quiet: boolean;
   power: PowerState & { saving: Saving };
@@ -313,6 +315,10 @@ export interface DeskActions {
   stopFind(): Promise<void>;
   download(id: number, action: 'open' | 'show' | 'cancel' | 'forget'): Promise<void>;
   clearNotifications(): Promise<void>;
+  /** Shows a test notification and tells whether the system accepted it. */
+  testNotification(): Promise<Result>;
+  /** Opens the notification settings of the system. */
+  openSystemNotifications(): Promise<void>;
   /** What the browser knows of the battery: Electron does not know the charge. */
   reportBattery(charging: boolean, level: number): Promise<void>;
   answerLogin(id: number, user: string | null, password: string): Promise<void>;

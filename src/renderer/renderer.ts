@@ -296,11 +296,12 @@ function drawCover(): void {
 // ---- Lists -----------------------------------------------------------------------
 
 const REASONS: Record<NotificationReason, string> = {
-  shown: 'Shown', privacy: 'Held back by Privacy mode', quiet: 'Held back by do not disturb', service: 'Off for this service', filter: 'Stopped by the filter', hours: 'Outside the hours',
+  shown: 'Shown', privacy: 'Held back by Privacy mode', quiet: 'Held back by do not disturb', service: 'Off for this service', filter: 'Stopped by the filter', hours: 'Outside the hours', system: 'Refused by the system',
 };
 
 function drawLists(): void {
   const empty = (text: string): HTMLElement => make('p', 'hint', text);
+  find('#refused').hidden = !state.notificationsRefused;
   whenChanged('notifications', state.notifications, () => {
     find('#notifications-list').replaceChildren(...state.notifications.map((item) => {
       const service = serviceById(item.serviceId);
@@ -670,6 +671,13 @@ onClick('#notifications', () => {
   openDialog('#notifications-dialog');
   seen = state.notifications[0]?.id ?? seen;
   drawBar();
+});
+onClick('#notifications-system', () => desk.openSystemNotifications());
+onClick('#notifications-test', async () => {
+  const alert = find('#notifications-dialog [role=alert]');
+  alert.textContent = '';
+  const result = await desk.testNotification();
+  alert.textContent = result.ok ? '' : result.error;
 });
 onClick('#notifications-clear', () => desk.clearNotifications());
 onClick('#downloads', () => openDialog('#downloads-dialog'));

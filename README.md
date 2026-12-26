@@ -1,7 +1,7 @@
 # WebAppDesk
 
 One desktop window for your web apps, grouped in isolated workspaces.
-Version 0.6.0 has all the planned desktop features. It is not signed by Apple or Microsoft yet.
+Version 0.6.1 has all the planned desktop features. It is not signed by Apple or Microsoft yet.
 
 ## Install it
 
@@ -28,6 +28,11 @@ the app in Applications with its icon, use `npm run install:mac` in place of
 npm install
 npm start
 ```
+
+## Notifications do not appear
+
+Open the bell in the bar and choose Test. If the system refuses, choose System
+settings and allow WebAppDesk. With `npm start` on macOS its name is Electron.
 
 ## Commands
 

@@ -116,10 +116,13 @@ async function launch({ locked = false } = {}): Promise<void> {
   await (locked ? ui.getByRole('heading', { name: 'WebAppDesk is locked' }) : tile('Site work')).waitFor();
   ui.setDefaultTimeout(10_000);
   // Links to the outside are recorded instead of opening a real browser.
-  await app.evaluate(({ shell }) => {
+  await app.evaluate(({ Notification, shell }) => {
     const list: string[] = [];
     (globalThis as unknown as { opened: string[] }).opened = list;
     shell.openExternal = async (url: string) => { list.push(url); };
+    // This computer may have no notifications at all: here they always succeed.
+    Notification.isSupported = () => true;
+    Notification.prototype.show = function show() { setTimeout(() => this.emit('show', {})); };
   });
 }
 
@@ -304,6 +307,23 @@ test('notifications: shown, filtered, outside the hours, held back', async () =>
   await call('updateSettings', { schedules: [] });
   assert.equal((await state()).config.services.find((item) => item.id === 'sp')?.scheduleId, null);
   assert.equal(await notifyFrom('Anna', 'now'), 'shown');
+});
+
+test('a notification refused by the system is not called shown', async () => {
+  // As on a Mac when the app is not signed or not allowed.
+  const answer = (event: 'show' | 'failed') => app.evaluate(({ Notification }, name) => {
+    Notification.isSupported = () => true;
+    Notification.prototype.show = function show() { setTimeout(() => this.emit(name, {}, 'UNErrorDomain error 1')); };
+  }, event);
+  await answer('failed');
+  await inPage(site, `new Notification('Anna', { body: 'lost' }); 1`);
+  const value = await until(state, (item) => item.notificationsRefused, 'refused');
+  assert.equal(value.notifications[0]?.reason, 'system');
+  assert.equal((await call<{ ok: boolean }>('testNotification')).ok, false);
+  await answer('show');
+  assert.deepEqual(await call('testNotification'), { ok: true });
+  assert.equal((await state()).notificationsRefused, false);
+  assert.equal(await notifyFrom('Anna', 'seen'), 'shown');
 });
 
 test('background workers obey the same rules, and are written in the list', async () => {

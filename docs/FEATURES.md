@@ -1,6 +1,6 @@
 # Features
 
-Status on 26 December 2026, version 0.6.0. "Tested" means covered by automatic tests on Linux.
+Status on 26 December 2026, version 0.6.1. "Tested" means covered by automatic tests on Linux.
 macOS and Windows are to be checked by hand.
 
 | Area | Feature | Status |
@@ -27,6 +27,7 @@ macOS and Windows are to be checked by hand.
 | Notifications | Filter by words, for all services or one | Tested |
 | Notifications | List with the reason of each decision | Tested |
 | Notifications | A click opens the service and the chat | Not tested |
+| Notifications | Test button, and a warning when the system refuses them | Tested with a simulated refusal; to be checked on a Mac |
 | Notifications | Do not disturb, with a duration | Tested |
 | Notifications | Unread count from the icon number or the title | Tested; on Telegram only with a count made by hand |
 | Privacy | Privacy mode from the bar, the menu, the system bar and a global shortcut | Button tested, the others not |

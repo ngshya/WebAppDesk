@@ -78,6 +78,8 @@ function connectBridge(desk: Desk, window: BrowserWindow): void {
     stopFind: () => desk.stopFind(),
     download: (id, action) => desk.download(id, action),
     reportBattery: (charging, level) => desk.reportBattery(charging, level),
+    testNotification: () => desk.testNotification(),
+    openSystemNotifications: () => desk.openSystemNotifications(),
     clearNotifications: () => desk.clearNotifications(),
     answerLogin: (id, user, password) => desk.answerLogin(id, user, password),
     exportBackup: () => desk.exportBackup(),

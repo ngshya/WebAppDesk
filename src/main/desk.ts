@@ -62,6 +62,9 @@ export class Desk {
   #findText = '';
   #findRepeated = false;
   #notifications: NotificationRecord[] = [];
+  /** Notifications on the screen. */
+  readonly #onScreen = new Set<Notification>();
+  #refused = false;
   #lastNotification = 0;
   /** Page left a moment ago: it stays visible, under the new one, for its picture. */
   #leaving: string | null = null;
@@ -173,7 +176,7 @@ export class Desk {
       privacy: this.#privacy, heldBack: this.#heldBack, locked: this.#locked, hasPin: this.#pin.exists,
       touchId: process.platform === 'darwin' && systemPreferences.canPromptTouchID(),
       downloads: this.#downloads.list(), notifications: this.#notifications, memory: this.#memory,
-      quiet: this.quiet,
+      quiet: this.quiet, notificationsRefused: this.#refused,
       power: { ...this.#power, saving: this.#saving },
       login: this.#logins[0]?.request ?? null, find: this.#find,
       dictionaries: process.platform === 'darwin' ? [] : session.defaultSession.availableSpellCheckerLanguages,
@@ -759,20 +762,73 @@ export class Desk {
       ...this.#notifications,
     ].slice(0, MAX_NOTIFICATIONS);
     this.#publish();
-    if (!decision.show || !Notification.isSupported()) return;
+    if (!decision.show) return;
 
-    const notification = new Notification({
+    const id = this.#lastNotification;
+    void this.#display({
       title: decision.hideText ? 'WebAppDesk' : `${decision.highlight ? '★ ' : ''}${title || service.name}`,
       body: decision.hideText ? `New notification from ${service.name}` : body,
       silent: decision.silent || silent,
-    });
-    notification.on('click', () => {
+    }, () => {
       this.show();
       if (this.covered) return;
       this.select(service.id);
       onOpen();
+    }).then((shown) => {
+      if (shown) return;
+      // The list must not say "shown" of something that nobody has seen.
+      this.#notifications = this.#notifications.map((item) => (item.id === id ? { ...item, reason: 'system' } : item));
+      this.#publish();
     });
-    notification.show();
+  }
+
+  /**
+   * Hands a notification to the system.
+   *
+   * @returns False when the system refuses it: on macOS for an app without a
+   *   signature, or one that the user has not allowed. It says so only here.
+   */
+  #display(content: { title: string; body: string; silent: boolean }, onClick: () => void): Promise<boolean> {
+    if (!Notification.isSupported()) return Promise.resolve(false);
+    return new Promise((done) => {
+      const notification = new Notification(content);
+      // Kept until it closes: once forgotten, a click on it would do nothing.
+      this.#onScreen.add(notification);
+      if (this.#onScreen.size > 50) this.#onScreen.delete(this.#onScreen.values().next().value!);
+      const finish = (shown: boolean): void => {
+        if (this.#refused === shown) {
+          this.#refused = !shown;
+          this.#publish();
+        }
+        done(shown);
+      };
+      notification.on('show', () => finish(true));
+      notification.on('failed', (_event, reason) => {
+        this.#onScreen.delete(notification);
+        console.error(`Notification refused by the system: ${reason}`);
+        finish(false);
+      });
+      notification.on('close', () => this.#onScreen.delete(notification));
+      notification.on('click', () => {
+        this.#onScreen.delete(notification);
+        onClick();
+      });
+      notification.show();
+    });
+  }
+
+  async testNotification(): Promise<Result> {
+    // Some systems answer nothing when a notification is held back.
+    const silence = new Promise<null>((done) => setTimeout(() => done(null), 4000));
+    const shown = await Promise.race([this.#display({ title: 'WebAppDesk', body: 'Notifications work.', silent: false }, () => this.show()), silence]);
+    if (shown) return { ok: true };
+    return { ok: false, error: shown === null ? 'The system gave no answer. Check its notification settings.' : 'The system refused the notification. Check that WebAppDesk is allowed in its notification settings.' };
+  }
+
+  openSystemNotifications(): void {
+    // Fixed addresses: nothing from a page can reach this point.
+    const address = { darwin: 'x-apple.systempreferences:com.apple.Notifications-Settings.extension', win32: 'ms-settings:notifications' }[process.platform as string];
+    if (address) shell.openExternal(address).catch(() => undefined);
   }
 
   clearNotifications(): void {

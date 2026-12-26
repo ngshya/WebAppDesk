@@ -129,9 +129,10 @@
   <dialog id="notifications-dialog" aria-labelledby="notifications-title">
     <h2 id="notifications-title">Notifications</h2>
     <p class="hint">Those received since the app was opened, also when they were not shown. The list is not saved.</p>
+    <p id="refused" class="error" hidden>The system is not showing the notifications of WebAppDesk. Allow them in its settings.</p>
     <div id="notifications-list" class="list"></div>
     <p class="error" role="alert"></p>
-    <div class="actions"><button id="notifications-clear">Clear</button><button class="primary" data-close>Close</button></div>
+    <div class="actions"><button id="notifications-system">System settings</button><button id="notifications-test">Test</button><button id="notifications-clear">Clear</button><button class="primary" data-close>Close</button></div>
   </dialog>
 
   <dialog id="downloads-dialog" aria-labelledby="downloads-title">
