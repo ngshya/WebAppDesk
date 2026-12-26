@@ -12,12 +12,6 @@ export type Saving = 'normal' | 'saving' | 'low';
 
 /** Points above the limit needed to leave `low`, so that it does not swing. */
 const MARGIN = 5;
-/**
- * Minutes before sleep for services without messages, and for all when low.
- * Shorter than this, a chat would sleep between a message and its answer.
- */
-const QUIET_SLEEP = 5;
-const LOW_SLEEP = 5;
 
 /**
  * Joins the two sources of the power state.
@@ -49,18 +43,21 @@ export function savingFor(settings: PowerSettings, { onBattery, level }: PowerSt
 
 /** Minutes before a service sleeps and between two checks. 0 is never. */
 export function sleepTimes(service: Service, settings: Settings, saving: Saving): { hibernateAfter: number; checkEvery: number } {
-  const hibernateAfter = service.hibernateAfter ?? settings.hibernateAfter;
-  const checkEvery = service.checkEvery ?? settings.checkEvery;
-  if (saving === 'normal') return { hibernateAfter, checkEvery };
-
   const { power } = settings;
-  const low = saving === 'low';
-  const limit = low ? power.lowCheckEvery : power.checkEvery;
-  // Never more often than chosen for the service, and "never" stays "never".
-  const spared = checkEvery === 0 || limit === 0 ? 0 : Math.max(service.checkEvery ?? 0, limit);
-  const shorter = (minutes: number): number => (hibernateAfter > 0 ? Math.min(hibernateAfter, minutes) : minutes);
-  if (low) return { hibernateAfter: shorter(LOW_SLEEP), checkEvery: spared };
-  // Awake by its own choice: a chat, or a service that the user wants open.
-  if (service.awakeOnBattery) return { hibernateAfter: 0, checkEvery: spared };
-  return { hibernateAfter: service.hibernateAfter === 0 ? power.sleepChatsAfter : shorter(QUIET_SLEEP), checkEvery: spared };
+  // The table of the settings: one column for each state.
+  const [chats, others, news] = {
+    normal: [settings.sleepChatsAfter, settings.hibernateAfter, settings.checkEvery],
+    saving: [power.sleepChatsAfter, power.sleepOthersAfter, power.checkEvery],
+    low: [power.lowSleepChatsAfter, power.lowSleepOthersAfter, power.lowCheckEvery],
+  }[saving] as [number, number, number];
+  const sleep = service.messages ? chats : others;
+  const { hibernateAfter: ownSleep, checkEvery: ownNews } = service;
+  // Awake by choice, as long as there is enough charge.
+  const isAwake = service.awakeOnBattery && saving !== 'low';
+  if (saving === 'normal') return { hibernateAfter: isAwake ? 0 : ownSleep ?? sleep, checkEvery: ownNews ?? news };
+  return {
+    // While saving, a choice made for one service can only save more.
+    hibernateAfter: isAwake ? 0 : ownSleep && sleep ? Math.min(ownSleep, sleep) : ownSleep || sleep,
+    checkEvery: ownNews === null ? news : ownNews && news ? Math.max(ownNews, news) : 0,
+  };
 }

@@ -41,8 +41,6 @@ const CHECK_EVERY_MS = 30 * 60_000;
 const NEWS_MS = 15_000;
 /** How long a service got ready in advance waits for the click. */
 const PREPARE_MS = 15_000;
-/** Longest time before a service sleeps, outside the hours of its workspace. */
-const REST_MINUTES = 5;
 /** The network needs a moment after the computer wakes up. */
 const AFTER_RESUME_MS = 3_000;
 const MAX_NOTIFICATIONS = 200;
@@ -812,7 +810,7 @@ export class Desk {
     if (!this.#memory) return;
     const { memoryLimit, graceAfter } = this.#config.settings;
     const pages = await Promise.all([...this.#views].filter(([id]) => id !== this.#checking).map(async ([id, page]) => ({
-      id, lastUse: page.lastUse, lastTyped: page.lastTyped, quiet: page.service.hibernateAfter !== 0,
+      id, lastUse: page.lastUse, lastTyped: page.lastTyped, quiet: !page.service.messages,
       isProtected: this.isOnScreen(id) || this.#windows.has(id) || page.service.awakeOnBattery
         || this.#isBusy(page) || await page.hasUnsentText(),
     })));
@@ -837,11 +835,12 @@ export class Desk {
       const { service } = page;
       const { hibernateAfter } = sleepTimes(service, this.#config.settings, this.#saving);
       const resting = this.#resting.includes(service.workspaceId);
+      const { restAfter } = this.#config.settings;
       const facts = {
         now: Date.now(), lastUse: page.lastUse,
         active: (seen && this.isOnScreen(id)) || this.#windows.has(id),
         busy: this.#isBusy(page),
-        hibernateAfter: resting ? Math.min(hibernateAfter || REST_MINUTES, REST_MINUTES) : hibernateAfter,
+        hibernateAfter: resting && restAfter ? Math.min(hibernateAfter || restAfter, restAfter) : hibernateAfter,
         homeAfter: service.homeAfter,
         atStart: page.status.url === service.startUrl,
       };

@@ -39,24 +39,49 @@ test('saving starts on battery, and the low level has a margin', () => {
   assert.equal(savingFor({ ...power, mode: 'always' }, at(10, false), 'low'), 'saving', 'plugged in is never low');
 });
 
-test('sleep times for chats, quiet services and favorites', () => {
+test('sleep times: each case of the table can be chosen', () => {
   const config = sampleConfig(ids());
-  const { settings } = config;
   const service = (name: string, change: Partial<Service> = {}): Service => ({ ...config.services.find((item) => item.name === name)!, ...change });
+  const settings = {
+    ...config.settings, sleepChatsAfter: 61, hibernateAfter: 62, checkEvery: 63,
+    power: { ...config.settings.power, sleepChatsAfter: 41, sleepOthersAfter: 42, checkEvery: 43, lowSleepChatsAfter: 21, lowSleepOthersAfter: 22, lowCheckEvery: 23 },
+  };
   const times = (item: Service, saving: 'normal' | 'saving' | 'low', change = {}) => sleepTimes(item, { ...settings, power: { ...settings.power, ...change } }, saving);
   const [slack, claude] = [service('Slack'), service('Claude')];
-  assert.deepEqual(times(slack, 'normal'), { hibernateAfter: 0, checkEvery: 30 });
-  assert.deepEqual(times(claude, 'normal'), { hibernateAfter: 15, checkEvery: 0 });
-  assert.deepEqual(times(slack, 'saving', { checkEvery: 45 }), { hibernateAfter: 15, checkEvery: 45 });
-  assert.deepEqual(times(claude, 'saving'), { hibernateAfter: 5, checkEvery: 0 });
-  assert.equal(times(slack, 'saving', { sleepChatsAfter: 0 }).hibernateAfter, 0);
-  assert.equal(times({ ...slack, awakeOnBattery: true }, 'saving').hibernateAfter, 0);
-  assert.equal(times({ ...claude, hibernateAfter: 2 }, 'saving').hibernateAfter, 2, 'a shorter choice stays');
-  // Low: everything sleeps, favorites included.
-  assert.deepEqual(times({ ...slack, awakeOnBattery: true }, 'low'), { hibernateAfter: 5, checkEvery: 60 });
-  assert.equal(times(slack, 'low', { lowCheckEvery: 0 }).checkEvery, 0);
-  // A service checked rarely by choice is not checked more often on battery.
+  for (const [saving, chats, others, news] of [['normal', 61, 62, 63], ['saving', 41, 42, 43], ['low', 21, 22, 23]] as const) {
+    assert.deepEqual(times(slack, saving), { hibernateAfter: chats, checkEvery: news });
+    assert.deepEqual(times(claude, saving), { hibernateAfter: others, checkEvery: 0 }, 'it has no messages to look for');
+  }
+  // Never is a choice too, in every case.
+  assert.equal(times(claude, 'low', { lowSleepOthersAfter: 0 }).hibernateAfter, 0);
+  assert.equal(times(slack, 'saving', { checkEvery: 0 }).checkEvery, 0);
+  // Times of a single service: the shorter wait and the rarer check win while saving.
+  assert.equal(times({ ...claude, hibernateAfter: 30 }, 'normal').hibernateAfter, 30);
+  assert.equal(times({ ...claude, hibernateAfter: 30 }, 'saving').hibernateAfter, 30);
+  assert.equal(times({ ...claude, hibernateAfter: 90 }, 'saving').hibernateAfter, 42);
+  assert.equal(times({ ...claude, hibernateAfter: 90 }, 'saving', { sleepOthersAfter: 0 }).hibernateAfter, 90);
+  assert.equal(times({ ...slack, hibernateAfter: 0 }, 'normal').hibernateAfter, 0);
   assert.equal(times({ ...slack, checkEvery: 120 }, 'saving').checkEvery, 120);
+  // Always awake, until the charge is low.
+  const awake = { ...slack, awakeOnBattery: true };
+  assert.deepEqual([times(awake, 'normal'), times(awake, 'saving'), times(awake, 'low')].map((item) => item.hibernateAfter), [0, 0, 21]);
+});
+
+test('until now some times were fixed: older files keep working as before', () => {
+  const old = JSON.parse(JSON.stringify(sampleConfig(ids())));
+  for (const key of ['sleepChatsAfter', 'restAfter']) delete old.settings[key];
+  for (const key of ['sleepOthersAfter', 'lowSleepChatsAfter', 'lowSleepOthersAfter']) delete old.settings.power[key];
+  for (const item of old.services) {
+    // Version 0.8.3 wrote "never" for chats, and nothing for the others.
+    item.hibernateAfter = item.messages ? 0 : null;
+    delete item.messages;
+  }
+  const claude = old.services.find((item: { name: string }) => item.name === 'Claude');
+  claude.hibernateAfter = 0; // Kept open by choice: then it followed the chats.
+  const config = parseConfig(old)!;
+  const read = (name: string) => { const { messages, hibernateAfter } = config.services.find((item) => item.name === name)!; return [messages, hibernateAfter]; };
+  assert.deepEqual([read('Slack'), read('Gemini'), read('Claude')], [[true, null], [false, null], [true, null]]);
+  assert.deepEqual(config.settings, defaultSettings());
 });
 
 test('the choices are saved, and older files get the defaults', () => {
@@ -65,7 +90,7 @@ test('the choices are saved, and older files get the defaults', () => {
   for (const item of old.services) delete item.awakeOnBattery;
   assert.deepEqual(parseConfig(old), sampleConfig(ids()));
   const read = parseSettings({ power: { mode: 'always', sleepChatsAfter: 10, checkEvery: 5, lowLevel: 99, lowCheckEvery: 240 } }).power;
-  assert.deepEqual(read, { mode: 'always', sleepChatsAfter: 10, checkEvery: 5, lowLevel: 20, lowCheckEvery: 240 });
+  assert.deepEqual(read, { mode: 'always', sleepChatsAfter: 10, sleepOthersAfter: 5, checkEvery: 5, lowLevel: 20, lowSleepChatsAfter: 5, lowSleepOthersAfter: 5, lowCheckEvery: 240 });
   const start = sampleConfig(ids());
   assert.equal(updateService(start, start.services[0]!.id, { awakeOnBattery: true }).config.services[0]!.awakeOnBattery, true);
 });

@@ -244,5 +244,4 @@ dd { margin: 0; overflow-wrap: anywhere; }
 .cases { width: 100%; border-collapse: collapse; }
 .cases :is(th, td) { padding: 7px 10px 7px 0; text-align: left; font-weight: 400; border-bottom: 1px solid var(--line); }
 .cases thead th { font-weight: 600; }
-.cases td { color: var(--muted); width: 21%; }
-.cases select { color: var(--ink); }
+.cases td { width: 21%; }

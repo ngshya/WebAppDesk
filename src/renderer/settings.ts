@@ -86,8 +86,7 @@ export function drawSettings(desk: DeskApi, getState: () => AppState): void {
 
   /**
    * Memory and energy together: both decide when a service sleeps. One table
-   * shows every case, also those that cannot be changed, so that nobody has to
-   * guess which rule is in force.
+   * shows every case, and every time in it can be changed.
    */
   function resources(): HTMLElement[] {
     const { power, memoryLimit, graceAfter } = settings;
@@ -102,19 +101,23 @@ export function drawSettings(desk: DeskApi, getState: () => AppState): void {
     const news = 'Then look for new messages every';
     const pick = (what: string, when: string, value: number, change: (value: number) => Promise<void>): HTMLElement =>
       choice(`${what}, ${when}`, minutes(value, 'Never'), String(value), (next) => change(Number(next)));
-    const columns: Array<{ title: string; cells: Array<HTMLElement | string> }> = [{
+    const columns: Array<{ title: string; cells: HTMLElement[] }> = [{
       title: 'Normally',
-      cells: ['Never', pick(others, 'normally', settings.hibernateAfter, (hibernateAfter) => save({ hibernateAfter }, true)),
+      cells: [pick(chats, 'normally', settings.sleepChatsAfter, (sleepChatsAfter) => save({ sleepChatsAfter }, true)), pick(others, 'normally', settings.hibernateAfter, (hibernateAfter) => save({ hibernateAfter }, true)),
         pick(news, 'normally', settings.checkEvery, (checkEvery) => save({ checkEvery }, true))],
     }];
     if (power.mode !== 'never') {
       columns.push({
         title: power.mode === 'always' ? 'Saving' : 'On battery',
-        cells: [pick(chats, 'saving', power.sleepChatsAfter, (sleepChatsAfter) => changePower({ sleepChatsAfter })), '5 minutes',
+        cells: [pick(chats, 'saving', power.sleepChatsAfter, (sleepChatsAfter) => changePower({ sleepChatsAfter })),
+          pick(others, 'saving', power.sleepOthersAfter, (sleepOthersAfter) => changePower({ sleepOthersAfter })),
           pick(news, 'saving', power.checkEvery, (checkEvery) => changePower({ checkEvery }))],
       });
       if (power.lowLevel > 0) {
-        columns.push({ title: `Below ${power.lowLevel}%`, cells: ['5 minutes', '5 minutes', pick(news, 'low battery', power.lowCheckEvery, (lowCheckEvery) => changePower({ lowCheckEvery }))] });
+        columns.push({ title: `Below ${power.lowLevel}%`, cells: [
+          pick(chats, 'low battery', power.lowSleepChatsAfter, (lowSleepChatsAfter) => changePower({ lowSleepChatsAfter })),
+          pick(others, 'low battery', power.lowSleepOthersAfter, (lowSleepOthersAfter) => changePower({ lowSleepOthersAfter })),
+          pick(news, 'low battery', power.lowCheckEvery, (lowCheckEvery) => changePower({ lowCheckEvery }))] });
       }
     }
     const table = make('table', 'cases',
@@ -125,7 +128,7 @@ export function drawSettings(desk: DeskApi, getState: () => AppState): void {
     const checks = [settings.checkEvery, ...(power.mode === 'never' ? [] : [power.checkEvery, power.lowLevel ? power.lowCheckEvery : 0])];
     const isCostly = checks.some((value) => value > 0 && value < 15);
     // Those that would otherwise sleep only follow the table: here are the ones where it matters.
-    const candidates = services.filter((service) => service.hibernateAfter === 0 || service.awakeOnBattery);
+    const candidates = services.filter((service) => service.messages || service.awakeOnBattery);
 
     const parts: Array<HTMLElement | false> = [
       make('div', 'line', make('span', '', [
@@ -139,6 +142,7 @@ export function drawSettings(desk: DeskApi, getState: () => AppState): void {
         power.mode !== 'never' && row('Low battery', choice('Low battery', [['0', 'Not used'], ...steps([5, 10, 15, 20, 25, 30, 40, 50], power.lowLevel).map((value): [string, string] => [String(value), `Below ${value}%`])], String(power.lowLevel), (value) => changePower({ lowLevel: Number(value) })))),
       table,
       power.mode !== 'never' && power.lowLevel > 0 && level === null && onBattery && make('p', 'hint', 'This computer does not say its charge, so the part for low battery cannot start.'),
+      row('Outside the hours of a workspace, its services sleep after', choice('Outside the hours of a workspace, its services sleep after', minutes(settings.restAfter, 'The same as in the table'), String(settings.restAfter), (value) => save({ restAfter: Number(value) }))),
       make('p', 'hint', 'What is on the screen, calls, sound and unsent text are never interrupted. A single service can have its own times: right-click it, then Edit.'),
       isCostly && make('p', 'hint', 'Below 15 minutes, looking for messages can use more energy than leaving the service open.'),
 

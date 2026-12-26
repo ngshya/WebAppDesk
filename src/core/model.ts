@@ -43,6 +43,8 @@ export interface Service {
   /** Hours in which it may show them, or null for always. */
   scheduleId: string | null;
   muted: boolean;
+  /** A chat, mail or a site that the app does not know: asleep, it could miss something. */
+  messages: boolean;
   /** Minutes without use before hibernation: 0 is never, null is the general choice. */
   hibernateAfter: number | null;
   /** Minutes between two checks while it sleeps: 0 is never, null is the general choice. */
@@ -82,11 +84,14 @@ export interface BarSettings { position: 'left' | 'right' | 'top'; size: number 
 /** Choices of the energy saver. Times are in minutes and 0 is never. */
 export interface PowerSettings {
   mode: 'auto' | 'always' | 'never';
-  /** Sleep of the services that otherwise stay awake. */
+  /** Sleep of services with messages, and of the others. */
   sleepChatsAfter: number;
+  sleepOthersAfter: number;
   checkEvery: number;
   /** Charge, in percent, below which everything sleeps. */
   lowLevel: number;
+  lowSleepChatsAfter: number;
+  lowSleepOthersAfter: number;
   lowCheckEvery: number;
 }
 
@@ -105,8 +110,11 @@ export interface Settings {
   filter: { enabled: boolean; otherwise: 'hide' | 'silent'; rules: Rule[] };
   /** Minutes of inactivity of the computer before locking. 0 is never. */
   lockAfter: number;
-  /** Minutes without use before a service sleeps, for those without a choice of their own. */
+  /** Minutes without use before a service sleeps, for those without a choice of their own: with messages, and the others. */
+  sleepChatsAfter: number;
   hibernateAfter: number;
+  /** The same outside the hours of its workspace. 0 is no difference. */
+  restAfter: number;
   /** Minutes between two checks of a sleeping service. 0 is never. */
   checkEvery: number;
   /** Blur the last view shown while a service wakes up. */

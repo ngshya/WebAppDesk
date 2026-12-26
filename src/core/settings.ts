@@ -21,8 +21,9 @@ export function defaultSettings(): Settings {
     }],
     filter: { enabled: false, otherwise: 'hide', rules: [] },
     lockAfter: 0,
-    // Only for services that follow the general choice: chats have "never".
+    sleepChatsAfter: 0,
     hibernateAfter: 15,
+    restAfter: 5,
     checkEvery: 30,
     blurLastView: false,
     spellcheck: { enabled: false, languages: [] },
@@ -32,7 +33,7 @@ export function defaultSettings(): Settings {
     toolbar: 'auto',
     memoryLimit: 1536,
     graceAfter: 10,
-    power: { mode: 'auto', sleepChatsAfter: 15, checkEvery: 30, lowLevel: 20, lowCheckEvery: 60 },
+    power: { mode: 'auto', sleepChatsAfter: 15, sleepOthersAfter: 5, checkEvery: 30, lowLevel: 20, lowSleepChatsAfter: 5, lowSleepOthersAfter: 5, lowCheckEvery: 60 },
   };
 }
 
@@ -86,6 +87,8 @@ export function parseSettings(value: unknown): Settings {
       rules: readList(filter.rules, readRule, 200),
     },
     lockAfter: readMinutes(value.lockAfter, base.lockAfter),
+    sleepChatsAfter: readMinutes(value.sleepChatsAfter, base.sleepChatsAfter),
+    restAfter: readMinutes(value.restAfter, base.restAfter),
     hibernateAfter: readMinutes(value.hibernateAfter, base.hibernateAfter),
     checkEvery: readMinutes(value.checkEvery, base.checkEvery),
     blurLastView: readBoolean(value.blurLastView, base.blurLastView),
@@ -103,6 +106,9 @@ export function parseSettings(value: unknown): Settings {
     power: {
       mode: readChoice(power.mode, ['auto', 'always', 'never'], base.power.mode),
       sleepChatsAfter: readMinutes(power.sleepChatsAfter, base.power.sleepChatsAfter),
+      sleepOthersAfter: readMinutes(power.sleepOthersAfter, base.power.sleepOthersAfter),
+      lowSleepChatsAfter: readMinutes(power.lowSleepChatsAfter, base.power.lowSleepChatsAfter),
+      lowSleepOthersAfter: readMinutes(power.lowSleepOthersAfter, base.power.lowSleepOthersAfter),
       checkEvery: readMinutes(power.checkEvery, base.power.checkEvery),
       lowLevel: readNumber(power.lowLevel, 0, 50, base.power.lowLevel),
       lowCheckEvery: readMinutes(power.lowCheckEvery, base.power.lowCheckEvery),

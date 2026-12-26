@@ -604,16 +604,18 @@ function openServiceForm(service: Service | null): void {
     };
     for (const name of ['name', 'code', 'startUrl'] as const) field(name).value = service[name];
     for (const name of ['keep', 'auth'] as const) field(name).value = service[name].join('\n');
-    for (const name of ['muted', 'forceDark', 'awakeOnBattery'] as const) field(name).checked = service[name];
+    for (const name of ['messages', 'muted', 'forceDark', 'awakeOnBattery'] as const) field(name).checked = service[name];
     fill('scheduleId', [['', 'Always'], ...state.config.settings.schedules.map((item): [string, string] => [item.id, item.name])], service.scheduleId ?? '');
-    fill('hibernateAfter', [['', 'Same as the others'], ...minutes(service.hibernateAfter ?? 0, 'Never')], service.hibernateAfter === null ? '' : String(service.hibernateAfter));
-    fill('checkEvery', [['', 'Same as the others'], ...minutes(service.checkEvery ?? 0, 'Never')], service.checkEvery === null ? '' : String(service.checkEvery));
+    fill('hibernateAfter', [['', 'As in the settings'], ...minutes(service.hibernateAfter ?? 0, 'Never')], service.hibernateAfter === null ? '' : String(service.hibernateAfter));
+    fill('checkEvery', [['', 'As in the settings'], ...minutes(service.checkEvery ?? 0, 'Never')], service.checkEvery === null ? '' : String(service.checkEvery));
     field('icon').value = service.icon;
     fill('homeAfter', minutes(service.homeAfter, 'Never'), String(service.homeAfter));
   }
   openDialog('#service-dialog');
 }
 
+// Without messages there is nothing to look for.
+field('messages').addEventListener('change', () => { field('checkEvery').value = field('messages').checked ? '' : '0'; });
 field('icon').addEventListener('change', () => {
   if (field('icon').value !== 'own' || !edited) return;
   void desk.chooseIcon(edited).then((result) => {
@@ -629,7 +631,7 @@ serviceForm.addEventListener('submit', (event) => {
     startUrl: field('startUrl').value, keep: lines(field('keep').value), auth: lines(field('auth').value),
   };
   const sent = edited === null ? desk.addService({ ...common, workspaceId: field('workspaceId').value }) : desk.updateService(edited, {
-    ...common, muted: field('muted').checked, forceDark: field('forceDark').checked, awakeOnBattery: field('awakeOnBattery').checked,
+    ...common, messages: field('messages').checked, muted: field('muted').checked, forceDark: field('forceDark').checked, awakeOnBattery: field('awakeOnBattery').checked,
     scheduleId: field('scheduleId').value || null, homeAfter: Number(field('homeAfter').value),
     hibernateAfter: field('hibernateAfter').value === '' ? null : Number(field('hibernateAfter').value),
     checkEvery: field('checkEvery').value === '' ? null : Number(field('checkEvery').value),

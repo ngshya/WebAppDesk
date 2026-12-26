@@ -18,13 +18,20 @@ const isPatternList = (value: unknown): value is string[] =>
 const SERVICE_DEFAULTS = { notify: true, scheduleId: null, muted: false, homeAfter: 0, forceDark: false, icon: 'site', awakeOnBattery: false, used: false } as const;
 
 /**
- * Sleep of a service at the beginning. Those known not to receive messages
- * follow the general choice. All the others stay awake, unknown ones included:
- * losing a message costs more than some memory.
+ * Sleep of a service at the beginning. It is without messages only when the app
+ * knows it: losing a message costs more than some memory.
  */
-function sleepDefaults(startUrl: string): Pick<Service, 'hibernateAfter' | 'checkEvery'> {
-  const quiet = catalogEntryFor(startUrl)?.messages === false;
-  return quiet ? { hibernateAfter: null, checkEvery: 0 } : { hibernateAfter: 0, checkEvery: null };
+function sleepDefaults(startUrl: string): Pick<Service, 'messages' | 'hibernateAfter' | 'checkEvery'> {
+  const messages = catalogEntryFor(startUrl)?.messages !== false;
+  return { messages, hibernateAfter: null, checkEvery: messages ? null : 0 };
+}
+
+/** Until version 0.8.3 "never" was what told a chat from the others. */
+function readSleep(item: Record<string, unknown>, startUrl: string): Pick<Service, 'messages' | 'hibernateAfter'> {
+  const own = typeof item.hibernateAfter === 'number' ? readMinutes(item.hibernateAfter, 0) : null;
+  if (typeof item.messages === 'boolean') return { messages: item.messages, hibernateAfter: own };
+  if (own === 0) return { messages: true, hibernateAfter: null };
+  return { messages: own !== null && sleepDefaults(startUrl).messages, hibernateAfter: own };
 }
 const SYSTEM_PROXY: ProxySettings = { mode: 'system', address: '', bypass: '' };
 
@@ -70,8 +77,8 @@ function readService(item: unknown): Service | null {
     notify: readBoolean(item.notify, true),
     scheduleId: isId(item.scheduleId) ? item.scheduleId : null,
     muted: readBoolean(item.muted, false),
+    ...readSleep(item, startUrl),
     // Null is a value here: "as chosen for all services".
-    hibernateAfter: typeof item.hibernateAfter === 'number' ? readMinutes(item.hibernateAfter, 0) : null,
     checkEvery: typeof item.checkEvery === 'number' ? readMinutes(item.checkEvery, 0) : item.checkEvery === null ? null : sleepDefaults(startUrl).checkEvery,
     homeAfter: readMinutes(item.homeAfter, 0),
     forceDark: readBoolean(item.forceDark, false),
@@ -97,7 +104,7 @@ function withSleep(settings: unknown, services: Service[]): { settings: unknown;
   if (isRecord(settings) && ('checkEvery' in settings || settings.hibernateAfter !== 0)) return { settings, services };
   return {
     settings: isRecord(settings) ? { ...settings, hibernateAfter: undefined } : settings,
-    services: services.map((service) => (service.hibernateAfter === null ? { ...service, ...sleepDefaults(service.startUrl) } : service)),
+    services: services.map((service) => (service.hibernateAfter === null && !service.messages ? { ...service, ...sleepDefaults(service.startUrl) } : service)),
   };
 }
 

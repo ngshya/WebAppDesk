@@ -140,7 +140,7 @@ before(async () => {
   const service = (id: string, name: string, workspaceId: string, base: string): Service => ({
     id, name, code: id.toUpperCase(), workspaceId, startUrl: `${base}/start`,
     keep: [`${new URL(base).host}/*`], auth: [`${new URL(login).host}/*`],
-    notify: true, scheduleId: null, muted: false, hibernateAfter: 0, homeAfter: 0, forceDark: false,
+    notify: true, scheduleId: null, muted: false, messages: true, hibernateAfter: null, homeAfter: 0, forceDark: false,
     checkEvery: null, icon: 'site', used: false, awakeOnBattery: false,
   });
   const config: Config = {
@@ -550,6 +550,10 @@ test('energy saver: on battery chats sleep, favorites stay, low battery stops al
   // One table for every case: a column disappears with the choice that makes it.
   const columns = () => ui.locator('.cases thead th').allTextContents();
   assert.deepEqual(await columns(), ['Normally', 'On battery', 'Below 20%']);
+  // Every time can be chosen.
+  assert.equal(await ui.locator('.cases tbody select').count(), 9);
+  await ui.getByLabel('Other services sleep after, low battery').selectOption({ label: '10 minutes' });
+  await until(state, (value) => value.config.settings.power.lowSleepOthersAfter === 10, 'chosen');
   await ui.getByLabel('Low battery', { exact: true }).selectOption('0');
   await until(columns, (list) => list.join() === 'Normally,On battery', 'no low battery');
   await ui.getByLabel('Energy saver', { exact: true }).selectOption('never');
@@ -594,7 +598,7 @@ test('music goes on: a service that plays sound is never put to sleep', { timeou
   await skip(4);
   await call('hibernateOthers');
   assert.equal((await state()).status.sp?.hibernated, true, 'asked by the user, and silent');
-  await call('updateService', 'sp', { hibernateAfter: 0, muted: false });
+  await call('updateService', 'sp', { hibernateAfter: null, muted: false });
   await call('updateSettings', { memoryLimit: 1536 });
   await open('Site personal');
 });

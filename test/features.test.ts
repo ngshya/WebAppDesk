@@ -36,7 +36,7 @@ const week = (from: string, to: string, on = [0, 1, 2, 3, 4]): Schedule => ({
 test('an old file without the new fields keeps its services and gets the defaults', () => {
   const old = JSON.parse(JSON.stringify(sampleConfig(ids())));
   delete old.settings;
-  for (const item of old.services) for (const key of ['muted', 'notify', 'scheduleId', 'hibernateAfter', 'homeAfter', 'forceDark', 'checkEvery', 'icon', 'used']) delete item[key];
+  for (const item of old.services) for (const key of ['muted', 'notify', 'scheduleId', 'hibernateAfter', 'homeAfter', 'forceDark', 'checkEvery', 'messages', 'icon', 'used']) delete item[key];
   for (const item of old.workspaces) { delete item.proxy; delete item.collapsed; }
   assert.deepEqual(parseConfig(old), sampleConfig(ids()));
 });

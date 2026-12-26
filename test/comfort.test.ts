@@ -6,6 +6,7 @@ import { parseConfig, updateService, updateWorkspace } from '../src/core/config.
 import { sampleConfig } from './sample.js';
 import { iconCandidates } from '../src/core/icons.js';
 import { shouldCheck, type CheckFacts } from '../src/core/idle.js';
+import { sleepTimes } from '../src/core/power.js';
 import { contrast, makePalette, middle, over, PALETTES } from '../src/core/palettes.js';
 import { matchesAny } from '../src/core/links.js';
 import { defaultSettings, parseSettings } from '../src/core/settings.js';
@@ -55,9 +56,9 @@ test('workspaces remember whether they are collapsed', () => {
 
 test('services that do not send messages sleep by themselves, chats never', () => {
   const config = sampleConfig(ids());
-  const after = (name: string) => config.services.find((item) => item.name === name)!.hibernateAfter;
+  const after = (name: string) => sleepTimes(config.services.find((item) => item.name === name)!, config.settings, 'normal').hibernateAfter;
   assert.equal(after('Slack'), 0);
-  assert.equal(after('Claude'), null, 'follows the general choice');
+  assert.equal(after('Claude'), 15);
   assert.ok(config.settings.hibernateAfter > 0);
 });
 
@@ -65,12 +66,12 @@ test('a file of version 0.2 gets the new economy without putting unknown service
   const old = JSON.parse(JSON.stringify(sampleConfig(ids())));
   old.settings.hibernateAfter = 0;
   delete old.settings.checkEvery;
-  for (const item of old.services) item.hibernateAfter = null;
+  for (const item of old.services) { item.hibernateAfter = null; delete item.messages; }
   old.services.push({ ...old.services[0], id: 'own', name: 'My chat', startUrl: 'https://chat.mine.test/', keep: ['chat.mine.test/*'] });
   const config = parseConfig(old)!;
   assert.equal(config.settings.hibernateAfter, defaultSettings().hibernateAfter);
-  const after = (name: string) => config.services.find((item) => item.name === name)!.hibernateAfter;
-  assert.deepEqual([after('Slack'), after('My chat'), after('Claude')], [0, 0, null]);
+  const after = (name: string) => sleepTimes(config.services.find((item) => item.name === name)!, config.settings, 'normal').hibernateAfter;
+  assert.deepEqual([after('Slack'), after('My chat'), after('Claude')], [0, 0, 15]);
   // Only once: later choices of the user stay.
   const chosen = { ...config, settings: { ...config.settings, hibernateAfter: 0 } };
   assert.equal(parseConfig(JSON.parse(JSON.stringify(chosen)))!.settings.hibernateAfter, 0);
