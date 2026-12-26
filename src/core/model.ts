@@ -121,6 +121,8 @@ export interface Settings {
   /** Minutes in which a service just used is left alone, whatever the memory. */
   graceAfter: number;
   askDownload: boolean;
+  /** What is on the screen when the app starts. */
+  startWith: 'home' | 'last';
   power: PowerSettings;
 }
 
@@ -132,13 +134,18 @@ export interface SplitView {
   ratio: number;
 }
 
+/** Shown on the Home page: one service, or two side by side. */
+export interface Favorite { left: string; right: string | null }
+
 /** Everything saved on disk. It never holds cookies, passwords or messages. */
 export interface Config {
   version: 1;
   workspaces: Workspace[];
   services: Service[];
+  /** The service in use. Null is the Home page. */
   activeServiceId: string | null;
   split: SplitView | null;
+  favorites: Favorite[];
   /** Last size of the window, or null for the default one. */
   window: { width: number; height: number } | null;
   settings: Settings;
@@ -286,6 +293,12 @@ export interface DeskActions {
   /** Opens a service beside the one in use. */
   openBeside(serviceId: string): Promise<void>;
   closeSplit(): Promise<void>;
+  /** Leaves the services and shows the Home page. */
+  goHome(): Promise<void>;
+  openFavorite(index: number): Promise<void>;
+  addFavorite(serviceId: string): Promise<void>;
+  /** Opens the menu of a favorite at the pointer. */
+  favoriteMenu(index: number): Promise<void>;
   /** Changes the part of the width taken by the left page. */
   resizeSplit(ratio: number): Promise<void>;
   /** Hides the page while something of the interface must be seen. */

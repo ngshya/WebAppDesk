@@ -27,6 +27,7 @@ export function defaultSettings(): Settings {
     blurLastView: false,
     spellcheck: { enabled: false, languages: [] },
     askDownload: false,
+    startWith: 'home',
     quietUntil: null,
     toolbar: 'auto',
     memoryLimit: 1536,
@@ -93,6 +94,7 @@ export function parseSettings(value: unknown): Settings {
       languages: readList(spellcheck.languages, (code) => (typeof code === 'string' && /^[a-z]{2,3}(-[A-Za-z0-9]{2,8})?$/.test(code) ? code : null), 10),
     },
     askDownload: readBoolean(value.askDownload, base.askDownload),
+    startWith: readChoice(value.startWith, ['home', 'last'], base.startWith),
     quietUntil: typeof value.quietUntil === 'number' && value.quietUntil >= 0 ? value.quietUntil : null,
     toolbar: readChoice(value.toolbar, ['auto', 'fixed'], base.toolbar),
     // Below 512 MB not even one service would stay open.

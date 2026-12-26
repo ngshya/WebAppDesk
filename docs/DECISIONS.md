@@ -82,3 +82,6 @@ Newest last. Do not rewrite an old one: add a new one that replaces it.
 | 76 | 2026-12-26 | Start at login is off, and is kept by the system | It is a choice of the user. It can also be changed outside the app |
 | 77 | 2026-12-26 | Only clicks, keys and scrolling count as use, and the moment a page is left | The system sends mouse movements that nobody made to pages being hidden: they put off sleep |
 | 78 | 2026-12-26 | The menu of a service says "Open on the left" and "Open on the right" | Asked by the user: no second step to put it on the right side. On a service already there, they swap the two |
+| 79 | 2026-12-26 | Home is a part of the interface, not one more page, and shows how many messages there are but not who wrote or what | It costs nearly no memory, and can stay on a screen that others see |
+| 80 | 2026-12-26 | "No service in use" means Home. The app starts there, unless the user prefers the last service | Nothing is loaded before it is chosen, apart from what must stay awake |
+| 81 | 2026-12-26 | Electron stays | Asked by the user. Tauri and native apps use WebKit on macOS: the frame is lighter, but the sites are most of the memory, and those for calls are made for Chromium first. To be measured with a prototype only if memory is still a problem |

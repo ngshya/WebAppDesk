@@ -41,6 +41,8 @@ export function drawSettings(desk: DeskApi, getState: () => AppState): void {
       row('Theme', choice('Theme', [['system', 'Same as the computer'], ['light', 'Light'], ['dark', 'Dark'], ['black', 'Black']], settings.theme,
         (value) => save({ theme: value as Settings['theme'] }))),
       make('p', 'hint', 'Sites that have a dark theme and follow the browser change too. For the others, use "Force dark colors" in the service.'),
+      row('When the app starts, show', choice('When the app starts, show', [['home', 'Home'], ['last', 'The last service']], settings.startWith,
+        (value) => save({ startWith: value as Settings['startWith'] }))),
       row('Position of the bar', choice('Position of the bar', [['left', 'Left'], ['right', 'Right'], ['top', 'Top']], settings.bar.position,
         async (value) => save({ bar: { ...(await desk.getState()).config.settings.bar, position: value as Settings['bar']['position'] } }))),
       row('Toolbar above the page', choice('Toolbar above the page', [['auto', 'Only when needed'], ['fixed', 'Always visible']], settings.toolbar,

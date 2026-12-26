@@ -1,6 +1,6 @@
 # Features
 
-Status on 26 December 2026, version 0.7.1. "Tested" means covered by automatic tests on Linux.
+Status on 26 December 2026, version 0.8.0. "Tested" means covered by automatic tests on Linux.
 macOS and Windows are to be checked by hand.
 
 | Area | Feature | Status |
@@ -14,6 +14,7 @@ macOS and Windows are to be checked by hand.
 | Notifications | "Unread" list in the panel of the bell | Tested |
 | Look | Button for the address bar beside the open service, also Ctrl or Cmd+L | Tested |
 | Installation | Start at login | Written and removed on Linux by hand; to be checked on macOS |
+| Home | What to read, favorites (one service or a pair side by side), memory and hours; shown at start, if wanted | Tested |
 | Services | Edit name, initials, address and patterns; remove | Tested |
 | Services | Reorder inside a workspace by dragging | Rule tested, dragging not |
 | Services | Return to the start page after a time without use | Rule tested |

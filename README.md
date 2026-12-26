@@ -1,7 +1,7 @@
 # WebAppDesk
 
 One desktop window for your web apps, grouped in isolated workspaces.
-Version 0.7.1 has all the planned desktop features. It is not signed by Apple or Microsoft yet.
+Version 0.8.0 has all the planned desktop features. It is not signed by Apple or Microsoft yet.
 
 ## Install it
 
@@ -72,6 +72,7 @@ Ctrl instead of Cmd on Windows and Linux.
 
 | Keys | Action |
 |---|---|
+| Cmd+Shift+0 | Home |
 | Cmd+K | Switch to a service |
 | Cmd+1 to 9 | Open a service by its position |
 | Cmd+L | Show the address bar |

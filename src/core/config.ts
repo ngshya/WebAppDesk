@@ -1,6 +1,7 @@
 /** Creation, checks and changes of the saved configuration. */
 import { catalogEntryFor } from './catalog.js';
 import type { Config, NewService, ProxySettings, Result, Service, Workspace } from './model.js';
+import { readFavorites } from './favorites.js';
 import { toProxyConfig } from './proxy.js';
 import { isId, isRecord, isText, readBoolean, readChoice, readMinutes } from './read.js';
 import { defaultSettings, parseSettings } from './settings.js';
@@ -42,7 +43,7 @@ export function defaultConfig(newId: Id): Config {
     ({ id: newId(), name, color, proxy: { ...SYSTEM_PROXY }, collapsed: false, scheduleId: null });
   return {
     version: 1, workspaces: [workspace('Work', '#F4B942'), workspace('Personal', '#7FD0BA')], services: [],
-    activeServiceId: null, split: null, window: null, settings: defaultSettings(),
+    activeServiceId: null, split: null, favorites: [], window: null, settings: defaultSettings(),
   };
 }
 
@@ -117,6 +118,7 @@ export function parseConfig(data: unknown): Config | null {
   return {
     version: 1, workspaces, services: slept.services, activeServiceId,
     split: readSplit(data.split, activeServiceId, services.map((service) => service.id)),
+    favorites: readFavorites(data.favorites, services.map((service) => service.id)),
     window: parseWindow(data.window),
     settings: parseSettings(slept.settings),
   };

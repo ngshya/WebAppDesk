@@ -28,3 +28,15 @@ export function isInsideHours(ids: ReadonlyArray<string | null>, schedules: read
     return !schedule || isOpen(schedule, moment);
   });
 }
+
+/** @returns The end of the hours in progress as `HH:MM`, or null outside them and when they last all day. */
+export function openUntil(schedule: Schedule, moment: Date): string | null {
+  if (!isOpen(schedule, moment)) return null;
+  const time = `${String(moment.getHours()).padStart(2, '0')}:${String(moment.getMinutes()).padStart(2, '0')}`;
+  const index = (moment.getDay() + 6) % 7;
+  const today = schedule.days[index];
+  // Early in the morning the hours can be those that began yesterday.
+  if (today?.on && time >= today.from) return today.from === today.to ? null : today.to;
+  if (today?.on && today.from === today.to) return null;
+  return schedule.days[(index + 6) % 7]?.to ?? null;
+}

@@ -5,9 +5,11 @@
  */
 import { CATALOG, type CatalogEntry } from '../core/catalog.js';
 import { BAR_MAX, BAR_MIN, barFrom, TOOLBAR_HEIGHT, TOP_BAR_HEIGHT, type ToolbarPlace } from '../core/layout.js';
+import { hasFavorite } from '../core/favorites.js';
 import { suggestPattern } from '../core/links.js';
 import { isOnScreen, PANE_MARK, RATIO_MAX, RATIO_MIN, SPLIT_GAP } from '../core/split.js';
 import { makePalette } from '../core/palettes.js';
+import { openUntil } from '../core/schedule.js';
 import type { AppState, DeskApi, NewService, NotificationReason, Result, Service, Workspace } from '../core/model.js';
 import { explain } from './certificate-text.js';
 import { button, find, make, minutes } from './dom.js';
@@ -301,8 +303,9 @@ function drawMessage(pane: HTMLElement, service: Service | undefined): void {
   const error = status?.error;
   const isNew = services().length === 0;
   let [title, text] = ['', ''];
+  // Without a service there is the Home page, drawn apart.
   if (isNew) [title, text] = ['Welcome to WebAppDesk', 'Put your chats, mail and tools in one window. Start with the services that you use.'];
-  else if (!service) [title, text] = ['Choose a service', 'Pick one in the bar, or add your own. A service uses memory only after you open it.'];
+  else if (!service) title = '';
   else if (error) [title, text] = [`${service.name} is not available`, error];
   else if (status?.detached) [title, text] = [`${service.name} is in its own window`, ''];
   else if (status?.hibernated) [title, text] = [`${service.name} is hibernated`, 'It uses no memory and receives no messages.'];
@@ -348,6 +351,75 @@ for (const [index, pane] of panes.entries()) {
     if (!isAsleep) await desk.reload();
   });
   find('.bring-back', pane).addEventListener('click', () => { const service = onScreen()[index]; if (service) void desk.attach(service.id); });
+}
+
+// ---- Home ------------------------------------------------------------------------
+
+const homePage = find('#home-page');
+const modifier = (): string => (state.platform === 'darwin' ? 'Cmd' : 'Ctrl');
+
+function drawHome(): void {
+  const { config, status } = state;
+  const isHome = config.activeServiceId === null && services().length > 0;
+  homePage.hidden = !isHome;
+  document.body.toggleAttribute('data-home', isHome);
+  const go = find('#go-home');
+  go.hidden = services().length === 0;
+  go.setAttribute('aria-current', String(isHome));
+  go.title = `Home (${modifier()}+Shift+0)`;
+  // The bar shows only a house when it is narrow.
+  go.setAttribute('aria-label', 'Home');
+  if (!isHome) return;
+
+  const now = new Date();
+  const hour = now.getHours();
+  find('#greeting').textContent = hour >= 5 && hour < 12 ? 'Good morning' : hour >= 12 && hour < 18 ? 'Good afternoon' : 'Good evening';
+  find('#today').textContent = now.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
+  find('kbd', homePage).textContent = `${modifier()}+K`;
+
+  const unread = services().map((service) => ({
+    id: service.id, name: service.name, place: workspaceOf(service)?.name ?? '', count: status[service.id]?.unread ?? 0, icon: status[service.id]?.icon,
+    // Only when, never who or what: the text is in the panel of the bell.
+    at: state.notifications.find((item) => item.serviceId === service.id)?.at ?? 0,
+  })).filter((item) => item.count > 0).sort((a, b) => b.at - a.at || b.count - a.count);
+  whenChanged('home-unread', unread, () => {
+    find('#home-unread').replaceChildren(...unread.map((item) => {
+      const line = button('', () => desk.select(item.id), 'read');
+      const when = item.at ? `, ${new Date(item.at).toLocaleTimeString('en-GB', { timeStyle: 'short' })}` : '';
+      line.append(code(serviceById(item.id)!), make('span', '', make('strong', '', item.name), make('div', 'hint', `${item.place}${when}`)), make('span', 'unread', item.count > 99 ? '99+' : String(item.count)));
+      line.setAttribute('aria-label', `${item.name}, ${item.count} unread`);
+      return line;
+    }));
+    if (unread.length === 0) find('#home-unread').append(make('p', 'hint', 'Nothing to read.'));
+  });
+
+  const looks = config.favorites.map(({ left, right }) => [left, right].map((id) => id && [serviceById(id)?.name, serviceById(id)?.code, status[id]?.icon]));
+  whenChanged('home-favorites', [config.favorites, looks, config.workspaces.map((item) => item.color)], () => {
+    find('#home-favorites').replaceChildren(...config.favorites.map((favorite, index) => {
+      const both = [favorite.left, favorite.right].flatMap((id) => serviceById(id) ?? []);
+      const tile = button('', () => desk.openFavorite(index), 'favorite');
+      tile.append(make('span', '', ...both.map(code)), make('span', '', both.map((item) => item.name).join(' + ')));
+      tile.title = `${both.map((item) => `${item.name} (${workspaceOf(item)?.name ?? ''})`).join(' + ')}. Right-click to move or remove`;
+      tile.setAttribute('aria-label', both.map((item) => item.name).join(' and '));
+      tile.addEventListener('contextmenu', () => void desk.favoriteMenu(index));
+      return tile;
+    }));
+    const add = button('', () => openSwitch('favorite'), 'favorite add');
+    add.append(make('span', '', icon('add')), make('span', '', 'Add a favorite'));
+    find('#home-favorites').append(add);
+  });
+
+  const asleep = services().filter((item) => status[item.id]?.hibernated).length;
+  const awake = services().filter((item) => status[item.id]?.opened).length;
+  const hours = config.workspaces.flatMap((workspace) => {
+    const schedule = config.settings.schedules.find((item) => item.id === workspace.scheduleId);
+    if (!schedule) return [];
+    if (state.resting.includes(workspace.id)) return `${workspace.name}: outside its hours`;
+    const end = openUntil(schedule, now);
+    return end ? `${workspace.name} until ${end}` : [];
+  });
+  const facts = [state.memory && `${size(state.memory.totalKb)} in use`, `${awake} open`, asleep > 0 && `${asleep} asleep`, state.quiet && 'Do not disturb is on', ...hours];
+  find('#home-status').replaceChildren(...facts.filter((item): item is string => Boolean(item)).map((item) => make('span', '', item)));
 }
 
 function drawCover(): void {
@@ -452,6 +524,7 @@ function draw(next: AppState): void {
   drawBar();
   drawToolbar();
   drawSplit();
+  drawHome();
   onScreen().forEach((service, index) => drawMessage(panes[index]!, service));
   drawLists();
   drawCertificate();
@@ -642,13 +715,15 @@ find('#pick-add').addEventListener('click', () => {
 
 const switchText = find<HTMLInputElement>('#switch-text');
 let choice = 0;
-/** The choice goes beside the service in use, instead of in its place. */
-let isBeside = false;
+/** What the choice is for: to open it, to put it beside the service in use, or to keep it on Home. */
+type Purpose = 'open' | 'beside' | 'favorite';
+let purpose: Purpose = 'open';
 
 function drawSwitch(): void {
   const words = switchText.value.toLowerCase().split(/\s+/).filter(Boolean);
   const found = services().filter((service) => {
-    if (isBeside && isOnScreen(state.config, service.id)) return false;
+    if (purpose === 'beside' && isOnScreen(state.config, service.id)) return false;
+    if (purpose === 'favorite' && hasFavorite(state.config, { left: service.id, right: null })) return false;
     const text = `${service.name} ${workspaceOf(service)?.name ?? ''}`.toLowerCase();
     return words.every((word) => text.includes(word));
   });
@@ -660,7 +735,7 @@ function drawSwitch(): void {
     option.setAttribute('aria-selected', String(index === choice));
     option.addEventListener('click', () => {
       find<HTMLDialogElement>('#switch-dialog').close();
-      void (isBeside ? desk.openBeside(service.id) : desk.select(service.id));
+      void ({ open: desk.select, beside: desk.openBeside, favorite: desk.addFavorite })[purpose](service.id);
     });
     return option;
   }));
@@ -668,10 +743,10 @@ function drawSwitch(): void {
   document.getElementById(`option-${choice}`)?.scrollIntoView({ block: 'nearest' });
 }
 
-function openSwitch(beside = false): void {
-  isBeside = beside && activeService() !== undefined;
+function openSwitch(wanted: Purpose = 'open'): void {
+  purpose = wanted === 'beside' && !activeService() ? 'open' : wanted;
   switchText.value = '';
-  switchText.placeholder = isBeside ? 'Service to open beside this one' : 'Service or workspace';
+  switchText.placeholder = { open: 'Service or workspace', beside: 'Service to open beside this one', favorite: 'Service to keep on Home' }[purpose];
   choice = 0;
   openDialog('#switch-dialog');
   drawSwitch();
@@ -827,8 +902,10 @@ find<HTMLInputElement>('#address').addEventListener('focus', (event) => (event.t
 onClick('#home', () => desk.home());
 onClick('#reload', () => desk.reload());
 onClick('#more', () => { const service = activeService(); return service && desk.serviceMenu(service.id); });
-onClick('#split', () => (state.config.split ? desk.closeSplit() : openSwitch(true)));
+onClick('#split', () => (state.config.split ? desk.closeSplit() : openSwitch('beside')));
 onClick('#switch', () => openSwitch());
+onClick('#go-home', () => desk.goHome());
+onClick('#home-switch', () => openSwitch());
 onClick('#add-service', openPicker);
 onClick('#notifications', () => {
   openDialog('#notifications-dialog');
@@ -944,6 +1021,9 @@ divider.addEventListener('keydown', (event) => {
   void desk.resizeSplit(state.config.split.ratio + (event.key === 'ArrowRight' ? 0.02 : -0.02));
 });
 
+// The greeting, the date and the hours change also when nothing else does.
+setInterval(() => { if (!homePage.hidden) drawHome(); }, 60_000);
+
 // ---- Start -----------------------------------------------------------------------------------------
 
 document.documentElement.style.setProperty('--toolbar', `${TOOLBAR_HEIGHT}px`);
@@ -955,7 +1035,7 @@ desk.onCommand((command) => {
   if (command.name === 'edge' && pointer !== 'inside') movePointer(command.near ? 'edge' : 'away');
   if (command.name === 'find') openFind();
   if (command.name === 'switch') openSwitch();
-  if (command.name === 'beside') openSwitch(true);
+  if (command.name === 'beside') openSwitch('beside');
   if (command.name === 'address' && activeService()) {
     pinToolbar(true);
     find('#address').focus();

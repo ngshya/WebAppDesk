@@ -26,6 +26,7 @@ export function buildMenu(desk: Desk): Menu {
     {
       label: 'Service',
       submenu: [
+        { label: 'Home', accelerator: 'CmdOrCtrl+Shift+0', enabled: !desk.covered, click: () => desk.goHome() },
         { label: 'Switch to', accelerator: 'CmdOrCtrl+K', click: () => desk.command({ name: 'switch' }) },
         { label: desk.isSplit ? 'Close split view' : 'Split view', accelerator: 'CmdOrCtrl+Shift+S', click: () => (desk.isSplit ? desk.closeSplit() : desk.command({ name: 'beside' })) },
         { label: 'Find in page', accelerator: 'CmdOrCtrl+F', click: () => desk.command({ name: 'find' }) },
@@ -55,13 +56,17 @@ export function buildServiceMenu(desk: Desk, serviceId: string): Menu | null {
   const service = desk.services.find((item) => item.id === serviceId);
   if (!service || desk.covered) return null;
   const open = desk.isOpen(serviceId);
+  const alone = { left: serviceId, right: null };
+  const { pair } = desk;
   // WhatsApp stops the first window when a second one is opened.
   const single = new URL(service.startUrl).host === 'web.whatsapp.com';
   return Menu.buildFromTemplate([
     { label: 'Open on the left', enabled: desk.canOpenAt(serviceId, 'left'), click: () => desk.openBeside(serviceId, 'left') },
     { label: 'Open on the right', enabled: desk.canOpenAt(serviceId, 'right'), click: () => desk.openBeside(serviceId, 'right') },
+    { label: 'Keep this pair on Home', type: 'checkbox', visible: pair !== null && desk.isOnScreen(serviceId), checked: pair !== null && desk.isFavorite(pair), click: () => { if (pair) desk.toggleFavorite(pair); } },
     { label: 'Close split view', visible: desk.isSplit, click: () => desk.closeSplit() },
     { type: 'separator' },
+    { label: 'Keep on Home', type: 'checkbox', checked: desk.isFavorite(alone), click: () => desk.toggleFavorite(alone) },
     { label: 'Edit', click: () => desk.command({ name: 'edit', serviceId }) },
     { label: 'Mute', type: 'checkbox', checked: service.muted, click: () => { desk.updateService(serviceId, { muted: !service.muted }); } },
     { label: 'Notifications', type: 'checkbox', checked: service.notify, click: () => { desk.updateService(serviceId, { notify: !service.notify }); } },
@@ -74,6 +79,19 @@ export function buildServiceMenu(desk: Desk, serviceId: string): Menu | null {
     { label: 'Check for news now', enabled: !open && service.used, click: () => void desk.checkNow(serviceId) },
     { label: 'Hibernate', enabled: open, click: () => void desk.hibernate(serviceId) },
     { label: 'Remove', click: () => void desk.removeService(serviceId) },
+  ]);
+}
+
+/** Menu of a favorite of the Home page. */
+export function buildFavoriteMenu(desk: Desk, index: unknown): Menu | null {
+  if (typeof index !== 'number' || !desk.favorites[index] || desk.covered) return null;
+  return Menu.buildFromTemplate([
+    { label: 'Open', click: () => desk.openFavorite(index) },
+    { type: 'separator' },
+    { label: 'Move back', enabled: index > 0, click: () => desk.moveFavorite(index, -1) },
+    { label: 'Move forward', enabled: index < desk.favorites.length - 1, click: () => desk.moveFavorite(index, 1) },
+    { type: 'separator' },
+    { label: 'Remove from Home', click: () => desk.removeFavorite(index) },
   ]);
 }
 

@@ -10,12 +10,13 @@ import {
 import { createBackup, readBackup } from '../core/backup.js';
 import { certificateForPage } from '../core/certificates.js';
 import { addService, addServices, addWorkspace, moveService, moveWorkspace, parseNewService, removeService, removeWorkspace, updateService, updateWorkspace } from '../core/config.js';
+import { hasFavorite, moveFavorite, removeFavorite, toggleFavorite } from '../core/favorites.js';
 import { idleAction, shouldCheck } from '../core/idle.js';
 import { pageBounds, type Bounds, type ToolbarPlace } from '../core/layout.js';
 import { RateLimiter } from '../core/limiter.js';
 import { decideNavigation, isSiteOf, matchesAny } from '../core/links.js';
 import { attributeMemory, chooseToSleep } from '../core/memory.js';
-import type { AppState, Command, Config, LoginRequest, MemoryReport, NotificationRecord, Result, Service } from '../core/model.js';
+import type { AppState, Command, Config, Favorite, LoginRequest, MemoryReport, NotificationRecord, Result, Service } from '../core/model.js';
 import { allowsUnread, decideNotification, isQuiet } from '../core/notifications.js';
 import { readPower, savingFor, sleepTimes, type PowerState, type Saving } from '../core/power.js';
 import { toProxyConfig, type ProxyConfig } from '../core/proxy.js';
@@ -202,7 +203,7 @@ export class Desk {
     const { settings } = this.#config;
     return {
       ...base, status: {}, downloads: [], notifications: [], memory: null, login: null, find: null, resting: [],
-      config: { ...this.#config, workspaces: [], services: [], activeServiceId: null, split: null, settings: { ...settings, filter: { ...settings.filter, rules: [] } } },
+      config: { ...this.#config, workspaces: [], services: [], activeServiceId: null, split: null, favorites: [], settings: { ...settings, filter: { ...settings.filter, rules: [] } } },
     };
   }
 
@@ -263,6 +264,7 @@ export class Desk {
 
   /** Opens what was on the screen, then what must stay awake. Called when the interface is ready. */
   start(): void {
+    if (this.#config.settings.startWith === 'home') this.#apply({ ...this.#config, activeServiceId: null, split: null });
     const { activeServiceId, split } = this.#config;
     for (const id of split ? [split.left, split.right] : []) {
       const service = this.#service(id);
@@ -271,6 +273,41 @@ export class Desk {
     if (activeServiceId) this.select(activeServiceId);
     // The one on the screen comes first.
     setTimeout(() => void this.#openOwed(), 3_000);
+  }
+
+  /** Leaves the services, which go on under their usual rules, and shows the Home page. */
+  goHome(): void {
+    if (this.covered || !this.#config.activeServiceId) return;
+    for (const id of this.#views.keys()) if (this.isOnScreen(id)) void this.#leave(id);
+    this.stopFind();
+    this.#shownAt = Date.now();
+    this.#apply({ ...this.#config, activeServiceId: null, split: null });
+    this.window.webContents.focus();
+  }
+
+  // ---- Favorites -----------------------------------------------------------------
+
+  get favorites(): readonly Favorite[] { return this.#config.favorites; }
+  /** The two services on the screen, in the form of a favorite. */
+  get pair(): Favorite | null {
+    const { split } = this.#config;
+    return split && { left: split.left, right: split.right };
+  }
+  isFavorite(favorite: Favorite): boolean { return hasFavorite(this.#config, favorite); }
+  toggleFavorite(favorite: Favorite): void { this.#apply(toggleFavorite(this.#config, favorite)); }
+  moveFavorite(index: number, by: -1 | 1): void { this.#apply(moveFavorite(this.#config, index, by)); }
+  removeFavorite(index: number): void { this.#apply(removeFavorite(this.#config, index)); }
+
+  addFavorite(serviceId: string): void {
+    const favorite = { left: serviceId, right: null };
+    if (this.#service(serviceId) && !this.isFavorite(favorite)) this.toggleFavorite(favorite);
+  }
+
+  openFavorite(index: unknown): void {
+    const favorite = typeof index === 'number' ? this.#config.favorites[index] : undefined;
+    if (!favorite || this.covered) return;
+    this.#show({ ...this.#config, activeServiceId: favorite.left, split: null }, favorite.left);
+    if (favorite.right) this.openBeside(favorite.right, 'right');
   }
 
   isOnScreen(serviceId: string): boolean { return isOnScreen(this.#config, serviceId); }

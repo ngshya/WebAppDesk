@@ -8,7 +8,7 @@ import type { AppState, Command, DeskActions, DeskApi } from '../core/model.js' 
 /** Every action, written once. The type makes a missing or wrong name an error. */
 const ACTIONS: Record<keyof DeskActions, true> = {
   getState: true, select: true, home: true, reload: true, setPanelOpen: true, serviceMenu: true,
-  addService: true, addServices: true, openBeside: true, closeSplit: true, resizeSplit: true, setOpenAtLogin: true, updateService: true, removeService: true, moveService: true,
+  addService: true, addServices: true, openBeside: true, closeSplit: true, goHome: true, openFavorite: true, addFavorite: true, favoriteMenu: true, resizeSplit: true, setOpenAtLogin: true, updateService: true, removeService: true, moveService: true,
   addWorkspace: true, moveWorkspace: true, workspaceMenu: true, quietMenu: true, setToolbar: true, copyAddress: true, updateWorkspace: true, removeWorkspace: true, updateSettings: true,
   checkCertificate: true, hibernate: true, hibernateOthers: true, measure: true, chooseIcon: true, lastView: true, prepare: true, detach: true, attach: true,
   setPrivacy: true, lock: true, unlock: true, unlockWithTouchId: true, setPin: true, forgotPin: true,

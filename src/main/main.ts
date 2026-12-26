@@ -10,7 +10,7 @@ import type { DeskActions } from '../core/model.js';
 import { loadConfig } from '../core/store.js';
 import { resolveUiFile, UI_PAGE, UI_SCHEME } from '../core/ui-files.js';
 import { Desk } from './desk.js';
-import { buildMenu, buildQuietMenu, buildServiceMenu, buildTrayMenu, buildWorkspaceMenu } from './menu.js';
+import { buildFavoriteMenu, buildMenu, buildQuietMenu, buildServiceMenu, buildTrayMenu, buildWorkspaceMenu } from './menu.js';
 
 /** Folder with the compiled `main`, `core` and `renderer`. */
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -61,6 +61,10 @@ function connectBridge(desk: Desk, window: BrowserWindow): void {
     setToolbar: (place) => desk.setToolbar(place),
     openBeside: onService((id) => desk.openBeside(id)),
     closeSplit: () => desk.closeSplit(),
+    goHome: () => desk.goHome(),
+    openFavorite: (index) => desk.openFavorite(index),
+    addFavorite: onService((id) => desk.addFavorite(id)),
+    favoriteMenu: (index) => buildFavoriteMenu(desk, index)?.popup({ window }),
     resizeSplit: (ratio) => desk.resizeSplit(ratio),
     setOpenAtLogin: (on) => desk.setOpenAtLogin(on === true),
     copyAddress: () => desk.copyAddress(),

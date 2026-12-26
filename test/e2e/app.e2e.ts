@@ -93,7 +93,7 @@ const urls = () => app.evaluate(({ webContents }) => webContents.getAllWebConten
 const opened = () => app.evaluate(() => (globalThis as unknown as { opened: string[] }).opened);
 
 /** Tile of a service. Its label can end with the unread count. */
-const tile = (name: string) => ui.getByRole('button', { name: new RegExp(`^${name}(, \\d+ unread)?$`) });
+const tile = (name: string) => ui.locator('nav').getByRole('button', { name: new RegExp(`^${name}(, \\d+ unread)?$`) });
 
 async function open(name: string): Promise<void> {
   await tile(name).click();
@@ -144,7 +144,7 @@ before(async () => {
     checkEvery: null, icon: 'site', used: false, awakeOnBattery: false,
   });
   const config: Config = {
-    version: 1, activeServiceId: null, split: null, window: null, settings: defaultSettings(),
+    version: 1, activeServiceId: null, split: null, favorites: [], window: null, settings: { ...defaultSettings(), startWith: 'last' },
     workspaces: [{ id: 'w', name: 'Work', color: '#F4B942', proxy: { mode: 'direct', address: '', bypass: '' }, collapsed: false, scheduleId: null }, { id: 'p', name: 'Personal', color: '#7FD0BA', proxy: { mode: 'direct', address: '', bypass: '' }, collapsed: false, scheduleId: null }],
     services: [service('sw', 'Site work', 'w', site), service('sp', 'Site personal', 'p', site), service('bad', 'Broken certificate', 'w', secure)],
   };
@@ -703,6 +703,43 @@ test('split view: two services side by side, and a click makes one the active', 
   assert.equal((await state()).config.activeServiceId, 'sp');
 });
 
+test('Home: what to read, favorites also in pairs, and no page in sight', async () => {
+  const visible = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.contentView.children.filter((view) => view.getVisible()).length);
+  const home = ui.getByRole('region', { name: 'Home' });
+  await open('Site personal');
+  await inPage(site, 'navigator.setAppBadge(3)');
+  await until(state, (value) => Object.values(value.status).some((item) => item.unread === 3), 'unread');
+  // A pair is kept from the menu of one of the two.
+  await open('Site personal');
+  await call('openBeside', 'bad');
+  await app.evaluate(({ Menu }) => {
+    const popup = Menu.prototype.popup;
+    Menu.prototype.popup = function run(this: Electron.Menu) { Menu.prototype.popup = popup; this.items.find((item) => item.label === 'Keep this pair on Home')!.click(); };
+  });
+  await call('serviceMenu', 'sp');
+  await ui.getByRole('button', { name: 'Home', exact: true }).click();
+  await home.waitFor();
+  await until(visible, (count) => count === 0, 'no page');
+  await ui.locator('header').waitFor({ state: 'hidden' });
+  assert.equal((await state()).status.sp?.opened, true, 'the services go on');
+  // Never who or what.
+  await inPage(site, `new Notification('Anna Secret', { body: 'private words' }); 1`);
+  await until(state, (value) => value.notifications[0]?.title === 'Anna Secret', 'notification');
+  assert.doesNotMatch(await home.innerText(), /Anna|private/);
+  await home.getByRole('button', { name: 'Add a favorite' }).click();
+  await ui.locator('#switch-text').fill('site work');
+  await ui.keyboard.press('Enter');
+  await home.getByRole('button', { name: 'Site work', exact: true }).waitFor();
+  await home.getByRole('button', { name: 'Site personal and Broken certificate' }).click();
+  await until(state, (value) => value.config.split?.left === 'sp' && value.config.split.right === 'bad', 'pair');
+  assert.equal((await state()).config.favorites.length, 2);
+  await call('goHome');
+  await home.getByRole('button', { name: /unread/ }).first().click();
+  await until(state, (value) => value.config.activeServiceId !== null && value.config.split === null, 'opened from the list');
+  await call('select', 'sp');
+  await home.waitFor({ state: 'hidden' });
+});
+
 test('the bell shows what is unread', async () => {
   await call('hibernate', 'sw');
   await open('Site personal');
@@ -917,6 +954,15 @@ test('services, workspaces and sign-ins survive a restart', async () => {
   await tile('Forum').waitFor();
   await open('Site work');
   assert.equal(await inPage(site, 'localStorage.account + document.cookie'), 'workaccount=work');
+});
+
+test('the app starts on Home when the user wants it', async () => {
+  await call('updateSettings', { startWith: 'home' });
+  await app.close();
+  await launch();
+  await ui.getByRole('region', { name: 'Home' }).waitFor();
+  assert.equal((await state()).config.activeServiceId, null);
+  await call('updateSettings', { startWith: 'last' });
 });
 
 test('lock: starts locked, shows and does nothing until the PIN is right', async () => {
