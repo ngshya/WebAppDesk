@@ -7,12 +7,15 @@ import { contextBridge, ipcRenderer } from 'electron';
 
 interface Bridge {
   show(id: number, title: string, body: string, silent: boolean): void;
+  /** Unread count that the site wants on the icon of the app. */
+  badge(count: number): void;
   onClick(listener: (id: number) => void): void;
 }
 
 const bridge: Bridge = {
   // Everything is checked again by the app: a page can send anything here.
   show: (id, title, body, silent) => ipcRenderer.send('page-notification', { id, title, body, silent }),
+  badge: (count) => ipcRenderer.send('page-badge', count),
   onClick: (listener) => { ipcRenderer.on('page-notification-click', (_event, id: number) => listener(id)); },
 };
 
@@ -67,6 +70,11 @@ function install(app: Bridge): void {
   app.onClick((id) => recent.get(id)?.dispatchEvent(new Event('click', { cancelable: true })));
   Object.defineProperty(PageNotification, 'name', { value: 'Notification' });
   Object.defineProperty(window, 'Notification', { value: PageNotification, configurable: true, writable: true });
+  // Telegram and others give their unread count only here, not in the title.
+  for (const [name, value] of Object.entries({
+    setAppBadge: async (count?: number) => app.badge(count ?? 1),
+    clearAppBadge: async () => app.badge(0),
+  })) Object.defineProperty(navigator, name, { value, configurable: true, writable: true });
   // Some sites show notifications through their background worker.
   if (typeof ServiceWorkerRegistration === 'function') {
     ServiceWorkerRegistration.prototype.showNotification = async (title, options) => { new PageNotification(title, options); };

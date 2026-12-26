@@ -183,10 +183,10 @@ test('PIN: stored as a slow hash, wrong tries cost time', () => {
 
 test('the page takes the space left by the bar, on every side', () => {
   const bar = (position: 'left' | 'right' | 'top') => ({ position, size: 200 });
-  assert.deepEqual(pageBounds(1000, 700, bar('left')), { x: 200, y: 52, width: 800, height: 648 });
-  assert.deepEqual(pageBounds(1000, 700, bar('right')), { x: 0, y: 52, width: 800, height: 648 });
-  assert.deepEqual(pageBounds(1000, 700, bar('top')), { x: 0, y: 104, width: 1000, height: 596 });
-  assert.equal(pageBounds(100, 20, bar('left')).width, 0);
+  assert.deepEqual(pageBounds(1000, 700, bar('left'), 'fixed'), { x: 200, y: 44, width: 800, height: 656 });
+  assert.deepEqual(pageBounds(1000, 700, bar('right'), 'fixed'), { x: 0, y: 44, width: 800, height: 656 });
+  assert.deepEqual(pageBounds(1000, 700, bar('top'), 'fixed'), { x: 0, y: 96, width: 1000, height: 604 });
+  assert.equal(pageBounds(100, 20, bar('left'), 'fixed').width, 0);
   assert.equal(barFrom('left', 30, 1000), 68);
   assert.equal(barFrom('right', 760, 1000), 240);
   assert.equal(barFrom('left', 900, 1000), 420);

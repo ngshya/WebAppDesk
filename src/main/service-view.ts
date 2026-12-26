@@ -4,8 +4,9 @@ import {
   type BaseWindow, type Session, type WebContents, type WebPreferences,
 } from 'electron';
 import { describeLoadError } from '../core/errors.js';
-import { decideNavigation, decidePopup, matchesAny, unreadFromTitle } from '../core/links.js';
+import { decideNavigation, decidePopup, matchesAny } from '../core/links.js';
 import type { Service, ServiceStatus } from '../core/model.js';
+import { unreadOf } from '../core/notifications.js';
 import { PASSKEY_FEATURE } from '../core/passkeys.js';
 import { usesOwnIdentity } from '../core/user-agent.js';
 import { addContextMenu } from './context-menu.js';
@@ -35,11 +36,13 @@ interface Options {
   openExternal: (url: string) => void;
   onChange: () => void;
   onNavigate: () => void;
+  /** The pointer reached the top edge of the page, or left it. */
+  onEdge: (near: boolean) => void;
   /** The page has declared its icons. */
   onIcons: (declared: string[]) => void;
 }
 
-type LiveStatus = Pick<ServiceStatus, 'loading' | 'unread' | 'url' | 'error' | 'audible' | 'waking'>;
+type LiveStatus = Pick<ServiceStatus, 'loading' | 'unread' | 'url' | 'error' | 'audible' | 'waking' | 'loads'>;
 
 export class ServiceView {
   /** Replaced when the user edits the service. */
@@ -55,6 +58,11 @@ export class ServiceView {
   /** Windows hidden by Privacy mode or by the lock, to show again later. */
   #hidden: BrowserWindow[] | null = null;
   #usesMedia = false;
+  /** Unread count given by the site itself, or null. */
+  #badge: number | null = null;
+  #title = '';
+  #nearEdge = false;
+  #trimmed = false;
   #declaredIcons: string[] = [];
   #iconTimer: NodeJS.Timeout | undefined;
   #darkKey: string | null = null;
@@ -62,7 +70,7 @@ export class ServiceView {
   constructor(options: Options) {
     this.#options = options;
     this.service = options.service;
-    this.status = { loading: true, unread: 0, url: options.url, error: null, audible: false, waking: options.waking };
+    this.status = { loading: true, unread: 0, url: options.url, error: null, audible: false, waking: options.waking, loads: 0 };
     this.view = new WebContentsView({ webPreferences: this.#preferences() });
     this.contents = this.view.webContents;
     this.view.setBackgroundColor('#ffffff');
@@ -81,6 +89,36 @@ export class ServiceView {
 
   noteMedia(): void {
     this.#usesMedia = true;
+  }
+
+  setBadge(count: number): void {
+    this.#badge = count;
+    this.#update({ unread: unreadOf(this.#badge, this.#title) });
+  }
+
+  /** Called when the page is shown again. */
+  touch(): void {
+    this.lastUse = Date.now();
+    this.#trimmed = false;
+  }
+
+  /**
+   * Asks the page to give back the memory that it can do without. It goes on
+   * working. Done once each time it is left, because it costs some processor.
+   */
+  async trim(): Promise<void> {
+    const { debugger: channel } = this.contents;
+    if (this.#trimmed || channel.isAttached()) return;
+    this.#trimmed = true;
+    try {
+      channel.attach();
+      await channel.sendCommand('Memory.simulatePressureNotification', { level: 'critical' });
+      await channel.sendCommand('HeapProfiler.collectGarbage');
+    } catch {
+      // The page closed in the meantime: its memory is already free.
+    } finally {
+      if (channel.isAttached()) channel.detach();
+    }
   }
 
   /** Opens the preset address. */
@@ -221,7 +259,20 @@ export class ServiceView {
       this.#update({ loading: false });
       this.#offerIcons();
     });
-    contents.on('page-title-updated', (_event, title) => this.#update({ unread: unreadFromTitle(title) }));
+    contents.on('page-title-updated', (_event, title) => {
+      this.#title = title;
+      this.#update({ unread: unreadOf(this.#badge, title) });
+    });
+    contents.on('did-start-navigation', (event) => {
+      if (event.isMainFrame && !event.isSameDocument) this.#update({ loads: this.status.loads + 1 });
+    });
+    contents.on('before-mouse-event', (_event, mouse) => {
+      // Only a pointer that is not dragging or selecting something.
+      const near = mouse.type === 'mouseMove' && mouse.y <= 3;
+      if (near === this.#nearEdge) return;
+      this.#nearEdge = near;
+      this.#options.onEdge(near);
+    });
     contents.on('page-favicon-updated', (_event, declared) => {
       // Not repeated when the next page has the same ones: they are kept.
       this.#declaredIcons = declared;
@@ -235,6 +286,8 @@ export class ServiceView {
     });
     contents.on('did-navigate', (_event, url) => {
       this.#usesMedia = false;
+      // The count belonged to the page before.
+      this.#badge = null;
       this.#update({ url, error: null });
       this.#options.onNavigate();
     });

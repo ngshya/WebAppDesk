@@ -7,7 +7,11 @@ import { withoutPasskeys } from '../core/passkeys.js';
 import { decidePermission } from '../core/permissions.js';
 import type { ProxyConfig } from '../core/proxy.js';
 import { GOOGLE_SIGN_IN } from '../core/user-agent.js';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { USE_CHROMIUM_RESULT } from './certificate-check.js';
+
+const WORKER_PRELOAD = join(dirname(fileURLToPath(import.meta.url)), 'worker-preload.cjs');
 
 export interface WorkspaceSession {
   readonly session: Session;
@@ -45,6 +49,8 @@ interface Options {
   onDownload: (item: DownloadItem) => void;
   onMedia: (contents: WebContents) => void;
   /** Whether a notification that did not pass through the page may be shown. */
+  /** A background worker of a site wants to show a notification or a count. */
+  onWorker: (scope: string, channel: 'page-notification' | 'page-badge', data: unknown, reply: (id: unknown) => void) => void;
   allowsUnread: (contents: WebContents | null, origin: string) => boolean;
 }
 
@@ -55,6 +61,20 @@ export function createWorkspaceSession(options: Options): WorkspaceSession {
   const result: WorkspaceSession = { session: own, certificates, ready: Promise.resolve() };
   applyProxy(result, options.proxy);
   applySpellcheck(own, options.spellcheck);
+  // Workers are apart from the pages: they need a script and a channel of their own.
+  if (!own.getPreloadScripts().some((script) => script.filePath === WORKER_PRELOAD)) {
+    own.registerPreloadScript({ type: 'service-worker', filePath: WORKER_PRELOAD });
+  }
+  own.serviceWorkers.removeAllListeners('running-status-changed');
+  own.serviceWorkers.on('running-status-changed', ({ runningStatus, versionId }) => {
+    if (runningStatus !== 'starting') return;
+    const worker = own.serviceWorkers.getWorkerFromVersionID(versionId);
+    for (const channel of ['page-notification', 'page-badge'] as const) {
+      worker?.ipc.on(channel, (_event, data: unknown) => options.onWorker(worker.scope, channel, data, (id) => {
+        if (!worker.isDestroyed()) worker.send('page-notification-click', id);
+      }));
+    }
+  });
   // The same session is prepared again after a backup is restored.
   own.removeAllListeners('will-download');
   own.on('will-download', (_event, item) => options.onDownload(item));

@@ -48,3 +48,37 @@ export function parsePss(text: string): number | null {
   const match = /^Pss:\s+(\d+) kB/m.exec(text);
   return match ? Number(match[1]) : null;
 }
+
+export interface OpenPage {
+  id: string;
+  kb: number;
+  lastUse: number;
+  /** It receives no messages: sleeping costs nothing to the user. */
+  quiet: boolean;
+  /** In use, in a call, or chosen by the user to stay awake. */
+  isProtected: boolean;
+}
+
+/**
+ * Chooses which services must sleep to go back below the limit.
+ *
+ * @param totalKb Memory in use now.
+ * @param limitKb Limit, or 0 for none.
+ * @returns Ids in the order in which they should sleep.
+ */
+export function chooseToSleep(pages: readonly OpenPage[], totalKb: number, limitKb: number): string[] {
+  if (limitKb === 0) return [];
+  const free = pages.filter((page) => !page.isProtected)
+    .sort((a, b) => Number(b.quiet) - Number(a.quiet) || a.lastUse - b.lastUse);
+  const chosen: string[] = [];
+  let left = totalKb;
+  for (const page of free) {
+    if (left <= limitKb) break;
+    chosen.push(page.id);
+    left -= page.kb;
+  }
+  return chosen;
+}
+
+/** Limit chosen by the app, in MB: a sixth of the computer, from 1.5 to 4 GB. */
+export const automaticLimit = (computerMb: number): number => Math.round(Math.min(4096, Math.max(1536, Math.floor(computerMb / 6))));

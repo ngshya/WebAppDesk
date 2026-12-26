@@ -5,7 +5,7 @@ The sites are treated as untrusted: one of them could be attacked or show hostil
 | Problem | Protection |
 |---|---|
 | A page tries to reach the computer | Sandbox always on, no Node, and only a one-way channel for notifications in the pages of services |
-| A page sends false notifications | Text only, cut to a length, at most 20 in 10 seconds; the message is accepted only from the main page of a service |
+| A page sends false notifications | Text only, cut to a length, at most 20 in 10 seconds; accepted only from the main page or the background worker of a service |
 | A page pretends to be the interface | Each message is accepted only from the exact page of the interface |
 | Hostile text in names or titles | Always written as text, and the interface runs only its own files |
 | The interface reads other files | Private address with two allowed folders, no `file://` |

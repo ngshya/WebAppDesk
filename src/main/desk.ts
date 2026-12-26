@@ -2,21 +2,22 @@
 import { randomUUID } from 'node:crypto';
 import { readFile, stat, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
+import { totalmem } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import {
-  app, BaseWindow, dialog, nativeTheme, Notification, powerMonitor, session, shell, systemPreferences,
+  app, BaseWindow, clipboard, dialog, nativeTheme, Notification, powerMonitor, session, shell, systemPreferences,
   type AuthInfo, type BrowserWindow, type WebContents,
 } from 'electron';
 import { createBackup, readBackup } from '../core/backup.js';
 import { certificateForPage } from '../core/certificates.js';
-import { addService, addWorkspace, moveService, parseNewService, removeService, removeWorkspace, updateService, updateWorkspace } from '../core/config.js';
+import { addService, addWorkspace, moveService, moveWorkspace, parseNewService, removeService, removeWorkspace, updateService, updateWorkspace } from '../core/config.js';
 import { idleAction, shouldCheck } from '../core/idle.js';
 import { pageBounds } from '../core/layout.js';
 import { RateLimiter } from '../core/limiter.js';
 import { decideNavigation, isSiteOf, matchesAny } from '../core/links.js';
-import { attributeMemory } from '../core/memory.js';
+import { attributeMemory, automaticLimit, chooseToSleep } from '../core/memory.js';
 import type { AppState, Command, Config, LoginRequest, MemoryReport, NotificationRecord, Result, Service } from '../core/model.js';
-import { allowsUnread, decideNotification } from '../core/notifications.js';
+import { allowsUnread, decideNotification, isQuiet } from '../core/notifications.js';
 import { readPower, savingFor, sleepTimes, type PowerState, type Saving } from '../core/power.js';
 import { toProxyConfig, type ProxyConfig } from '../core/proxy.js';
 import { isRecord } from '../core/read.js';
@@ -39,11 +40,17 @@ const NEWS_MS = 15_000;
 const MAX_NOTIFICATIONS = 200;
 const PAGE_PRELOAD = join(dirname(fileURLToPath(import.meta.url)), 'page-preload.cjs');
 
+/** Unread count sent by a site: only a sensible number is believed. */
+const readCount = (value: unknown): number =>
+  typeof value === 'number' && value > 0 ? Math.min(99_999, Math.floor(value)) : 0;
+
 interface PendingLogin { request: LoginRequest; key: string; answer: (user?: string, password?: string) => void }
 
 export class Desk {
   #config: Config;
   #panelOpen = false;
+  #toolbarShown = false;
+  #wasQuiet = false;
   #saveFailed = false;
   #publishing = false;
   #privacy = false;
@@ -112,10 +119,10 @@ export class Desk {
     this.updatePower();
     this.#timers = [
       setInterval(() => { this.updatePower(); void this.#checkIdle(); }, 30_000),
-      setInterval(() => this.#checkLock(), 5_000),
+      setInterval(() => { this.#checkLock(); this.#checkQuiet(); }, 5_000),
       setInterval(() => void this.#checkSleeping(), 60_000),
       // Measuring costs something too: it is done often only while its panel is open.
-      setInterval(() => { if (this.window.isFocused() && this.#saving === 'normal') void this.measure(); }, 60_000),
+      setInterval(() => { if (this.#views.size > 1 || this.window.isFocused()) void this.measure().then(() => this.#respectLimit()); }, 90_000),
       setTimeout(() => void this.measure(), 8_000),
     ];
   }
@@ -125,6 +132,8 @@ export class Desk {
   get privacy(): boolean { return this.#privacy; }
   get locked(): boolean { return this.#locked; }
   get hasPin(): boolean { return this.#pin.exists; }
+  get quiet(): boolean { return isQuiet(this.#config.settings, Date.now()); }
+  get workspaces(): Config['workspaces'] { return this.#config.workspaces; }
   get settings(): Config['settings'] { return this.#config.settings; }
   get services(): readonly Service[] { return this.#config.services; }
   /** Nothing of the services may be seen. */
@@ -139,7 +148,7 @@ export class Desk {
       const log = this.#sessions.get(service.workspaceId)?.certificates;
       const certificate = page && log ? certificateForPage(page.status.url, log) : null;
       status[service.id] = {
-        ...(page?.status ?? { loading: false, unread: 0, url: service.startUrl, error: null, audible: false, waking: false }),
+        ...(page?.status ?? { loading: false, unread: 0, url: service.startUrl, error: null, audible: false, waking: false, loads: 0 }),
         ...(checking ? { waking: false, loading: false, error: null } : {}),
         // While asleep, what counts is what was found at the last check.
         unread: Math.max(page?.status.unread ?? 0, asleep?.unread ?? 0),
@@ -159,6 +168,7 @@ export class Desk {
       privacy: this.#privacy, heldBack: this.#heldBack, locked: this.#locked, hasPin: this.#pin.exists,
       touchId: process.platform === 'darwin' && systemPreferences.canPromptTouchID(),
       downloads: this.#downloads.list(), notifications: this.#notifications, memory: this.#memory,
+      memoryLimit: this.#memoryLimit(), quiet: this.quiet,
       power: { ...this.#power, saving: this.#saving },
       login: this.#logins[0]?.request ?? null, find: this.#find,
       dictionaries: process.platform === 'darwin' ? [] : session.defaultSession.availableSpellCheckerLanguages,
@@ -242,7 +252,7 @@ export class Desk {
     if (this.#checking === serviceId) this.#keepOpen(serviceId);
     // The page is created at the first click: unused services cost no memory.
     if (!this.#views.has(serviceId)) this.#open(service);
-    this.#views.get(serviceId)!.lastUse = Date.now();
+    this.#views.get(serviceId)!.touch();
     this.#apply({
       ...this.#config, activeServiceId: serviceId,
       services: service.used ? this.#config.services : this.#config.services.map((item) => (item === service ? { ...item, used: true } : item)),
@@ -293,6 +303,10 @@ export class Desk {
       openExternal: (url) => this.#openExternal(url),
       onChange: this.#publish,
       onNavigate: () => void this.#autoCheck(service.id),
+      onEdge: (near) => {
+        // Sent as it is: it must not bring the window to the front or take the focus.
+        if (!this.covered && service.id === this.#config.activeServiceId && !this.#windows.has(service.id)) this.window.webContents.send('command', { name: 'edge', near } satisfies Command);
+      },
       onIcons: (declared) => void this.#updateIcon(service.id, declared),
     });
     page.contents.on('found-in-page', (_event, result) => {
@@ -327,6 +341,12 @@ export class Desk {
         onCertificate: this.#publish,
         onDownload: (item) => this.#downloads.add(item, this.#config.settings.askDownload),
         onMedia: (contents) => this.#owner(contents)?.noteMedia(),
+        onWorker: (scope, channel, data, reply) => {
+          const service = services().find((item) => isSiteOf(scope, item.keep));
+          if (!service) return;
+          if (channel === 'page-badge') this.#views.get(service.id)?.setBadge(readCount(data));
+          else this.#receive(service, data, reply);
+        },
         allowsUnread: (contents, origin) => {
           // Windows of a service would repeat what its page already shows.
           const page = contents ? this.#owner(contents) : undefined;
@@ -357,7 +377,8 @@ export class Desk {
   #layout(): void {
     if (this.window.isDestroyed()) return;
     const [width = 0, height = 0] = this.window.getContentSize();
-    const bounds = pageBounds(width, height, this.#config.settings.bar);
+    const { bar, toolbar } = this.#config.settings;
+    const bounds = pageBounds(width, height, bar, toolbar === 'fixed' ? 'fixed' : this.#toolbarShown ? 'shown' : 'hidden');
     const { covered } = this;
     for (const [id, page] of this.#views) {
       page.cover(covered);
@@ -387,6 +408,18 @@ export class Desk {
     if (this.covered) return undefined;
     const focused = [...this.#windows].find(([, own]) => own.isFocused())?.[0];
     return this.#views.get(focused ?? this.#config.activeServiceId ?? '');
+  }
+
+  setToolbar(shown: boolean): void {
+    if (shown === this.#toolbarShown) return;
+    this.#toolbarShown = shown;
+    this.#layout();
+  }
+
+  /** Copies the address of a service, or of the one in use. */
+  copyAddress(serviceId?: string): void {
+    const page = serviceId ? this.#views.get(serviceId) : this.active;
+    if (page && !this.covered) clipboard.writeText(page.status.url);
   }
 
   setPanelOpen(open: boolean): void {
@@ -563,6 +596,33 @@ export class Desk {
     if (id && id === this.#config.activeServiceId && this.#hibernated.has(id)) this.select(id);
   }
 
+  #memoryLimit(): number {
+    const { memoryLimit } = this.#config.settings;
+    return memoryLimit === -1 ? automaticLimit(totalmem() / 1024 / 1024) : memoryLimit;
+  }
+
+  /** Puts the least used services to sleep when the app uses too much memory. */
+  async #respectLimit(): Promise<void> {
+    if (!this.#memory) return;
+    const pages = await Promise.all([...this.#views].filter(([id]) => id !== this.#checking).map(async ([id, page]) => {
+      const row = this.#memory?.rows.find((item) => item.serviceIds.includes(id));
+      const { service } = page;
+      const inUse = id === this.#config.activeServiceId || this.#windows.has(id) || Date.now() - page.lastUse < 2 * 60_000;
+      return {
+        id, lastUse: page.lastUse, quiet: service.hibernateAfter !== 0,
+        // Memory of a shared process is free only when all its services sleep.
+        kb: row ? row.kb / row.serviceIds.length : 0,
+        isProtected: inUse || service.awakeOnBattery || this.#isBusy(page) || await page.hasUnsentText(),
+      };
+    }));
+    for (const id of chooseToSleep(pages, this.#memory.totalKb, this.#memoryLimit() * 1024)) await this.hibernate(id);
+  }
+
+  /** A call, some sound, or a page still loading. */
+  #isBusy(page: ServiceView): boolean {
+    return page.inCall || page.status.audible || page.status.waking || page.status.loading;
+  }
+
   async #checkIdle(): Promise<void> {
     // While saving, a page that nobody can see is not in use, even if it is open.
     const seen = this.#saving === 'normal' || (this.window.isVisible() && !this.window.isMinimized());
@@ -572,11 +632,12 @@ export class Desk {
       const facts = {
         now: Date.now(), lastUse: page.lastUse,
         active: (seen && id === this.#config.activeServiceId) || this.#windows.has(id),
-        busy: page.inCall || page.status.audible || page.status.waking || page.status.loading,
+        busy: this.#isBusy(page),
         hibernateAfter: sleepTimes(service, this.#config.settings, this.#saving).hibernateAfter,
         homeAfter: service.homeAfter,
         atStart: page.status.url === service.startUrl,
       };
+      if (!facts.active && !facts.busy && facts.now - page.lastUse > 60_000) await page.trim();
       const action = idleAction(facts);
       if (!action || await page.hasUnsentText()) continue;
       if (action === 'hibernate') {
@@ -638,15 +699,23 @@ export class Desk {
 
   // ---- Notifications ---------------------------------------------------------
 
-  /** A page wants to show a notification. The data can be anything. */
+  /** A page wants to show a notification. */
   notify(contents: WebContents, data: unknown): void {
     const page = [...this.#views.values()].find((item) => item.contents === contents);
-    if (!page || !isRecord(data) || !Number.isInteger(data.id) || !this.#notificationLimit.take()) return;
+    if (page) this.#receive(page.service, data, (id) => { if (!contents.isDestroyed()) contents.send('page-notification-click', id); });
+  }
+
+  /** The site gives its own unread count. */
+  badge(contents: WebContents, count: unknown): void {
+    [...this.#views.values()].find((item) => item.contents === contents)?.setBadge(readCount(count));
+  }
+
+  /** Reads a notification of a page or of a worker. The data can be anything. */
+  #receive(service: Service, data: unknown, reply: (id: unknown) => void): void {
+    if (!isRecord(data) || !Number.isInteger(data.id) || !this.#notificationLimit.take()) return;
     const title = String(data.title ?? '').slice(0, 300);
     const body = String(data.body ?? '').slice(0, 2000);
-    this.#announce(page.service, title, body, () => {
-      if (!contents.isDestroyed()) contents.send('page-notification-click', data.id);
-    }, data.silent === true);
+    this.#announce(service, title, body, () => reply(data.id), data.silent === true);
   }
 
   /** Decides on a notification, writes it in the list and shows it if allowed. */
@@ -760,6 +829,21 @@ export class Desk {
     this.onMenuChange();
   }
 
+  /** Turns do not disturb on (0 is until turned off, or an end time) or off (null). */
+  setQuiet(until: number | null): void {
+    this.updateSettings({ quietUntil: until });
+  }
+
+  /** Notices when the time of do not disturb ends. */
+  #checkQuiet(): void {
+    if (this.quiet === this.#wasQuiet) return;
+    this.#wasQuiet = this.quiet;
+    if (!this.quiet && this.#config.settings.quietUntil !== null) this.setQuiet(null);
+    this.#applySound();
+    this.#publish();
+    this.onMenuChange();
+  }
+
   #checkLock(): void {
     const { lockAfter } = this.#config.settings;
     if (lockAfter > 0 && !this.#locked && powerMonitor.getSystemIdleTime() >= lockAfter * 60) this.lock();
@@ -767,8 +851,8 @@ export class Desk {
 
   #applySound(): void {
     for (const page of this.#views.values()) {
-      // Privacy mode does not interrupt a call.
-      page.mute(this.#config.settings.muted || page.service.muted || (this.#privacy && !page.inCall));
+      // Privacy mode and do not disturb never interrupt a call.
+      page.mute(this.#config.settings.muted || page.service.muted || ((this.#privacy || this.quiet) && !page.inCall));
     }
   }
 
@@ -908,6 +992,11 @@ export class Desk {
     this.#apply(moveService(this.#config, serviceId, beforeId));
   }
 
+  moveWorkspace(workspaceId: unknown, beforeId: unknown): void {
+    if (typeof workspaceId !== 'string' || (beforeId !== null && typeof beforeId !== 'string')) return;
+    this.#apply(moveWorkspace(this.#config, workspaceId, beforeId));
+  }
+
   addWorkspace(name: unknown, color: unknown): Result {
     if (typeof name !== 'string' || typeof color !== 'string') return { ok: false, error: 'The workspace could not be read.' };
     const { config, result } = addWorkspace(this.#config, name, color, randomUUID);
@@ -968,6 +1057,7 @@ export class Desk {
 
   /** Brings everything in step with new settings. */
   #refresh(): void {
+    this.#checkQuiet();
     this.updatePower();
     nativeTheme.themeSource = this.#themeSource();
     for (const own of this.#sessions.values()) applySpellcheck(own.session, this.#config.settings.spellcheck);

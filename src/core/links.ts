@@ -130,8 +130,8 @@ export function suggestPattern(startUrl: string): string | null {
   return url && isWeb(url) ? `${url.host}/*` : null;
 }
 
-/** Reads the unread count that many sites put in the title, as in `(3) Chat`. */
+/** Reads the unread count from titles such as `(3) Chat` or `2 notifications`. */
 export function unreadFromTitle(title: string): number {
-  const match = /^\s*\((\d{1,5})\+?\)/.exec(title);
+  const match = /^\s*\((\d{1,5})\+?\)/.exec(title) ?? /^\s*(\d{1,3})\s+(?:new\s+|unread\s+)*(?:notifications?|messages?)\b(?!\s+\w)/i.exec(title);
   return match ? Number(match[1]) : 0;
 }

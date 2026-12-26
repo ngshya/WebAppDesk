@@ -205,6 +205,16 @@ export function moveService(config: Config, serviceId: string, beforeId: string 
   return { ...config, services: rest.toSpliced(index, 0, moved) };
 }
 
+/** Moves a workspace before another one, or last. Returns the same object when it cannot. */
+export function moveWorkspace(config: Config, workspaceId: string, beforeId: string | null): Config {
+  const moved = config.workspaces.find((item) => item.id === workspaceId);
+  if (!moved || workspaceId === beforeId) return config;
+  const rest = config.workspaces.filter((item) => item !== moved);
+  if (beforeId === null) return { ...config, workspaces: [...rest, moved] };
+  const index = rest.findIndex((item) => item.id === beforeId);
+  return index === -1 ? config : { ...config, workspaces: rest.toSpliced(index, 0, moved) };
+}
+
 /** Removes a service. Its sign-in stays in the workspace, shared with the others. */
 export function removeService(config: Config, serviceId: string): Config {
   return {

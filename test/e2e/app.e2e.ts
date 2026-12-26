@@ -306,7 +306,7 @@ test('notifications: shown, filtered, outside the hours, held back', async () =>
   assert.equal(await notifyFrom('Anna', 'now'), 'shown');
 });
 
-test('background workers cannot go around Privacy mode', async () => {
+test('background workers obey the same rules, and are written in the list', async () => {
   const ask = `(async () => {
     const registration = await navigator.serviceWorker.register('/worker.js');
     await navigator.serviceWorker.ready;
@@ -315,9 +315,12 @@ test('background workers cannot go around Privacy mode', async () => {
       (registration.active ?? registration.waiting ?? registration.installing).postMessage('go');
     });
   })()`;
-  assert.equal(await inPage(site, ask), 'shown');
+  const last = async () => { const item = (await state()).notifications[0]; return [item?.title, item?.reason]; };
+  await inPage(site, ask);
+  await until(last, ([title, reason]) => title === 'from worker' && reason === 'shown', 'shown');
   await call('setPrivacy', true);
-  assert.equal(await inPage(site, ask), 'refused');
+  await inPage(site, ask);
+  await until(last, ([title, reason]) => title === 'from worker' && reason === 'privacy', 'held back');
   await call('setPrivacy', false);
 });
 
@@ -465,12 +468,75 @@ test('energy saver: on battery chats sleep, favorites stay, low battery stops al
   await ui.locator('#energy').waitFor({ state: 'hidden' });
 });
 
-test('mute all is one click away', async () => {
-  await ui.getByRole('button', { name: 'Mute all' }).click();
+test('unread count given by the site itself, as Telegram does', async () => {
+  await inPage(site, 'navigator.setAppBadge(7)');
+  await until(state, (value) => value.status.sp?.unread === 7, 'badge');
+  await inPage(site, `navigator.setAppBadge(-5); navigator.setAppBadge('x'); navigator.setAppBadge(1e12)`);
+  await until(state, (value) => value.status.sp?.unread === 99_999, 'strange numbers are limited');
+  await inPage(site, 'navigator.clearAppBadge()');
+  await until(state, (value) => value.status.sp?.unread === 0, 'cleared');
+});
+
+test('do not disturb: one click stops notifications and sound of all', async () => {
   const muted = () => app.evaluate(({ webContents }, address) => webContents.getAllWebContents().filter((item) => item.getURL().startsWith(address)).every((item) => item.isAudioMuted()), site);
+  await ui.getByRole('button', { name: 'Do not disturb' }).click();
   await until(muted, Boolean, 'muted');
-  await ui.getByRole('button', { name: 'Mute all', pressed: true }).click();
+  assert.equal(await notifyFrom('Anna', 'hello'), 'quiet');
+  // It ends by itself at its time.
+  await call('updateSettings', { quietUntil: await app.evaluate(() => Date.now() + 1500) });
+  await until(state, (value) => !value.quiet && value.config.settings.quietUntil === null, 'ended');
   await until(muted, (value) => !value, 'sound again');
+  assert.equal(await notifyFrom('Anna', 'hello again'), 'shown');
+});
+
+test('workspaces are reordered by dragging their names', async () => {
+  const order = async () => (await state()).config.workspaces.map((item) => item.name);
+  const [first, second] = await order();
+  const title = (name: string) => ui.locator(`nav h2 button[title="${name}"]`);
+  await title(second!).dragTo(title(first!));
+  await until(order, (value) => value[0] === second, 'moved');
+  await call('moveWorkspace', (await state()).config.workspaces[0]!.id, null);
+  await until(order, (value) => value.at(-1) === second, 'moved back to the end');
+});
+
+test('the toolbar hides, comes back at the top edge, and does not resize the page', async () => {
+  const place = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.contentView.children.find((view) => view.getVisible())?.getBounds());
+  const move = (y: number) => app.evaluate(({ webContents }, [address, top]) => {
+    webContents.getAllWebContents().find((item) => item.getURL().startsWith(address as string))!.sendInputEvent({ type: 'mouseMove', x: 300, y: top as number });
+  }, [site, y] as const);
+  await ui.mouse.move(100, 600);
+  const hidden = await until(place, (bounds) => bounds?.y === 0, 'hidden');
+  await move(1);
+  const shown = await until(place, (bounds) => bounds?.y === 44, 'shown');
+  assert.deepEqual([shown?.width, shown?.height], [hidden?.width, hidden?.height]);
+  await move(200);
+  await until(place, (bounds) => bounds?.y === 0, 'hidden again');
+  // It also appears for a moment when the page loads.
+  await call('reload');
+  await until(place, (bounds) => bounds?.y === 44, 'while loading');
+  await until(place, (bounds) => bounds?.y === 0, 'after loading');
+  await call('updateSettings', { toolbar: 'fixed' });
+  await until(place, (bounds) => bounds?.y === 44 && bounds.height === hidden!.height - 44, 'always visible');
+  await call('updateSettings', { toolbar: 'auto' });
+});
+
+test('the address can be read and copied, not changed', async () => {
+  const field = ui.getByLabel('Address', { exact: true });
+  assert.ok((await field.inputValue()).startsWith(site));
+  assert.equal(await field.evaluate((input: HTMLInputElement) => input.readOnly), true);
+  await ui.getByRole('button', { name: 'Copy address' }).click();
+  await until(() => app.evaluate(({ clipboard }) => clipboard.readText()), (text) => text.startsWith(site), 'copied');
+});
+
+test('states are icons, visible also in the narrow bar', async () => {
+  await call('updateService', 'sw', { muted: true });
+  await call('updateSettings', { bar: { position: 'left', size: 68 } });
+  await ui.locator('body[data-compact]').waitFor();
+  assert.equal(await tile('Site work').locator('.i-mute').isVisible(), true);
+  assert.equal(await tile('Site work').locator('.i-sleep').isVisible(), true);
+  assert.match(await tile('Site work').getAttribute('title') ?? '', /asleep, muted/);
+  await call('updateService', 'sw', { muted: false });
+  await call('updateSettings', { bar: { position: 'left', size: 236 } });
 });
 
 test('find in page counts the matches', async () => {
@@ -523,9 +589,9 @@ test('theme reaches the pages, and dark colors can be forced', async () => {
 test('the bar moves to the top and to the right, and pages follow', async () => {
   const place = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.contentView.children.find((view) => view.getVisible())?.getBounds());
   await call('updateSettings', { bar: { position: 'top', size: 236 } });
-  await until(place, (bounds) => bounds?.x === 0 && bounds.y === 104, 'top');
+  await until(place, (bounds) => bounds?.x === 0 && bounds.y === 52, 'top');
   await call('updateSettings', { bar: { position: 'right', size: 80 } });
-  await until(place, (bounds) => bounds?.x === 0 && bounds.y === 52, 'right');
+  await until(place, (bounds) => bounds?.x === 0 && bounds.y === 0, 'right');
   await ui.locator('body[data-bar=right][data-compact]').waitFor();
   // Dragging the edge changes the width.
   const box = (await ui.locator('#edge').boundingBox())!;

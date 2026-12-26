@@ -1,5 +1,6 @@
 /** Decides what happens to a notification. */
 import { matchesText } from './filter.js';
+import { unreadFromTitle } from './links.js';
 import type { NotificationReason, Service, Settings } from './model.js';
 import { isOpen } from './schedule.js';
 
@@ -28,12 +29,16 @@ function insideHours({ service, settings, now }: NotificationFacts): boolean {
   return !schedule || isOpen(schedule, now);
 }
 
-/** Order of importance: Privacy mode, the service, the filter, the hours. */
+/** Tells whether do not disturb is on. */
+export const isQuiet = ({ quietUntil }: Settings, now: number): boolean => quietUntil === 0 || (quietUntil !== null && now < quietUntil);
+
+/** Order of importance: Privacy mode, do not disturb, the service, the filter, the hours. */
 export function decideNotification(facts: NotificationFacts): NotificationDecision {
   const { service, settings, locked } = facts;
   const drop = (reason: NotificationReason): NotificationDecision =>
     ({ show: false, silent: true, highlight: false, hideText: false, reason });
   if (facts.privacy) return drop('privacy');
+  if (isQuiet(settings, facts.now.getTime())) return drop('quiet');
   if (!service.notify) return drop('service');
 
   let silent = settings.muted || service.muted;
@@ -63,6 +68,16 @@ export function decideNotification(facts: NotificationFacts): NotificationDecisi
  * page. They are allowed only when nothing had to be checked or hidden.
  */
 export function allowsUnread(facts: Omit<NotificationFacts, 'title' | 'body'>): boolean {
-  if (facts.privacy || facts.locked || facts.settings.filter.enabled || !facts.service.notify) return false;
+  if (facts.privacy || facts.locked || isQuiet(facts.settings, facts.now.getTime()) || facts.settings.filter.enabled || !facts.service.notify) return false;
   return !facts.settings.muted && !facts.service.muted && insideHours({ ...facts, title: '', body: '' });
+}
+
+/**
+ * Unread messages of a page.
+ *
+ * @param badge Number that the site asked to show on the icon of the app, or
+ *   null when it never did. Telegram and others give it only here.
+ */
+export function unreadOf(badge: number | null, title: string): number {
+  return badge ?? unreadFromTitle(title);
 }

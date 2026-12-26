@@ -16,6 +16,13 @@
     <symbol id="i-gear" viewBox="0 0 20 20"><path d="M3 6h7M14 6h3M3 14h3M10 14h7"/><circle cx="12" cy="6" r="2"/><circle cx="8" cy="14" r="2"/></symbol>
     <symbol id="i-sound" viewBox="0 0 20 20"><path d="M3 8v4h3l4 3.5v-11L6 8zM13 7.5a3.5 3.5 0 010 5M15.5 5a7 7 0 010 10"/></symbol>
     <symbol id="i-mute" viewBox="0 0 20 20"><path d="M3 8v4h3l4 3.5v-11L6 8zM13 8l4 4M17 8l-4 4"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 20 20"><path d="M16.5 12A7 7 0 018 3.5a7 7 0 108.5 8.5z"/></symbol>
+    <symbol id="i-sleep" viewBox="0 0 20 20"><path d="M3 9h6l-6 8h6M12 3h5l-5 6h5"/></symbol>
+    <symbol id="i-window" viewBox="0 0 20 20"><path d="M8 4H4v12h12v-4M12 3h5v5M17 3l-7 7"/></symbol>
+    <symbol id="i-check" viewBox="0 0 20 20"><path d="M16 6a7 7 0 10.8 6M16.5 2.5V6.5h-4"/></symbol>
+    <symbol id="i-home" viewBox="0 0 20 20"><path d="M3 9.5L10 3l7 6.5M5 8.5V16.5h10V8.5"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 20 20"><path d="M7 7h9v9H7zM13 7V4H4v9h3"/></symbol>
+    <symbol id="i-shield" viewBox="0 0 20 20"><path d="M10 2.5l6 2v5c0 4-2.5 6.5-6 8-3.5-1.5-6-4-6-8v-5zM10 6.5v4M10 13v.2"/></symbol>
     <symbol id="i-leaf" viewBox="0 0 20 20"><path d="M4 16C3 8 8 4 16 4c0 8-4 12.5-10 10.5M4 17c1.5-4 4-6.5 7.5-8.5"/></symbol>
     <symbol id="i-hide" viewBox="0 0 20 20"><path d="M2.5 10S5.5 5 10 5s7.5 5 7.5 5-3 5-7.5 5-7.5-5-7.5-5zM4 17L16 3"/></symbol>
   </svg>
@@ -27,9 +34,11 @@
       <button class="tool" id="add-service" aria-label="Add service" title="Add service"><svg><use href="#i-add"/></svg></button>
       <button class="tool" id="notifications" aria-label="Notifications" title="Notifications"><svg><use href="#i-bell"/></svg></button>
       <button class="tool" id="downloads" aria-label="Downloads" title="Downloads"><svg><use href="#i-down"/></svg></button>
-      <button class="tool" id="mute" aria-label="Mute all" title="Mute all"><svg><use href="#i-sound"/></svg></button>
+      <button class="tool" id="quiet" aria-label="Do not disturb" title="Do not disturb: no notifications and no sound. Right-click for a duration"><svg><use href="#i-moon"/></svg></button>
       <button class="tool" id="settings" aria-label="Settings" title="Settings"><svg><use href="#i-gear"/></svg></button>
       <button class="tool" id="privacy" aria-label="Privacy mode" title="Privacy mode: hide everything"><svg><use href="#i-hide"/></svg></button>
+      <button class="tool" id="mute" aria-label="Sound is off for all" title="Sound is off for all. Click to turn it on" hidden><svg><use href="#i-mute"/></svg></button>
+      <button class="tool" id="shield" aria-label="Connection warning" hidden><svg><use href="#i-shield"/></svg></button>
       <button id="energy" hidden><svg><use href="#i-leaf"/></svg><span></span></button>
       <button id="memory" title="Memory in use"></button>
     </div>
@@ -37,9 +46,14 @@
   </nav>
 
   <header>
-    <button id="home">Back to start</button>
-    <button id="reload">Reload</button>
+    <button class="icon" id="home" aria-label="Back to start" title="Back to start"><svg><use href="#i-home"/></svg></button>
+    <button class="icon" id="reload" aria-label="Reload" title="Reload"><svg><use href="#i-check"/></svg></button>
     <div id="title"></div>
+    <!-- Read only: it can be selected and copied, not changed. -->
+    <div id="place">
+      <input id="address" readonly aria-label="Address">
+      <button class="icon" id="copy" aria-label="Copy address" title="Copy address"><svg><use href="#i-copy"/></svg></button>
+    </div>
     <form id="find" hidden>
       <input aria-label="Find in page" placeholder="Find in page">
       <span id="find-count" role="status"></span>
@@ -97,7 +111,7 @@
         <label>Icon <select name="icon"><option value="site">From the site</option><option value="initials">Initials</option><option value="own">Image of this computer</option></select></label>
         <p class="hint">The icon of the site appears after you have opened and signed in to the service.</p>
         <label class="check"><input type="checkbox" name="muted"> Mute</label>
-        <label class="check"><input type="checkbox" name="awakeOnBattery"> Stay awake on battery, until the charge is low</label>
+        <label class="check"><input type="checkbox" name="awakeOnBattery"> Keep awake: never put it to sleep to save memory, or energy until the charge is low</label>
         <label class="check"><input type="checkbox" name="forceDark"> Force dark colors, for sites without a dark theme</label>
       </fieldset>
       <p class="error" role="alert"></p>

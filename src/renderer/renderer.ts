@@ -16,6 +16,8 @@ const desk = (window as unknown as { desk: DeskApi }).desk;
 let state: AppState;
 /** Service being dragged in the bar. */
 let dragged: string | null = null;
+/** Workspace being dragged. */
+let draggedGroup: string | null = null;
 /** Number of the last notification already seen in its panel. */
 let seen = 0;
 
@@ -36,6 +38,16 @@ function whenChanged(name: string, data: unknown, draw: () => void): void {
 }
 
 // ---- Bar -----------------------------------------------------------------------
+
+/** One of the drawings declared in index.html. */
+function icon(name: string): SVGSVGElement {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
+  use.setAttribute('href', `#i-${name}`);
+  svg.setAttribute('class', `i-${name}`);
+  svg.append(use);
+  return svg;
+}
 
 /** Icon of a service, or its initials with the color of the workspace. */
 function code(service: Service): HTMLElement {
@@ -63,16 +75,22 @@ function drawService(service: Service): HTMLElement {
   tile.classList.toggle('hibernated', Boolean(status?.hibernated));
   tile.setAttribute('aria-current', String(service.id === state.config.activeServiceId));
   tile.setAttribute('aria-label', status?.unread ? `${service.name}, ${status.unread} unread` : service.name);
-  const muted = service.muted || state.config.settings.muted;
-  const note = status?.checking ? 'checking' : status?.hibernated ? 'asleep' : muted ? 'muted' : status?.audible ? 'sound' : status?.detached ? 'window' : '';
+  const states: Array<[icon: string, words: string]> = [];
+  if (status?.checking) states.push(['check', 'looking for news']);
+  else if (status?.hibernated) states.push(['sleep', 'asleep']);
+  if (service.muted) states.push(['mute', 'muted']);
+  else if (status?.audible) states.push(['sound', 'playing sound']);
+  if (status?.detached) states.push(['window', 'in its own window']);
+  if (states.length) tile.title += ` (${states.map(([, words]) => words).join(', ')})`;
   tile.append(code(service), make('span', 'name', service.name));
-  if (note) tile.append(make('span', 'state', note));
+  // The words are in the title of the tile, read also by screen readers.
+  if (states.length) tile.append(make('span', 'state', ...states.map(([name]) => icon(name))));
   if (status?.unread) tile.append(make('span', 'unread', status.unread > 99 ? '99+' : String(status.unread)));
   tile.addEventListener('contextmenu', () => void desk.serviceMenu(service.id));
 
   // Reordering: the dragged service goes before the one it is dropped on.
   const accepts = (): boolean => dragged !== null && dragged !== service.id && serviceById(dragged)?.workspaceId === service.workspaceId;
-  tile.addEventListener('dragstart', () => { dragged = service.id; });
+  tile.addEventListener('dragstart', () => { dragged = service.id; draggedGroup = null; });
   tile.addEventListener('dragend', () => { dragged = null; drawn.delete('groups'); drawBar(); });
   tile.addEventListener('dragover', (event) => {
     if (!accepts()) return;
@@ -99,10 +117,23 @@ function drawGroup(workspace: Workspace): HTMLElement {
   fold.setAttribute('aria-label', unread > 0 ? `${workspace.name}, ${unread} unread` : workspace.name);
   const title = make('h2', '', fold);
   // Dropping on the title moves the service to the end of its workspace.
+  // Dropping another title moves that workspace before this one.
+  const accepts = (): boolean => (draggedGroup ? draggedGroup !== workspace.id : serviceById(dragged)?.workspaceId === workspace.id);
   title.addEventListener('dragover', (event) => {
-    if (serviceById(dragged)?.workspaceId === workspace.id) event.preventDefault();
+    if (!accepts()) return;
+    event.preventDefault();
+    title.classList.add('drop');
   });
-  title.addEventListener('drop', () => { if (dragged) void desk.moveService(dragged, null); });
+  title.addEventListener('dragleave', () => title.classList.remove('drop'));
+  title.addEventListener('drop', (event) => {
+    event.preventDefault();
+    if (draggedGroup) void desk.moveWorkspace(draggedGroup, workspace.id);
+    else if (dragged) void desk.moveService(dragged, null);
+  });
+  fold.draggable = true;
+  fold.addEventListener('dragstart', () => { draggedGroup = workspace.id; dragged = null; });
+  fold.addEventListener('dragend', () => { draggedGroup = null; drawn.delete('groups'); drawBar(); });
+  fold.addEventListener('contextmenu', () => void desk.workspaceMenu(workspace.id));
   const group = make('section', 'group', title, ...(workspace.collapsed ? [] : own.map(drawService)));
   group.style.setProperty('--color', workspace.color);
   return group;
@@ -129,7 +160,7 @@ function drawBar(): void {
   const { config, status } = state;
   drawColors();
   // Replacing the tiles during a drag would cancel it.
-  if (dragged) return;
+  if (dragged || draggedGroup) return;
   const live = config.services.map((item) => {
     const own = status[item.id];
     return [own?.opened, own?.unread, own?.hibernated, own?.audible, own?.detached, own?.checking, own?.icon];
@@ -150,9 +181,14 @@ function drawBar(): void {
   count('#downloads', state.downloads.filter((item) => item.state === 'running').length);
   const { muted } = config.settings;
   const mute = find('#mute');
-  mute.setAttribute('aria-pressed', String(muted));
-  mute.title = muted ? 'All services are muted. Click for sound' : 'Mute all';
-  find('use', mute).setAttribute('href', muted ? '#i-mute' : '#i-sound');
+  // Do not disturb covers sound too: this one appears only when chosen in the settings.
+  mute.hidden = !muted;
+  mute.setAttribute('aria-pressed', 'true');
+  const quiet = find('#quiet');
+  const { quietUntil } = config.settings;
+  quiet.setAttribute('aria-pressed', String(state.quiet));
+  quiet.title = !state.quiet ? 'Do not disturb: no notifications and no sound. Right-click for a duration'
+    : quietUntil ? `Do not disturb until ${time(quietUntil)}. Click to turn it off` : 'Do not disturb is on. Click to turn it off';
   const { power } = state;
   const energy = find('#energy');
   energy.hidden = power.saving === 'normal';
@@ -167,7 +203,7 @@ function drawBar(): void {
 function drawToolbar(): void {
   const service = activeService();
   const status = service && state.status[service.id];
-  for (const id of ['home', 'reload', 'more']) find<HTMLButtonElement>(`#${id}`).disabled = !service;
+  for (const id of ['home', 'reload', 'copy', 'more']) find<HTMLButtonElement>(`#${id}`).disabled = !service;
   find('#title').textContent = service ? `${service.name}${status?.loading ? ' (loading)' : ''}` : '';
 
   const chip = find('#certificate');
@@ -176,6 +212,17 @@ function drawToolbar(): void {
   chip.textContent = text;
   chip.title = 'Certificate details';
   chip.className = tone;
+
+  // The toolbar may be hidden: a problem with the connection must be seen anyway.
+  const shield = find('#shield');
+  shield.hidden = tone === '' || !status?.opened;
+  shield.title = text;
+
+  const address = find<HTMLInputElement>('#address');
+  const url = status?.opened ? status.url : '';
+  // Writing it again would cancel what the user is selecting.
+  if (address.value !== url) address.value = url;
+  find('#place').hidden = !url;
 
   const { matches = 0, current = 0 } = state.find ?? {};
   find('#find-count').textContent = state.find ? `${current} of ${matches}` : '';
@@ -243,7 +290,7 @@ function drawCover(): void {
 // ---- Lists -----------------------------------------------------------------------
 
 const REASONS: Record<NotificationReason, string> = {
-  shown: 'Shown', privacy: 'Held back by Privacy mode', service: 'Off for this service', filter: 'Stopped by the filter', hours: 'Outside the hours',
+  shown: 'Shown', privacy: 'Held back by Privacy mode', quiet: 'Held back by do not disturb', service: 'Off for this service', filter: 'Stopped by the filter', hours: 'Outside the hours',
 };
 
 function drawLists(): void {
@@ -315,6 +362,7 @@ function draw(next: AppState): void {
   drawCertificate();
   drawCover();
   drawLogin();
+  followToolbar();
 }
 
 // ---- Dialogs -----------------------------------------------------------------------
@@ -508,6 +556,62 @@ loginDialog.addEventListener('close', () => {
   delete loginDialog.dataset.answered;
 });
 
+// ---- Toolbar that hides ---------------------------------------------------------
+
+const header = find('header');
+/** How long the toolbar stays after a page has loaded, and after the pointer leaves. */
+const AFTER_LOAD_MS = 2000;
+const AFTER_POINTER_MS = 500;
+/** Some pages never say that they are complete. */
+const LONGEST_LOAD_MS = 8000;
+/** A pointer that only crosses the edge, going to the tabs or out, does not count. */
+const CROSSING_MS = 120;
+let pointer: 'away' | 'edge' | 'inside' = 'away';
+let pointerTimer: ReturnType<typeof setTimeout> | undefined;
+let loadTimer: ReturnType<typeof setTimeout> | undefined;
+const wanted = { pointer: false, load: false };
+let isEnding = false;
+/** Service and number of its loads when last looked at. */
+let followed: { id: string | null; loads: number } = { id: null, loads: 0 };
+
+function placeToolbar(): void {
+  // A button keeps the focus after a click: only the address, being selected, counts.
+  const busy = !findForm.hidden || (document.hasFocus() && document.activeElement?.id === 'address');
+  void desk.setToolbar(wanted.pointer || wanted.load || busy);
+}
+
+function movePointer(next: typeof pointer): void {
+  if (next === pointer) return;
+  pointer = next;
+  clearTimeout(pointerTimer);
+  pointerTimer = setTimeout(() => {
+    wanted.pointer = pointer !== 'away';
+    placeToolbar();
+  }, pointer === 'edge' ? CROSSING_MS : pointer === 'inside' ? 0 : AFTER_POINTER_MS);
+}
+header.addEventListener('pointerenter', () => movePointer('inside'));
+header.addEventListener('pointerleave', () => movePointer('away'));
+for (const name of ['focusin', 'focusout']) header.addEventListener(name, () => setTimeout(placeToolbar));
+// The page took the focus.
+addEventListener('blur', () => setTimeout(placeToolbar));
+
+/** Shows the toolbar while a new page loads, and a little longer. */
+function followToolbar(): void {
+  document.body.dataset.toolbar = state.config.settings.toolbar;
+  const id = state.config.activeServiceId;
+  const status = id ? state.status[id] : undefined;
+  const loads = status?.loads ?? 0;
+  const isNew = id === followed.id && loads > followed.loads;
+  followed = { id, loads };
+  const hasEnded = wanted.load && !isEnding && !status?.loading;
+  if (!isNew && !hasEnded) return;
+  wanted.load = true;
+  isEnding = !status?.loading;
+  clearTimeout(loadTimer);
+  loadTimer = setTimeout(() => { wanted.load = false; placeToolbar(); }, isEnding ? AFTER_LOAD_MS : LONGEST_LOAD_MS);
+  placeToolbar();
+}
+
 // ---- Find in page ----------------------------------------------------------------------------
 
 const findForm = find<HTMLFormElement>('#find');
@@ -517,6 +621,7 @@ function openFind(): void {
   if (!activeService()) return;
   findForm.hidden = false;
   find('header').classList.add('finding');
+  placeToolbar();
   findText.focus();
   findText.select();
 }
@@ -525,6 +630,7 @@ function closeFind(): void {
   findForm.hidden = true;
   find('header').classList.remove('finding');
   void desk.stopFind();
+  placeToolbar();
 }
 findText.addEventListener('input', () => void desk.find(findText.value, true));
 findForm.addEventListener('submit', (event) => { event.preventDefault(); void desk.find(findText.value, true); });
@@ -535,6 +641,14 @@ find('#find-close').addEventListener('click', closeFind);
 // ---- Buttons ----------------------------------------------------------------------------------
 
 const onClick = (id: string, action: () => unknown): void => find(id).addEventListener('click', () => void action());
+onClick('#copy', async () => {
+  await desk.copyAddress();
+  const button = find('#copy');
+  button.replaceChildren('✓');
+  button.title = 'Copied';
+  setTimeout(() => { button.replaceChildren(icon('copy')); button.title = 'Copy address'; }, 1500);
+});
+find<HTMLInputElement>('#address').addEventListener('focus', (event) => (event.target as HTMLInputElement).select());
 onClick('#home', () => desk.home());
 onClick('#reload', () => desk.reload());
 onClick('#more', () => { const service = activeService(); return service && desk.serviceMenu(service.id); });
@@ -560,7 +674,10 @@ onClick('#memory', () => {
   const timer = setInterval(() => void desk.measure(), 3000);
   dialog.addEventListener('close', () => clearInterval(timer), { once: true });
 });
-onClick('#mute', () => desk.updateSettings({ muted: !state.config.settings.muted }));
+onClick('#mute', () => desk.updateSettings({ muted: false }));
+onClick('#quiet', () => desk.updateSettings({ quietUntil: state.quiet ? null : 0 }));
+find('#quiet').addEventListener('contextmenu', () => void desk.quietMenu());
+onClick('#shield', () => openDialog('#certificate-dialog'));
 const openSettings = (): void => { openDialog('#settings-dialog'); drawSettings(desk, () => state); };
 onClick('#settings', openSettings);
 onClick('#energy', () => { showTab('Energy'); openSettings(); });
@@ -635,6 +752,7 @@ document.documentElement.style.setProperty('--toolbar', `${TOOLBAR_HEIGHT}px`);
 document.documentElement.style.setProperty('--topbar', `${TOP_BAR_HEIGHT}px`);
 desk.onState(draw);
 desk.onCommand((command) => {
+  if (command.name === 'edge' && pointer !== 'inside') movePointer(command.near ? 'edge' : 'away');
   if (command.name === 'find') openFind();
   if (command.name === 'switch') openSwitch();
   if (command.name === 'settings') openSettings();

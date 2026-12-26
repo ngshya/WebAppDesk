@@ -50,7 +50,7 @@ export interface Service {
   forceDark: boolean;
   /** Picture of the site, the initials, or an image of the user. */
   icon: 'site' | 'initials' | 'own';
-  /** Never asleep on battery, until the charge is low. */
+  /** Never put to sleep to save memory or, until the charge is low, energy. */
   awakeOnBattery: boolean;
   /** Opened at least once: only then is it worth checking while it sleeps. */
   used: boolean;
@@ -109,6 +109,12 @@ export interface Settings {
   /** Blur the last view shown while a service wakes up. */
   blurLastView: boolean;
   spellcheck: { enabled: boolean; languages: string[] };
+  /** Do not disturb: null is off, 0 is until it is turned off, otherwise the end time. */
+  quietUntil: number | null;
+  /** `auto` shows the toolbar only when it is needed. */
+  toolbar: 'auto' | 'fixed';
+  /** Memory in MB above which the least used services sleep. 0 is no limit, -1 is chosen by the app. */
+  memoryLimit: number;
   askDownload: boolean;
   power: PowerSettings;
 }
@@ -163,6 +169,8 @@ export interface ServiceStatus {
   /** Other sites contacted by the same workspace whose certificate is not public. */
   otherLocalHosts: string[];
   audible: boolean;
+  /** Pages loaded since it was opened: it tells when a new one starts. */
+  loads: number;
   hibernated: boolean;
   /** Loading again: the last view is shown until the page is complete. */
   waking: boolean;
@@ -175,7 +183,7 @@ export interface ServiceStatus {
 }
 
 /** Why a notification was shown or not. */
-export type NotificationReason = 'shown' | 'privacy' | 'service' | 'filter' | 'hours';
+export type NotificationReason = 'shown' | 'privacy' | 'quiet' | 'service' | 'filter' | 'hours';
 
 /** One line of the notification list. Kept in memory only. */
 export interface NotificationRecord {
@@ -228,6 +236,10 @@ export interface AppState {
   downloads: DownloadInfo[];
   notifications: NotificationRecord[];
   memory: MemoryReport | null;
+  /** Memory limit in use, in MB. 0 is none. */
+  memoryLimit: number;
+  /** Do not disturb is on now. */
+  quiet: boolean;
   power: PowerState & { saving: Saving };
   login: LoginRequest | null;
   /** Result of the search in the page, or null when it is closed. */
@@ -243,7 +255,9 @@ export type NewService = Pick<Service, 'name' | 'code' | 'workspaceId' | 'startU
 export type Result = { ok: true } | { ok: false; error: string };
 
 /** Requests sent by the menus to the interface. */
-export type Command = { name: 'find' | 'switch' | 'settings' } | { name: 'edit'; serviceId: string };
+export type Command = { name: 'find' | 'switch' | 'settings' }
+  /** The pointer reached the top edge of the page, or left it. */
+  | { name: 'edge'; near: boolean } | { name: 'edit'; serviceId: string };
 
 /** Actions of the interface. The preload script offers exactly these. */
 export interface DeskActions {
@@ -260,6 +274,10 @@ export interface DeskActions {
   removeService(serviceId: string): Promise<boolean>;
   /** Puts a service before another one, or last when `beforeId` is null. */
   moveService(serviceId: string, beforeId: string | null): Promise<void>;
+  /** Puts a workspace before another one, or last when `beforeId` is null. */
+  moveWorkspace(workspaceId: string, beforeId: string | null): Promise<void>;
+  /** Opens the menu of a workspace at the pointer. */
+  workspaceMenu(workspaceId: string): Promise<void>;
   addWorkspace(name: string, color: string): Promise<Result>;
   updateWorkspace(workspaceId: string, change: Partial<Workspace>): Promise<Result>;
   removeWorkspace(workspaceId: string): Promise<Result>;
@@ -276,6 +294,12 @@ export interface DeskActions {
   detach(serviceId: string): Promise<void>;
   attach(serviceId: string): Promise<void>;
   setPrivacy(on: boolean): Promise<void>;
+  /** Opens the menu with the durations of do not disturb. */
+  quietMenu(): Promise<void>;
+  /** Shows or hides the toolbar above the page. */
+  setToolbar(shown: boolean): Promise<void>;
+  /** Copies the address of the open page. */
+  copyAddress(): Promise<void>;
   lock(): Promise<void>;
   unlock(pin: string): Promise<Result>;
   unlockWithTouchId(): Promise<Result>;

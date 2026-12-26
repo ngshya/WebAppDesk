@@ -43,6 +43,9 @@ export function drawSettings(desk: DeskApi, getState: () => AppState): void {
       make('p', 'hint', 'Sites that have a dark theme and follow the browser change too. For the others, use "Force dark colors" in the service.'),
       row('Position of the bar', choice('Position of the bar', [['left', 'Left'], ['right', 'Right'], ['top', 'Top']], settings.bar.position,
         async (value) => save({ bar: { ...(await desk.getState()).config.settings.bar, position: value as Settings['bar']['position'] } }))),
+      row('Toolbar above the page', choice('Toolbar above the page', [['auto', 'Only when needed'], ['fixed', 'Always visible']], settings.toolbar,
+        (value) => save({ toolbar: value as Settings['toolbar'] }))),
+      make('p', 'hint', 'When needed: move the pointer to the top edge of the page. It also appears for a moment when a page loads.'),
       check('Keep running when the window is closed, to receive notifications', settings.keepRunning, (keepRunning) => save({ keepRunning })),
       check('Mute all services', settings.muted, (muted) => save({ muted })),
       check('Ask where to save each download', settings.askDownload, (askDownload) => save({ askDownload })),
@@ -70,6 +73,9 @@ export function drawSettings(desk: DeskApi, getState: () => AppState): void {
       make('p', 'hint', 'With a PIN the app also starts locked. The PIN keeps curious eyes away. It does not encrypt the data on the disk.'),
     ],
     Resources: () => [
+      row('Keep memory below', choice('Keep memory below', [['-1', settings.memoryLimit === -1 ? `Automatic, now ${(state.memoryLimit / 1024).toFixed(1)} GB` : 'Automatic'], ...[1024, 1536, 2048, 3072, 4096, 6144, 8192].map((mb): [string, string] => [String(mb), `${mb / 1024} GB`]), ['0', 'No limit']],
+        String(settings.memoryLimit), (value) => save({ memoryLimit: Number(value) }, true))),
+      make('p', 'hint', 'Above the limit the services used least go to sleep, chats last. Sleeping chats are checked for news as chosen below. The one on the screen, calls, sound, unsent text and services with "Keep awake" are never touched.'),
       row('Hibernate services not used for', choice('Hibernate services not used for', minutes(settings.hibernateAfter, 'Never'), String(settings.hibernateAfter), (value) => save({ hibernateAfter: Number(value) }))),
       make('p', 'hint', 'Chats, mail and services that you added yourself stay awake, unless you choose otherwise in the service. Calls, sound and unsent text are never interrupted.'),
       row('Look for news in sleeping services every', choice('Look for news in sleeping services every', minutes(settings.checkEvery, 'Never'), String(settings.checkEvery), (value) => save({ checkEvery: Number(value) }))),
@@ -110,7 +116,7 @@ export function drawSettings(desk: DeskApi, getState: () => AppState): void {
       pick('Chats and mail sleep after', 'sleepChatsAfter'),
       pick('Check their messages every', 'checkEvery'),
       costly && make('p', 'hint', 'Below 15 minutes, checking can use more energy than leaving the service open.'),
-      make('h3', '', 'Always awake on battery'),
+      make('h3', '', 'Keep awake'),
       ...state.config.services.filter((service) => service.hibernateAfter === 0 || service.awakeOnBattery).map((service) =>
         check(service.name, service.awakeOnBattery, (awakeOnBattery) => report(desk.updateService(service.id, { awakeOnBattery }), false))),
       make('h3', '', 'Low battery'),

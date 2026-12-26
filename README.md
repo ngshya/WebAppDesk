@@ -1,7 +1,7 @@
 # WebAppDesk
 
 One desktop window for your web apps, grouped in isolated workspaces.
-Version 0.4.0 has all the planned desktop features. It is not signed by Apple or Microsoft yet.
+Version 0.5.0 has all the planned desktop features. It is not signed by Apple or Microsoft yet.
 
 ## Install it
 
@@ -73,5 +73,7 @@ Ctrl instead of Cmd on Windows and Linux.
 | Cmd+R, Cmd+Shift+H | Reload, back to start |
 | Cmd+Shift+P | Privacy mode |
 | Cmd+Option+Shift+P | Privacy mode from any app (Ctrl+Alt+Shift+P elsewhere) |
+| Cmd+Shift+D | Do not disturb |
+| Cmd+Shift+C | Copy the address |
 | Cmd+Shift+L | Lock, when there is a PIN |
 | Cmd+, | Settings |

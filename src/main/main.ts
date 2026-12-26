@@ -10,7 +10,7 @@ import type { DeskActions } from '../core/model.js';
 import { loadConfig } from '../core/store.js';
 import { resolveUiFile, UI_PAGE, UI_SCHEME } from '../core/ui-files.js';
 import { Desk } from './desk.js';
-import { buildMenu, buildServiceMenu, buildTrayMenu } from './menu.js';
+import { buildMenu, buildQuietMenu, buildServiceMenu, buildTrayMenu, buildWorkspaceMenu } from './menu.js';
 
 /** Folder with the compiled `main`, `core` and `renderer`. */
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -54,6 +54,11 @@ function connectBridge(desk: Desk, window: BrowserWindow): void {
     addWorkspace: (name, color) => desk.addWorkspace(name, color),
     updateWorkspace: (id, change) => desk.updateWorkspace(id, change),
     removeWorkspace: (id) => desk.removeWorkspace(id),
+    moveWorkspace: (id, beforeId) => desk.moveWorkspace(id, beforeId),
+    workspaceMenu: onService((id) => buildWorkspaceMenu(desk, id)?.popup({ window })),
+    quietMenu: () => buildQuietMenu(desk).popup({ window }),
+    setToolbar: (shown) => desk.setToolbar(shown === true),
+    copyAddress: () => desk.copyAddress(),
     updateSettings: (change) => desk.updateSettings(change),
     checkCertificate: () => desk.checkCertificate(),
     measure: () => desk.measure(),
@@ -85,7 +90,10 @@ function connectBridge(desk: Desk, window: BrowserWindow): void {
       return action(...args);
     });
   }
-  // The only message accepted from the pages of the services.
+  // The only two messages accepted from the pages of the services.
+  ipcMain.on('page-badge', (event, count: unknown) => {
+    if (event.senderFrame === event.sender.mainFrame) desk.badge(event.sender, count);
+  });
   ipcMain.on('page-notification', (event, data: unknown) => {
     if (event.senderFrame === event.sender.mainFrame) desk.notify(event.sender, data);
   });
@@ -191,6 +199,8 @@ if (!app.requestSingleInstanceLock()) {
   // the two choices save 17%, with no loss of speed in our measure.
   app.commandLine.appendSwitch('disable-features', 'SpareRendererForSitePerProcess');
   app.commandLine.appendSwitch('js-flags', '--optimize-for-size');
+  // Pages of the same site in one workspace, as those of Google, share a process.
+  app.commandLine.appendSwitch('process-per-site');
 
   // Every page runs in the sandbox, even one created by mistake without it.
   app.enableSandbox();
