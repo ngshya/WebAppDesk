@@ -844,6 +844,18 @@ test('theme reaches the pages, and dark colors can be forced', async () => {
   assert.equal(await dark(), false);
 });
 
+test('the theme is chosen beside its colors', async () => {
+  await ui.getByRole('button', { name: 'Settings', exact: true }).click();
+  const dialog = ui.locator('#settings-dialog');
+  await dialog.getByRole('tab', { name: 'Colors' }).click();
+  await dialog.getByLabel('Theme', { exact: true }).selectOption({ label: 'Dark' });
+  await until(state, (value) => value.config.settings.theme === 'dark', 'dark');
+  await dialog.getByLabel('Theme', { exact: true }).selectOption({ label: 'Light' });
+  await dialog.getByRole('tab', { name: 'General' }).click();
+  assert.equal(await dialog.getByLabel('Theme', { exact: true }).count(), 0);
+  await dialog.locator('[data-close]').click();
+});
+
 test('the bar moves to the top and to the right, and pages follow', async () => {
   const place = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.contentView.children.find((view) => view.getVisible())?.getBounds());
   await call('updateSettings', { bar: { position: 'top', size: 236 } });

@@ -38,9 +38,6 @@ export function drawSettings(desk: DeskApi, getState: () => AppState): void {
 
   const tabs: Record<Tab, () => HTMLElement[]> = {
     General: () => [
-      row('Theme', choice('Theme', [['system', 'Same as the computer'], ['light', 'Light'], ['dark', 'Dark'], ['black', 'Black']], settings.theme,
-        (value) => save({ theme: value as Settings['theme'] }))),
-      make('p', 'hint', 'Sites that have a dark theme and follow the browser change too. For the others, use "Force dark colors" in the service.'),
       row('When the app starts, show', choice('When the app starts, show', [['home', 'Home'], ['last', 'The last service']], settings.startWith,
         (value) => save({ startWith: value as Settings['startWith'] }))),
       row('Position of the bar', choice('Position of the bar', [['left', 'Left'], ['right', 'Right'], ['top', 'Top']], settings.bar.position,
@@ -55,6 +52,9 @@ export function drawSettings(desk: DeskApi, getState: () => AppState): void {
       ...spelling(),
     ].filter((item): item is HTMLElement => Boolean(item)),
     Colors: () => [
+      row('Theme', choice('Theme', [['system', 'Same as the computer'], ['light', 'Light'], ['dark', 'Dark'], ['black', 'Black']], settings.theme,
+        (value) => save({ theme: value as Settings['theme'] }))),
+      make('p', 'hint', 'Sites that have a dark theme and follow the browser change too. For the others, use "Force dark colors" in the service.'),
       make('p', 'hint', 'Each theme has its own colors. Whatever you choose, the text stays readable.'),
       ...(['light', 'dark', 'black'] as const).flatMap(palettes),
     ],
