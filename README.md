@@ -1,7 +1,7 @@
 # WebAppDesk
 
 One desktop window for your web apps, grouped in isolated workspaces.
-Version 0.5.0 has all the planned desktop features. It is not signed by Apple or Microsoft yet.
+Version 0.6.0 has all the planned desktop features. It is not signed by Apple or Microsoft yet.
 
 ## Install it
 

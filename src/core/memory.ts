@@ -51,34 +51,29 @@ export function parsePss(text: string): number | null {
 
 export interface OpenPage {
   id: string;
-  kb: number;
   lastUse: number;
+  /** Last key pressed in it, or 0. */
+  lastTyped: number;
   /** It receives no messages: sleeping costs nothing to the user. */
   quiet: boolean;
-  /** In use, in a call, or chosen by the user to stay awake. */
+  /** On the screen, in a call, or chosen by the user to stay awake. */
   isProtected: boolean;
 }
 
-/**
- * Chooses which services must sleep to go back below the limit.
- *
- * @param totalKb Memory in use now.
- * @param limitKb Limit, or 0 for none.
- * @returns Ids in the order in which they should sleep.
- */
-export function chooseToSleep(pages: readonly OpenPage[], totalKb: number, limitKb: number): string[] {
-  if (limitKb === 0) return [];
-  const free = pages.filter((page) => !page.isProtected)
-    .sort((a, b) => Number(b.quiet) - Number(a.quiet) || a.lastUse - b.lastUse);
-  const chosen: string[] = [];
-  let left = totalKb;
-  for (const page of free) {
-    if (left <= limitKb) break;
-    chosen.push(page.id);
-    left -= page.kb;
-  }
-  return chosen;
-}
+interface MemoryFacts { totalKb: number; limitKb: number; now: number; graceMinutes: number }
 
-/** Limit chosen by the app, in MB: a sixth of the computer, from 1.5 to 4 GB. */
-export const automaticLimit = (computerMb: number): number => Math.round(Math.min(4096, Math.max(1536, Math.floor(computerMb / 6))));
+/**
+ * Chooses the next service that must sleep, or null.
+ *
+ * The limit is soft: passing it for a while is better than closing a chat in
+ * the hands of the user. Only one is chosen each time, and never one used a
+ * short time ago. After writing in a chat the wait doubles, because an answer
+ * is expected. Far above the limit the waits are halved.
+ */
+export function chooseToSleep(pages: readonly OpenPage[], { totalKb, limitKb, now, graceMinutes }: MemoryFacts): string | null {
+  if (limitKb === 0 || totalKb <= limitKb) return null;
+  const grace = graceMinutes * 60_000 * (totalKb > limitKb * 1.5 ? 0.5 : 1);
+  return pages
+    .filter((page) => !page.isProtected && now - page.lastUse >= grace && now - page.lastTyped >= grace * 2)
+    .sort((a, b) => Number(b.quiet) - Number(a.quiet) || a.lastUse - b.lastUse)[0]?.id ?? null;
+}

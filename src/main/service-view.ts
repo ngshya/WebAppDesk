@@ -4,6 +4,7 @@ import {
   type BaseWindow, type Session, type WebContents, type WebPreferences,
 } from 'electron';
 import { describeLoadError } from '../core/errors.js';
+import { isComplete } from '../core/idle.js';
 import { decideNavigation, decidePopup, matchesAny } from '../core/links.js';
 import type { Service, ServiceStatus } from '../core/model.js';
 import { unreadOf } from '../core/notifications.js';
@@ -14,7 +15,7 @@ import { addContextMenu } from './context-menu.js';
 /** Enough for any sign-in; stops a page that opens windows without end. */
 const MAX_POPUPS = 5;
 /** Longest time the last view covers a page that is waking up. */
-const MAX_WAKE_MS = 20_000;
+const MAX_WAKE_MS = 10_000;
 /** Scripts of the app run apart from those of the page, which cannot see them. */
 const PRIVATE_WORLD = 999;
 /** Inverts everything, then pictures and videos again. */
@@ -32,6 +33,8 @@ interface Options {
   url: string;
   /** The service comes back from hibernation. */
   waking: boolean;
+  /** Length of its text before sleeping, or 0: it tells when the page is complete. */
+  lengthBefore: number;
   window: BaseWindow;
   openExternal: (url: string) => void;
   onChange: () => void;
@@ -53,6 +56,8 @@ export class ServiceView {
   readonly status: LiveStatus;
   /** Last time the user did something in it. */
   lastUse = Date.now();
+  /** Last key pressed in it, or 0. */
+  lastTyped = 0;
   readonly #options: Options;
   readonly #popups = new Set<BrowserWindow>();
   /** Windows hidden by Privacy mode or by the lock, to show again later. */
@@ -175,6 +180,11 @@ export class ServiceView {
     return image && !image.isEmpty() ? `data:image/jpeg;base64,${image.toJPEG(72).toString('base64')}` : null;
   }
 
+  /** Amount of text in the page. */
+  async textLength(): Promise<number> {
+    return Number(await this.runBeside('document.body ? document.body.innerText.length : 0'));
+  }
+
   /** Tells whether the user is writing something that has not been sent. */
   async hasUnsentText(): Promise<boolean> {
     // Only the field in use counts: many sites have others always filled in.
@@ -209,23 +219,19 @@ export class ServiceView {
 
   /**
    * Ends the waking state when the page looks complete: loaded, with some text,
-   * and the same amount of it for a while. Many sites go on drawing for seconds
+   * and the same amount of it for a while, or nearly as much as before. Many sites go on drawing for seconds
    * after the browser says that they are loaded.
    */
   async #waitUntilComplete(): Promise<void> {
     const deadline = Date.now() + MAX_WAKE_MS;
-    let last = -1;
-    let same = 0;
-    while (Date.now() < deadline && same < 3) {
-      await new Promise((done) => setTimeout(done, 400));
+    const lengths: number[] = [];
+    while (Date.now() < deadline && !isComplete(lengths, this.#options.lengthBefore, this.status.loading)) {
+      await new Promise((done) => setTimeout(done, 200));
       if (this.contents.isDestroyed()) return;
       if (this.status.error) break;
-      if (this.status.loading) continue;
       // Signed out: the sign-in page must be seen at once.
-      if (!matchesAny(this.contents.getURL(), this.service.keep)) break;
-      const length = Number(await this.runBeside('document.body ? document.body.innerText.length : 0'));
-      same = length > 0 && length === last ? same + 1 : 0;
-      last = length;
+      if (!this.status.loading && !matchesAny(this.contents.getURL(), this.service.keep)) break;
+      lengths.push(await this.textLength());
     }
     this.#update({ waking: false });
   }
@@ -246,6 +252,9 @@ export class ServiceView {
       webviewTag: false,
       safeDialogs: true,
       disableBlinkFeatures: PASSKEY_FEATURE,
+      // Keeps the compiled code of the sites on disk from the first visit.
+      // Measured together with less compact code: pages wake up 20% sooner.
+      v8CacheOptions: 'bypassHeatCheck',
       // Whether it really works is decided by the session.
       spellcheck: true,
     };
@@ -279,7 +288,10 @@ export class ServiceView {
       this.#offerIcons();
     });
     contents.on('audio-state-changed', (event) => this.#update({ audible: event.audible }));
-    contents.on('input-event', () => { this.lastUse = Date.now(); });
+    contents.on('input-event', (_event, input) => {
+      this.lastUse = Date.now();
+      if (input.type === 'rawKeyDown' || input.type === 'keyDown') this.lastTyped = this.lastUse;
+    });
     contents.on('dom-ready', () => {
       this.#darkKey = null;
       void this.applyDark();

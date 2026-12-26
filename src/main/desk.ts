@@ -2,7 +2,6 @@
 import { randomUUID } from 'node:crypto';
 import { readFile, stat, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { totalmem } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import {
   app, BaseWindow, clipboard, dialog, nativeTheme, Notification, powerMonitor, session, shell, systemPreferences,
@@ -15,7 +14,7 @@ import { idleAction, shouldCheck } from '../core/idle.js';
 import { pageBounds } from '../core/layout.js';
 import { RateLimiter } from '../core/limiter.js';
 import { decideNavigation, isSiteOf, matchesAny } from '../core/links.js';
-import { attributeMemory, automaticLimit, chooseToSleep } from '../core/memory.js';
+import { attributeMemory, chooseToSleep } from '../core/memory.js';
 import type { AppState, Command, Config, LoginRequest, MemoryReport, NotificationRecord, Result, Service } from '../core/model.js';
 import { allowsUnread, decideNotification, isQuiet } from '../core/notifications.js';
 import { readPower, savingFor, sleepTimes, type PowerState, type Saving } from '../core/power.js';
@@ -37,6 +36,8 @@ import { applyProxy, applySpellcheck, createWorkspaceSession, type WorkspaceSess
 const CHECK_EVERY_MS = 30 * 60_000;
 /** Time given to a sleeping service to receive its news, once it is loaded. */
 const NEWS_MS = 15_000;
+/** How long a service got ready in advance waits for the click. */
+const PREPARE_MS = 15_000;
 const MAX_NOTIFICATIONS = 200;
 const PAGE_PRELOAD = join(dirname(fileURLToPath(import.meta.url)), 'page-preload.cjs');
 
@@ -71,7 +72,7 @@ export class Desk {
   readonly #windows = new Map<string, BaseWindow>();
   readonly #sessions = new Map<string, WorkspaceSession>();
   /** Last picture and address of each service. In memory only, never on disk. */
-  readonly #lastViews = new Map<string, { image: string | null; url: string }>();
+  readonly #lastViews = new Map<string, { image: string | null; url: string; length: number }>();
   /** Sleeping services, with the time of their last check and their unread count. */
   readonly #hibernated = new Map<string, { at: number; unread: number }>();
   /** Service woken up for a moment, only to look for news. One at a time. */
@@ -82,6 +83,9 @@ export class Desk {
   #saving: Saving = 'normal';
   /** The open service, asleep because the window was hidden: it wakes up with it. */
   #asleepWithWindow: string | null = null;
+  #limitTimer: NodeJS.Timeout | undefined;
+  /** The page out of sight is only getting ready for a click, not looking for news. */
+  #isPreparing = false;
   readonly #icons: Icons;
   readonly #fetchingIcons = new Set<string>();
   readonly #checkedAt = new Map<string, number>();
@@ -143,18 +147,19 @@ export class Desk {
     const status: AppState['status'] = {};
     for (const service of this.#config.services) {
       const page = this.#views.get(service.id);
-      const checking = this.#checking === service.id;
+      const checking = this.#checking === service.id && !this.#isPreparing;
+      const preparing = this.#checking === service.id && this.#isPreparing;
       const asleep = this.#hibernated.get(service.id);
       const log = this.#sessions.get(service.workspaceId)?.certificates;
       const certificate = page && log ? certificateForPage(page.status.url, log) : null;
       status[service.id] = {
         ...(page?.status ?? { loading: false, unread: 0, url: service.startUrl, error: null, audible: false, waking: false, loads: 0 }),
-        ...(checking ? { waking: false, loading: false, error: null } : {}),
+        ...(checking || preparing ? { waking: false, loading: false, error: null } : {}),
         // While asleep, what counts is what was found at the last check.
         unread: Math.max(page?.status.unread ?? 0, asleep?.unread ?? 0),
-        opened: page !== undefined && !checking,
+        opened: page !== undefined && !checking && !preparing,
         // Without a last view it is simply closed, as after a restart.
-        hibernated: asleep !== undefined && (checking || this.#lastViews.has(service.id)),
+        hibernated: asleep !== undefined && (checking || preparing || this.#lastViews.has(service.id)),
         checking,
         icon: this.#icons.address(service),
         detached: this.#windows.has(service.id),
@@ -168,7 +173,7 @@ export class Desk {
       privacy: this.#privacy, heldBack: this.#heldBack, locked: this.#locked, hasPin: this.#pin.exists,
       touchId: process.platform === 'darwin' && systemPreferences.canPromptTouchID(),
       downloads: this.#downloads.list(), notifications: this.#notifications, memory: this.#memory,
-      memoryLimit: this.#memoryLimit(), quiet: this.quiet,
+      quiet: this.quiet,
       power: { ...this.#power, saving: this.#saving },
       login: this.#logins[0]?.request ?? null, find: this.#find,
       dictionaries: process.platform === 'darwin' ? [] : session.defaultSession.availableSpellCheckerLanguages,
@@ -274,7 +279,7 @@ export class Desk {
 
   async #picture(serviceId: string, page: ServiceView): Promise<void> {
     const image = await page.capture();
-    if (image) this.#lastViews.set(serviceId, { image, url: page.status.url });
+    if (image) this.#lastViews.set(serviceId, { image, url: page.status.url, length: await page.textLength() });
   }
 
   /** Opens the service at a position of the bar, counting from 0. */
@@ -294,6 +299,7 @@ export class Desk {
     const last = waking ? this.#lastViews.get(service.id)?.url : undefined;
     const page = new ServiceView({
       service, waking,
+      lengthBefore: this.#lastViews.get(service.id)?.length ?? 0,
       url: last && matchesAny(last, service.keep) ? last : service.startUrl,
       session: own.session,
       ready: own.ready,
@@ -394,9 +400,12 @@ export class Desk {
       const active = id === this.#config.activeServiceId;
       const checking = id === this.#checking;
       const visible = !covered && (checking || (!this.#panelOpen && ((active && page.status.error === null) || id === this.#leaving)));
-      // A page that wakes up stays outside the window: it goes on drawing, as a
-      // hidden one would not, and the interface shows the last view instead.
-      page.view.setBounds(page.status.waking || checking ? { ...bounds, x: width + 10 } : bounds);
+      // A page that wakes up leaves only one pixel in the corner of the window.
+      // Completely outside, the browser would treat it as hidden and give it no
+      // size, and many sites draw nothing until they are seen. Meanwhile the
+      // interface shows the last view.
+      const aside = { ...bounds, x: width - 1, y: height - 1 };
+      page.view.setBounds(page.status.waking || checking ? aside : bounds);
       page.view.setVisible(visible);
       // Only while the old page is still there: each call redraws the window.
       if (visible && active && this.#leaving) this.window.contentView.addChildView(page.view);
@@ -493,7 +502,7 @@ export class Desk {
       await Promise.race([this.#picture(serviceId, page), new Promise((done) => setTimeout(done, 1500))]);
     }
     // The address is always the latest, even when the picture is older.
-    this.#lastViews.set(serviceId, { image: this.#lastViews.get(serviceId)?.image ?? null, url });
+    this.#lastViews.set(serviceId, { image: this.#lastViews.get(serviceId)?.image ?? null, url, length: await page.textLength() });
     // Another click may have closed it while the picture was being taken.
     if (this.#views.get(serviceId) !== page) return;
     this.#closePage(serviceId);
@@ -522,6 +531,7 @@ export class Desk {
     const service = this.#service(serviceId);
     const asleep = this.#hibernated.get(serviceId);
     if (this.#checking || !service || !asleep || this.#views.has(serviceId)) return;
+    this.#isPreparing = false;
     this.#checking = serviceId;
     const before = this.#lastNotification;
     const page = this.#open(service, true);
@@ -544,8 +554,29 @@ export class Desk {
     this.#publish();
   }
 
+  /**
+   * The pointer rests on a service: a click is likely, so it starts to load.
+   * Without a click it goes back to sleep as it was.
+   */
+  async prepare(serviceId: string): Promise<void> {
+    const service = this.#service(serviceId);
+    if (!service?.used || this.covered || this.#views.has(serviceId)) return;
+    // This costs nearly nothing, so it is done in any case.
+    this.#session(service.workspaceId).session.preconnect({ url: service.startUrl, numSockets: 2 });
+    if (this.#checking || this.#saving !== 'normal' || !this.#hibernated.has(serviceId)) return;
+    this.#checking = serviceId;
+    this.#isPreparing = true;
+    const page = this.#open(service, true);
+    await new Promise((done) => setTimeout(done, PREPARE_MS));
+    // Opened by the user, or removed.
+    if (this.#checking !== serviceId || this.#views.get(serviceId) !== page) return;
+    this.#closePage(serviceId);
+    this.#publish();
+  }
+
   /** Turns a check into a normal opening. */
   #keepOpen(serviceId: string): void {
+    this.#isPreparing = false;
     this.#checking = null;
     this.#hibernated.delete(serviceId);
     this.#publish();
@@ -567,7 +598,10 @@ export class Desk {
     this.attach(serviceId);
     this.window.contentView.removeChildView(page.view);
     this.#views.delete(serviceId);
-    if (this.#checking === serviceId) this.#checking = null;
+    if (this.#checking === serviceId) {
+      this.#checking = null;
+      this.#isPreparing = false;
+    }
     page.close();
   }
 
@@ -596,26 +630,21 @@ export class Desk {
     if (id && id === this.#config.activeServiceId && this.#hibernated.has(id)) this.select(id);
   }
 
-  #memoryLimit(): number {
-    const { memoryLimit } = this.#config.settings;
-    return memoryLimit === -1 ? automaticLimit(totalmem() / 1024 / 1024) : memoryLimit;
-  }
-
-  /** Puts the least used services to sleep when the app uses too much memory. */
+  /** Puts one service to sleep when the app uses too much memory. */
   async #respectLimit(): Promise<void> {
     if (!this.#memory) return;
-    const pages = await Promise.all([...this.#views].filter(([id]) => id !== this.#checking).map(async ([id, page]) => {
-      const row = this.#memory?.rows.find((item) => item.serviceIds.includes(id));
-      const { service } = page;
-      const inUse = id === this.#config.activeServiceId || this.#windows.has(id) || Date.now() - page.lastUse < 2 * 60_000;
-      return {
-        id, lastUse: page.lastUse, quiet: service.hibernateAfter !== 0,
-        // Memory of a shared process is free only when all its services sleep.
-        kb: row ? row.kb / row.serviceIds.length : 0,
-        isProtected: inUse || service.awakeOnBattery || this.#isBusy(page) || await page.hasUnsentText(),
-      };
-    }));
-    for (const id of chooseToSleep(pages, this.#memory.totalKb, this.#memoryLimit() * 1024)) await this.hibernate(id);
+    const { memoryLimit, graceAfter } = this.#config.settings;
+    const pages = await Promise.all([...this.#views].filter(([id]) => id !== this.#checking).map(async ([id, page]) => ({
+      id, lastUse: page.lastUse, lastTyped: page.lastTyped, quiet: page.service.hibernateAfter !== 0,
+      isProtected: id === this.#config.activeServiceId || this.#windows.has(id) || page.service.awakeOnBattery
+        || this.#isBusy(page) || await page.hasUnsentText(),
+    })));
+    const chosen = chooseToSleep(pages, { totalKb: this.#memory.totalKb, limitKb: memoryLimit * 1024, now: Date.now(), graceMinutes: graceAfter });
+    if (!chosen) return;
+    await this.hibernate(chosen);
+    // Another one may be needed, but only after measuring what this one freed.
+    clearTimeout(this.#limitTimer);
+    this.#limitTimer = setTimeout(() => void this.measure().then(() => this.#respectLimit()), 25_000);
   }
 
   /** A call, some sound, or a page still loading. */
@@ -1120,6 +1149,7 @@ export class Desk {
   /** Closes every page together with the windows it opened. */
   close(): void {
     for (const timer of this.#timers) clearInterval(timer);
+    clearTimeout(this.#limitTimer);
     for (const own of [...this.#windows.values()]) own.close();
     for (const page of this.#views.values()) page.close();
     this.#views.clear();

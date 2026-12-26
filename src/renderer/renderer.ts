@@ -87,6 +87,12 @@ function drawService(service: Service): HTMLElement {
   if (states.length) tile.append(make('span', 'state', ...states.map(([name]) => icon(name))));
   if (status?.unread) tile.append(make('span', 'unread', status.unread > 99 ? '99+' : String(status.unread)));
   tile.addEventListener('contextmenu', () => void desk.serviceMenu(service.id));
+  if (!status?.opened) {
+    // A pointer that stops here is about to click. One that passes by is not.
+    let rest: ReturnType<typeof setTimeout> | undefined;
+    tile.addEventListener('pointerenter', () => { rest = setTimeout(() => void desk.prepare(service.id), 200); });
+    tile.addEventListener('pointerleave', () => clearTimeout(rest));
+  }
 
   // Reordering: the dragged service goes before the one it is dropped on.
   const accepts = (): boolean => dragged !== null && dragged !== service.id && serviceById(dragged)?.workspaceId === service.workspaceId;

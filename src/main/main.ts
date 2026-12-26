@@ -64,6 +64,7 @@ function connectBridge(desk: Desk, window: BrowserWindow): void {
     measure: () => desk.measure(),
     chooseIcon: onService((id) => desk.chooseIcon(id)),
     hibernate: onService((id) => desk.hibernate(id)),
+    prepare: onService((id) => desk.prepare(id)),
     lastView: onService((id) => desk.lastView(id)),
     detach: onService((id) => desk.detach(id)),
     attach: onService((id) => desk.attach(id)),
@@ -194,11 +195,10 @@ process.on('unhandledRejection', logError);
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
-  // Less memory. Chromium keeps an empty process ready for the next page, about
-  // 80 MB, and lets scripts trade memory for speed. With three services open
-  // the two choices save 17%, with no loss of speed in our measure.
+  // Less memory: Chromium keeps an empty process ready for the next page.
   app.commandLine.appendSwitch('disable-features', 'SpareRendererForSitePerProcess');
-  app.commandLine.appendSwitch('js-flags', '--optimize-for-size');
+  // More files of the sites on disk, for each workspace: they wake up sooner.
+  app.commandLine.appendSwitch('disk-cache-size', String(512 * 1024 * 1024));
   // Pages of the same site in one workspace, as those of Google, share a process.
   app.commandLine.appendSwitch('process-per-site');
 

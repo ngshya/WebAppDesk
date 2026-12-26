@@ -38,3 +38,19 @@ export function shouldCheck({ now, lastCheck, every, notify, open }: CheckFacts)
   // When nobody would be told, waking it would only cost energy.
   return every > 0 && notify && open && now - lastCheck >= every * 60_000;
 }
+
+/**
+ * Tells whether a page that wakes up can be shown.
+ *
+ * @param lengths Length of its text at each look, the latest last.
+ * @param before Length of its text before sleeping, or 0 when unknown.
+ * @param isLoading The browser says that it is still loading.
+ */
+export function isComplete(lengths: readonly number[], before: number, isLoading: boolean): boolean {
+  const last = lengths.at(-1) ?? 0;
+  if (last === 0) return false;
+  // Nearly as full as before, twice in a row: what is missing are details.
+  if (before > 0 && lengths.length >= 2 && lengths.slice(-2).every((length) => length >= before * 0.8)) return true;
+  // Otherwise it must have stopped both loading and growing.
+  return !isLoading && lengths.length >= 4 && lengths.slice(-4).every((length) => length === last);
+}

@@ -52,7 +52,7 @@ test('sleep times for chats, quiet services and favorites', () => {
   assert.equal(times({ ...slack, awakeOnBattery: true }, 'saving').hibernateAfter, 0);
   assert.equal(times({ ...claude, hibernateAfter: 2 }, 'saving').hibernateAfter, 2, 'a shorter choice stays');
   // Low: everything sleeps, favorites included.
-  assert.deepEqual(times({ ...slack, awakeOnBattery: true }, 'low'), { hibernateAfter: 2, checkEvery: 60 });
+  assert.deepEqual(times({ ...slack, awakeOnBattery: true }, 'low'), { hibernateAfter: 5, checkEvery: 60 });
   assert.equal(times(slack, 'low', { lowCheckEvery: 0 }).checkEvery, 0);
   // A service checked rarely by choice is not checked more often on battery.
   assert.equal(times({ ...slack, checkEvery: 120 }, 'saving').checkEvery, 120);

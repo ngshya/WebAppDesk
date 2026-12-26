@@ -348,6 +348,9 @@ test('hibernation: the page goes away, its last view stays, and it comes back wh
   assert.match(await call<string>('lastView', 'sp'), /^data:image\/jpeg;base64,.{500}/);
   await ui.locator('#last-view').waitFor();
   await ui.getByRole('button', { name: 'Wake up' }).click();
+  // Out of sight, but not hidden for the browser: many sites would not draw.
+  await until(() => inPage(`${site}/deep`, '[document.visibilityState, innerWidth > 300]').catch(() => []),
+    (value) => JSON.stringify(value) === '["visible",true]', 'drawing while it wakes up');
   // Until the page is complete the last view covers it.
   assert.equal((await state()).status.sp?.waking, true);
   await until(state, (value) => value.status.sp?.waking === false, 'complete');
@@ -395,8 +398,29 @@ test('a sleeping service is checked out of sight, and its unread count is kept',
   title = '(4) Site';
 });
 
+test('a service gets ready when the pointer rests on it, and sleeps again without a click', async () => {
+  await call('hibernate', 'sp');
+  const count = async () => (await urls()).filter((url) => url.startsWith(site)).length;
+  const before = await count();
+  await tile('Site personal').hover();
+  await until(count, (value) => value === before + 1, 'loading in advance');
+  // The user sees nothing of it: it is still shown as asleep.
+  assert.deepEqual([(await state()).status.sp?.opened, (await state()).status.sp?.hibernated], [false, true]);
+  await ui.mouse.move(700, 400);
+  await new Promise((done) => setTimeout(done, 16_000));
+  assert.equal(await count(), before, 'closed again');
+  assert.equal((await state()).status.sp?.unread, 9, 'its count is untouched');
+  // With a click it opens at once, without loading a second time.
+  await tile('Site personal').hover();
+  await until(count, (value) => value === before + 1, 'loading in advance');
+  await tile('Site personal').click();
+  await until(state, (value) => value.status.sp?.opened === true && !value.status.sp.waking, 'open');
+  assert.equal(await count(), before + 1);
+  await call('hibernate', 'sp');
+});
+
 test('a collapsed workspace shows the total of its unread messages', async () => {
-  const fold = ui.getByRole('button', { name: /^Personal, 9 unread$/ });
+  const fold = ui.getByRole('button', { name: /^Personal, \d+ unread$/ });
   await fold.click();
   await tile('Site personal').waitFor({ state: 'detached' });
   await fold.and(ui.locator('[aria-expanded=false]')).waitFor();

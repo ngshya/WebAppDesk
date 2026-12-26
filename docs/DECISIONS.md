@@ -59,3 +59,12 @@ Newest last. Do not rewrite an old one: add a new one that replaces it.
 | 53 | 2026-12-26 | Memory limit, a sixth of the computer from 1.5 to 4 GB. Limits decision 29: chats can sleep too | Most of the memory belongs to the sites. Measured with seven services: small remedies save 17%, only sleep saves more |
 | 54 | 2026-12-26 | Pages left for a minute give back what they can, and pages of one site share a process | The two remedies of that 17%: from 1181 to 979 MB, with everything still open |
 | 55 | 2026-12-26 | "Low-end device" mode of Chromium is not used | It saved 50 MB more, but lowers the quality of pictures |
+| 56 | 2026-12-26 | Memory limit of 1.5 GB for everyone. Replaces the size chosen in 53 | Asked by the user. One number is easier to understand |
+| 57 | 2026-12-26 | The limit is soft: one service at a time, never one used in the last 10 minutes, 20 if the user wrote in it | Closing a chat between a message and its answer makes the app useless. Passing the limit for a while does not |
+| 58 | 2026-12-26 | Scripts are no longer compacted. Replaces the second half of 31 | Measured again with real sites: it saved 15 MB of 1155, and pages loaded about 20% slower. The small test of version 0.3 was not enough to see it |
+| 59 | 2026-12-26 | The compiled code of the sites is kept on disk from the first visit, and each workspace has up to 512 MB of files | With 58, pages are ready about 20% sooner |
+| 60 | 2026-12-26 | A page that wakes up leaves one pixel in the window. Corrects 21 | Completely outside, the browser gave it no size and called it hidden: Telegram and YouTube stayed covered for 20 seconds, the longest time allowed |
+| 61 | 2026-12-26 | A page is shown again when it has 80% of the text it had before | Waiting for the last detail made every wake-up slower |
+| 62 | 2026-12-26 | A service starts to load when the pointer rests on it for 200 ms | It saves the time between the decision and the click. Not on battery |
+| 63 | 2026-12-26 | One process for all the sites is not used | Tried: Chromium keeps different sites apart anyway, 1129 MB against 1143. It would also let one site see the memory of another |
+| 64 | 2026-12-26 | Sleeping pages are not saved whole on disk | Chromium cannot save a running page and start it again. Their files, compiled code and sign-ins are on disk already |

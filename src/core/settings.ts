@@ -29,7 +29,8 @@ export function defaultSettings(): Settings {
     askDownload: false,
     quietUntil: null,
     toolbar: 'auto',
-    memoryLimit: -1,
+    memoryLimit: 1536,
+    graceAfter: 10,
     power: { mode: 'auto', sleepChatsAfter: 15, checkEvery: 30, lowLevel: 20, lowCheckEvery: 60 },
   };
 }
@@ -96,6 +97,7 @@ export function parseSettings(value: unknown): Settings {
     toolbar: readChoice(value.toolbar, ['auto', 'fixed'], base.toolbar),
     // Below 512 MB not even one service would stay open.
     memoryLimit: value.memoryLimit === 0 ? 0 : readNumber(value.memoryLimit, 512, 1_000_000, base.memoryLimit),
+    graceAfter: readNumber(value.graceAfter, 5, 120, base.graceAfter),
     power: {
       mode: readChoice(power.mode, ['auto', 'always', 'never'], base.power.mode),
       sleepChatsAfter: readMinutes(power.sleepChatsAfter, base.power.sleepChatsAfter),

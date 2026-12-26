@@ -113,8 +113,10 @@ export interface Settings {
   quietUntil: number | null;
   /** `auto` shows the toolbar only when it is needed. */
   toolbar: 'auto' | 'fixed';
-  /** Memory in MB above which the least used services sleep. 0 is no limit, -1 is chosen by the app. */
+  /** Memory in MB above which the least used services sleep. 0 is no limit. */
   memoryLimit: number;
+  /** Minutes in which a service just used is left alone, whatever the memory. */
+  graceAfter: number;
   askDownload: boolean;
   power: PowerSettings;
 }
@@ -236,8 +238,6 @@ export interface AppState {
   downloads: DownloadInfo[];
   notifications: NotificationRecord[];
   memory: MemoryReport | null;
-  /** Memory limit in use, in MB. 0 is none. */
-  memoryLimit: number;
   /** Do not disturb is on now. */
   quiet: boolean;
   power: PowerState & { saving: Saving };
@@ -289,6 +289,8 @@ export interface DeskActions {
   measure(): Promise<void>;
   /** Lets the user choose an image of the computer as icon. */
   chooseIcon(serviceId: string): Promise<Result>;
+  /** The pointer rests on a service: it can start to wake up. */
+  prepare(serviceId: string): Promise<void>;
   /** Last view of a service as a `data:` address, or null. */
   lastView(serviceId: string): Promise<string | null>;
   detach(serviceId: string): Promise<void>;

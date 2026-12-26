@@ -12,9 +12,12 @@ export type Saving = 'normal' | 'saving' | 'low';
 
 /** Points above the limit needed to leave `low`, so that it does not swing. */
 const MARGIN = 5;
-/** Minutes before sleep for services without messages, and for all when low. */
+/**
+ * Minutes before sleep for services without messages, and for all when low.
+ * Shorter than this, a chat would sleep between a message and its answer.
+ */
 const QUIET_SLEEP = 5;
-const LOW_SLEEP = 2;
+const LOW_SLEEP = 5;
 
 /**
  * Joins the two sources of the power state.

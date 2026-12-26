@@ -2,8 +2,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { defaultConfig, moveWorkspace, parseConfig } from '../src/core/config.js';
+import { isComplete } from '../src/core/idle.js';
 import { pageBounds, TOOLBAR_HEIGHT } from '../src/core/layout.js';
-import { automaticLimit, chooseToSleep, type OpenPage } from '../src/core/memory.js';
+import { chooseToSleep, type OpenPage } from '../src/core/memory.js';
 import type { Settings } from '../src/core/model.js';
 import { decideNotification, isQuiet, unreadOf, type NotificationFacts } from '../src/core/notifications.js';
 import { defaultSettings, parseSettings } from '../src/core/settings.js';
@@ -64,25 +65,50 @@ test('the toolbar slides over without changing the size of the page', () => {
   assert.equal(pageBounds(1000, 700, { position: 'top', size: 200 }, 'hidden').y, 52);
 });
 
-test('memory limit: quiet services first, then the least used, never the protected', () => {
-  const page = (id: string, lastUse: number, change: Partial<OpenPage> = {}): OpenPage => ({ id, kb: 100, lastUse, quiet: false, isProtected: false, ...change });
-  const pages = [page('old-chat', 1), page('new-chat', 5), page('video', 9, { quiet: true }), page('favorite', 0, { isProtected: true })];
-  assert.deepEqual(chooseToSleep(pages, 500, 600), []);
-  assert.deepEqual(chooseToSleep(pages, 650, 600), ['video']);
-  assert.deepEqual(chooseToSleep(pages, 790, 600), ['video', 'old-chat']);
-  assert.deepEqual(chooseToSleep(pages, 5000, 600), ['video', 'old-chat', 'new-chat']);
-  assert.deepEqual(chooseToSleep(pages, 5000, 0), [], 'no limit');
-  assert.equal(automaticLimit(8 * 1024), 1536);
-  assert.equal(automaticLimit(16 * 1024), 2730);
-  assert.equal(automaticLimit(64 * 1024), 4096);
+test('memory limit: one at a time, quiet services first, never what was just used', () => {
+  const minute = 60_000;
+  const now = 1000 * minute;
+  const page = (id: string, unusedFor: number, change: Partial<OpenPage> = {}): OpenPage =>
+    ({ id, lastUse: now - unusedFor * minute, lastTyped: 0, quiet: false, isProtected: false, ...change });
+  const choose = (pages: OpenPage[], totalKb: number, limitKb = 1000) => chooseToSleep(pages, { totalKb, limitKb, now, graceMinutes: 10 });
+  const pages = [page('old-chat', 60), page('new-chat', 30), page('video', 20, { quiet: true }), page('favorite', 500, { isProtected: true })];
+  assert.equal(choose(pages, 1000), null, 'within the limit');
+  assert.equal(choose(pages, 1200), 'video');
+  assert.equal(choose(pages.filter((item) => item.id !== 'video'), 1200), 'old-chat');
+  assert.equal(choose([pages[3]!], 5000), null, 'the protected one never');
+  assert.equal(choose(pages, 5000, 0), null, 'no limit');
+  // The user went to look at another chat and will come back.
+  assert.equal(choose([page('just-left', 9)], 1200), null);
+  // After writing, an answer is expected: twice the time.
+  const written = page('written', 15, { lastTyped: now - 15 * minute });
+  assert.equal(choose([written], 1200), null);
+  assert.equal(choose([{ ...written, lastUse: now - 21 * minute, lastTyped: now - 21 * minute }], 1200), 'written');
+  // Far above the limit the wait is halved, not cancelled.
+  assert.equal(choose([page('a', 6)], 1600), 'a');
+  assert.equal(choose([page('a', 4)], 9000), null);
+});
+
+test('a page that wakes up is complete when it has most of its text again', () => {
+  // Known from before: no need to wait until the last detail.
+  assert.equal(isComplete([850, 850], 1000, true), true);
+  assert.equal(isComplete([850], 1000, true), false, 'seen only once');
+  assert.equal(isComplete([300, 300, 300], 1000, true), false, 'still loading');
+  // Shorter than before for good, for example after reading everything.
+  assert.equal(isComplete([300, 300, 300, 300], 1000, false), true);
+  assert.equal(isComplete([0, 0, 0, 0], 0, false), false, 'an empty page is not complete');
+  assert.equal(isComplete([100, 200, 300, 400], 0, false), false, 'still growing');
 });
 
 test('the new choices are saved, and older files get the defaults', () => {
   const old = JSON.parse(JSON.stringify(defaultConfig(ids())));
-  for (const key of ['quietUntil', 'toolbar', 'memoryLimit']) delete old.settings[key];
+  for (const key of ['quietUntil', 'toolbar', 'memoryLimit', 'graceAfter']) delete old.settings[key];
   assert.deepEqual(parseConfig(old), defaultConfig(ids()));
   const read = parseSettings({ quietUntil: 0, toolbar: 'fixed', memoryLimit: 3072 });
   assert.deepEqual([read.quietUntil, read.toolbar, read.memoryLimit], [0, 'fixed', 3072]);
   const wrong = parseSettings({ quietUntil: 'x', toolbar: 'x', memoryLimit: 1 });
-  assert.deepEqual([wrong.quietUntil, wrong.toolbar, wrong.memoryLimit], [null, 'auto', -1]);
+  assert.deepEqual([wrong.quietUntil, wrong.toolbar, wrong.memoryLimit], [null, 'auto', 1536]);
+  // "Automatic" of version 0.5.0 becomes the new default.
+  assert.equal(parseSettings({ memoryLimit: -1 }).memoryLimit, 1536);
+  assert.equal(parseSettings({ graceAfter: 30 }).graceAfter, 30);
+  assert.equal(parseSettings({ graceAfter: 0 }).graceAfter, 10, 'some respect is always due');
 });

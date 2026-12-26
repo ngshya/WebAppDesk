@@ -1,6 +1,6 @@
 # Features
 
-Status on 26 December 2026, version 0.5.0. "Tested" means covered by automatic tests on Linux.
+Status on 26 December 2026, version 0.6.0. "Tested" means covered by automatic tests on Linux.
 macOS and Windows are to be checked by hand.
 
 | Area | Feature | Status |
@@ -20,7 +20,8 @@ macOS and Windows are to be checked by hand.
 | Resources | Real memory and processor use, total and per service, and whether the graphics card is used | Tested on Linux; on macOS only the reading of the numbers |
 | Resources | Sleeping services checked for news from time to time | Tested by hand from the menu; the timer only as a rule |
 | Resources | Hibernation by hand or after a time, last view until the page is complete | Tested; the timer only as a rule |
-| Resources | Memory limit: least used services sleep, chats last | Rule tested, seen working with real sites |
+| Resources | Memory limit of 1.5 GB: one service at a time sleeps, chats last, never those just used | Rule tested, seen working with seven real sites |
+| Resources | Fast wake-up: files and compiled code on disk, start when the pointer rests on a service | Tested; times measured with real sites, without signing in |
 | Energy | Energy saver on battery, times and lowest charge chosen by the user, favorites always awake | Tested with a simulated battery; to be checked on a laptop |
 | Notifications | On or off per service, hours per weekday | Tested |
 | Notifications | Filter by words, for all services or one | Tested |

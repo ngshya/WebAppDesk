@@ -73,9 +73,11 @@ export function drawSettings(desk: DeskApi, getState: () => AppState): void {
       make('p', 'hint', 'With a PIN the app also starts locked. The PIN keeps curious eyes away. It does not encrypt the data on the disk.'),
     ],
     Resources: () => [
-      row('Keep memory below', choice('Keep memory below', [['-1', settings.memoryLimit === -1 ? `Automatic, now ${(state.memoryLimit / 1024).toFixed(1)} GB` : 'Automatic'], ...[1024, 1536, 2048, 3072, 4096, 6144, 8192].map((mb): [string, string] => [String(mb), `${mb / 1024} GB`]), ['0', 'No limit']],
+      row('Keep memory below', choice('Keep memory below', [...[...new Set([1024, 1536, 2048, 3072, 4096, 6144, 8192, ...(settings.memoryLimit ? [settings.memoryLimit] : [])])].sort((a, b) => a - b).map((mb): [string, string] => [String(mb), `${Number((mb / 1024).toFixed(1))} GB`]), ['0', 'No limit']],
         String(settings.memoryLimit), (value) => save({ memoryLimit: Number(value) }, true))),
-      make('p', 'hint', 'Above the limit the services used least go to sleep, chats last. Sleeping chats are checked for news as chosen below. The one on the screen, calls, sound, unsent text and services with "Keep awake" are never touched.'),
+      row('Leave a service alone after use for', choice('Leave a service alone after use for', minutes(settings.graceAfter, '').slice(1).filter(([value]) => Number(value) >= 5 && Number(value) <= 120), String(settings.graceAfter), (value) => save({ graceAfter: Number(value) }))),
+      make('p', 'hint', 'The limit can be passed for a while: a service used a short time ago stays open, and twice as long if you wrote in it.'),
+      make('p', 'hint', 'Above the limit the services used least go to sleep, one at a time and chats last. Sleeping chats are checked for news as chosen below. The one on the screen, calls, sound, unsent text and services with "Keep awake" are never touched.'),
       row('Hibernate services not used for', choice('Hibernate services not used for', minutes(settings.hibernateAfter, 'Never'), String(settings.hibernateAfter), (value) => save({ hibernateAfter: Number(value) }))),
       make('p', 'hint', 'Chats, mail and services that you added yourself stay awake, unless you choose otherwise in the service. Calls, sound and unsent text are never interrupted.'),
       row('Look for news in sleeping services every', choice('Look for news in sleeping services every', minutes(settings.checkEvery, 'Never'), String(settings.checkEvery), (value) => save({ checkEvery: Number(value) }))),
