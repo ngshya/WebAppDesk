@@ -292,7 +292,7 @@ test('a custom service is added from the dialog, a twin is refused', async () =>
     await ui.getByRole('button', { name: 'Another site' }).click();
     await ui.getByRole('dialog').getByLabel('Name').fill(name);
     await ui.getByLabel('Start address').fill(`${login}/home`);
-    await ui.getByRole('dialog').getByLabel('Workspace').selectOption({ label: workspace });
+    await ui.locator('[name=workspaceId]').selectOption({ label: workspace });
     assert.equal(await ui.locator('[name=keep]').inputValue(), `${new URL(login).host}/*`);
     await ui.getByRole('button', { name: 'Add', exact: true }).click();
   };
