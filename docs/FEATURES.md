@@ -58,7 +58,7 @@ macOS and Windows are to be checked by hand.
 | Sound | A service that plays sound is never put to sleep by the app | Tested with real sound |
 | Sound | Mute everything from the settings, or one service | Tested through do not disturb |
 | Calls | Microphone, camera and screen sharing on request | Refusals tested, real calls not |
-| Installation | `npm run install:mac` puts a local build in Applications | Tested only with stand-ins |
+| Installation | `npm run install:mac` puts a local build in Applications, or in that of the home without administrator rights | Installed and opened by the checks on GitHub; a Mac with the rules of a company, only by hand |
 
 ## Known limits
 

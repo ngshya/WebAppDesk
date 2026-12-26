@@ -46,7 +46,8 @@ Steps 3 and 4 are needed for each version installed from the `.dmg`, but not wit
 [`npm run update`](#update).
 
 **On a company Mac,** if "Open Anyway" is missing or asks for an administrator,
-stop here and ask who manages it: it is a rule of the company, not a fault.
+ask who manages it: it is a rule of the company, not a fault. See also
+[MacBook without administrator rights](#macbook-without-administrator-rights).
 
 On your own Mac, if "Open Anyway" does not appear, use the Terminal. This
 command takes away the mark of the download, for this app only:
@@ -56,6 +57,66 @@ xattr -dr com.apple.quarantine /Applications/WebAppDesk.app
 ```
 
 If you put it in your home, write `~/Applications/WebAppDesk.app` instead.
+
+### MacBook without administrator rights
+
+If you cannot confirm "Open Anyway", build the app on that Mac. An app built
+there was not downloaded, so macOS normally does not ask to approve it.
+
+> On a company Mac, ask who manages it **before** you start. Installing without
+> an administrator is not the same as having the permission: the app holds your
+> work accounts, and a rule of the company can still block or report it.
+
+1. Check that you have [Node.js 22](https://nodejs.org) and [git](https://git-scm.com). Both commands must answer with a version. If one is missing, ask for it to who manages the Mac.
+
+```bash
+node --version
+```
+
+```bash
+git --version
+```
+
+2. Download the project. While the repository is private, git asks you to sign in to GitHub.
+
+```bash
+git clone https://github.com/ngshya/WebAppDesk.git
+```
+
+```bash
+cd WebAppDesk
+```
+
+3. Install the tools of the project. They stay in its folder.
+
+```bash
+npm ci
+```
+
+4. Build the app and install it. The last line tells where it is: `~/Applications`, the folder of your home, when you cannot write in the one of everyone.
+
+```bash
+npm run install:mac
+```
+
+5. Open it. Later you find it also with Spotlight.
+
+```bash
+open ~/Applications/WebAppDesk.app
+```
+
+**Update it:** in the folder of the project, run these two commands, then step 4 again.
+
+```bash
+git pull
+```
+
+```bash
+npm ci
+```
+
+If a download stops at step 2, 3 or 4, the network of the company may block GitHub or
+npm: ask who manages it.
 
 **Remove it:** quit it with Cmd+Q, and move it from Applications to the Trash.
 
@@ -155,6 +216,6 @@ in its folder:
 
 | System | Command | Result |
 |---|---|---|
-| macOS | `npm run install:mac` | The app in Applications, without warnings |
+| macOS | `npm run install:mac` | The app in Applications, or in that of your home [without administrator rights](#macbook-without-administrator-rights) |
 | Linux | `npm run package:deb` | A `.deb` in `release` |
 | Windows | `npm run package:setup` | An installer in `release`. Needs [NSIS](https://nsis.sourceforge.io) |
