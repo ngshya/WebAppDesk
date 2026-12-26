@@ -4,14 +4,14 @@ import { readFile, stat, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  app, BaseWindow, clipboard, dialog, nativeTheme, Notification, powerMonitor, session, shell, systemPreferences,
+  app, BaseWindow, clipboard, dialog, nativeTheme, net, Notification, powerMonitor, session, shell, systemPreferences,
   type AuthInfo, type BrowserWindow, type WebContents,
 } from 'electron';
 import { createBackup, readBackup } from '../core/backup.js';
 import { certificateForPage } from '../core/certificates.js';
-import { addService, addWorkspace, moveService, moveWorkspace, parseNewService, removeService, removeWorkspace, updateService, updateWorkspace } from '../core/config.js';
+import { addService, addServices, addWorkspace, moveService, moveWorkspace, parseNewService, removeService, removeWorkspace, updateService, updateWorkspace } from '../core/config.js';
 import { idleAction, shouldCheck } from '../core/idle.js';
-import { pageBounds } from '../core/layout.js';
+import { pageBounds, type Bounds, type ToolbarPlace } from '../core/layout.js';
 import { RateLimiter } from '../core/limiter.js';
 import { decideNavigation, isSiteOf, matchesAny } from '../core/links.js';
 import { attributeMemory, chooseToSleep } from '../core/memory.js';
@@ -19,14 +19,16 @@ import type { AppState, Command, Config, LoginRequest, MemoryReport, Notificatio
 import { allowsUnread, decideNotification, isQuiet } from '../core/notifications.js';
 import { readPower, savingFor, sleepTimes, type PowerState, type Saving } from '../core/power.js';
 import { toProxyConfig, type ProxyConfig } from '../core/proxy.js';
-import { isRecord } from '../core/read.js';
-import { isOpen } from '../core/schedule.js';
+import { isRecord, readChoice } from '../core/read.js';
+import { isInsideHours } from '../core/schedule.js';
 import { parseSettings } from '../core/settings.js';
+import { closeSplit, isOnScreen, openBeside, paneBounds, RATIO_MAX, RATIO_MIN, show } from '../core/split.js';
 import { saveConfig } from '../core/store.js';
 import { cleanUserAgent } from '../core/user-agent.js';
 import { checkCertificate } from './certificate-check.js';
 import { Downloads } from './downloads.js';
 import { Icons } from './icons.js';
+import { readOpenAtLogin, setOpenAtLogin } from './login-item.js';
 import { PinStore } from './pin-store.js';
 import { ServiceView } from './service-view.js';
 import { measureProcesses, usesGpu } from './usage.js';
@@ -38,6 +40,10 @@ const CHECK_EVERY_MS = 30 * 60_000;
 const NEWS_MS = 15_000;
 /** How long a service got ready in advance waits for the click. */
 const PREPARE_MS = 15_000;
+/** Longest time before a service sleeps, outside the hours of its workspace. */
+const REST_MINUTES = 5;
+/** The network needs a moment after the computer wakes up. */
+const AFTER_RESUME_MS = 3_000;
 const MAX_NOTIFICATIONS = 200;
 const PAGE_PRELOAD = join(dirname(fileURLToPath(import.meta.url)), 'page-preload.cjs');
 
@@ -50,7 +56,14 @@ interface PendingLogin { request: LoginRequest; key: string; answer: (user?: str
 export class Desk {
   #config: Config;
   #panelOpen = false;
-  #toolbarShown = false;
+  #toolbar: ToolbarPlace = 'hidden';
+  #openAtLogin = readOpenAtLogin();
+  #wasOnline = true;
+  #resting: string[] = [];
+  /** Last change of what is on the screen. */
+  #shownAt = 0;
+  /** Services with "Keep awake" that are closed only because of the app: they must open again. */
+  readonly #owed: Set<string>;
   #wasQuiet = false;
   #saveFailed = false;
   #publishing = false;
@@ -84,8 +97,8 @@ export class Desk {
   #battery: { charging: boolean; level: number } | null = null;
   #power: PowerState = { onBattery: false, level: null };
   #saving: Saving = 'normal';
-  /** The open service, asleep because the window was hidden: it wakes up with it. */
-  #asleepWithWindow: string | null = null;
+  /** Services on the screen, asleep because the window was hidden: they wake up with it. */
+  readonly #asleepWithWindow = new Set<string>();
   #limitTimer: NodeJS.Timeout | undefined;
   /** The page out of sight is only getting ready for a click, not looking for news. */
   #isPreparing = false;
@@ -111,12 +124,15 @@ export class Desk {
     this.#icons.clean(config.services.map((item) => item.id));
     // Services used before the restart are asleep: they are checked soon.
     for (const service of config.services) if (service.used) this.#hibernated.set(service.id, { at: 0, unread: 0 });
+    this.#owed = new Set(config.services.filter((service) => service.awakeOnBattery && service.used).map((service) => service.id));
+    this.#resting = this.#readResting();
     // With a PIN the app always starts locked.
     this.#locked = this.#pin.exists;
     nativeTheme.themeSource = this.#themeSource();
     nativeTheme.on('updated', () => { for (const page of this.#views.values()) void page.applyDark(); });
     window.on('resize', () => this.#layout());
     powerMonitor.on('lock-screen', () => { if (this.#config.settings.lockAfter > 0) this.lock(); });
+    powerMonitor.on('resume', () => setTimeout(() => this.#retryAll(), AFTER_RESUME_MS));
     // Linux gives no such warning: there the timer below is enough.
     if (process.platform !== 'linux') {
       powerMonitor.on('on-ac', () => this.updatePower());
@@ -126,8 +142,8 @@ export class Desk {
     this.updatePower();
     this.#timers = [
       setInterval(() => { this.updatePower(); void this.#checkIdle(); }, 30_000),
-      setInterval(() => { this.#checkLock(); this.#checkQuiet(); }, 5_000),
-      setInterval(() => void this.#checkSleeping(), 60_000),
+      setInterval(() => { this.#checkLock(); this.#checkQuiet(); this.#checkNetwork(); }, 5_000),
+      setInterval(() => { this.#checkResting(); void this.#openOwed().then(() => this.#checkSleeping()); }, 60_000),
       // Measuring costs something too: it is done often only while its panel is open.
       setInterval(() => { if (this.#views.size > 1 || this.window.isFocused()) void this.measure().then(() => this.#respectLimit()); }, 90_000),
       setTimeout(() => void this.measure(), 8_000),
@@ -176,7 +192,7 @@ export class Desk {
       privacy: this.#privacy, heldBack: this.#heldBack, locked: this.#locked, hasPin: this.#pin.exists,
       touchId: process.platform === 'darwin' && systemPreferences.canPromptTouchID(),
       downloads: this.#downloads.list(), notifications: this.#notifications, memory: this.#memory,
-      quiet: this.quiet, notificationsRefused: this.#refused,
+      quiet: this.quiet, resting: this.#resting, openAtLogin: this.#openAtLogin, notificationsRefused: this.#refused,
       power: { ...this.#power, saving: this.#saving },
       login: this.#logins[0]?.request ?? null, find: this.#find,
       dictionaries: process.platform === 'darwin' ? [] : session.defaultSession.availableSpellCheckerLanguages,
@@ -185,8 +201,8 @@ export class Desk {
     // While locked the interface does not even receive what it must not show.
     const { settings } = this.#config;
     return {
-      ...base, status: {}, downloads: [], notifications: [], memory: null, login: null, find: null,
-      config: { ...this.#config, workspaces: [], services: [], activeServiceId: null, settings: { ...settings, filter: { ...settings.filter, rules: [] } } },
+      ...base, status: {}, downloads: [], notifications: [], memory: null, login: null, find: null, resting: [],
+      config: { ...this.#config, workspaces: [], services: [], activeServiceId: null, split: null, settings: { ...settings, filter: { ...settings.filter, rules: [] } } },
     };
   }
 
@@ -245,24 +261,55 @@ export class Desk {
 
   // ---- Pages ---------------------------------------------------------------
 
-  /** Opens the last used service, if any. Called when the interface is ready. */
+  /** Opens what was on the screen, then what must stay awake. Called when the interface is ready. */
   start(): void {
-    if (this.#config.activeServiceId) this.select(this.#config.activeServiceId);
+    const { activeServiceId, split } = this.#config;
+    for (const id of split ? [split.left, split.right] : []) {
+      const service = this.#service(id);
+      if (service && id !== activeServiceId) this.#open(service);
+    }
+    if (activeServiceId) this.select(activeServiceId);
+    // The one on the screen comes first.
+    setTimeout(() => void this.#openOwed(), 3_000);
+  }
+
+  isOnScreen(serviceId: string): boolean { return isOnScreen(this.#config, serviceId); }
+  get isSplit(): boolean { return this.#config.split !== null; }
+
+  /** Opens a service beside the one in use. */
+  openBeside(serviceId: string): void {
+    if (!this.#service(serviceId) || this.covered || serviceId === this.#config.activeServiceId) return;
+    this.#show(openBeside(this.#config, serviceId), serviceId);
+  }
+
+  closeSplit(): void {
+    const { activeServiceId } = this.#config;
+    if (this.#config.split && activeServiceId) this.#show(closeSplit(this.#config), activeServiceId);
+  }
+
+  resizeSplit(ratio: unknown): void {
+    const { split } = this.#config;
+    if (!split || typeof ratio !== 'number' || Number.isNaN(ratio)) return;
+    this.#apply({ ...this.#config, split: { ...split, ratio: Math.min(RATIO_MAX, Math.max(RATIO_MIN, ratio)) } });
   }
 
   select(serviceId: string): void {
-    const service = this.#service(serviceId);
-    if (!service) return;
-    const previous = this.#config.activeServiceId;
-    if (previous && previous !== serviceId) void this.#leave(previous);
-    this.stopFind();
+    if (this.#service(serviceId)) this.#show(show(this.#config, serviceId), serviceId);
+  }
+
+  /** Applies a change of what is on the screen. The service becomes the one in use. */
+  #show(next: Config, serviceId: string): void {
+    const service = this.#service(serviceId)!;
+    this.#shownAt = Date.now();
+    for (const id of this.#views.keys()) if (this.isOnScreen(id) && !isOnScreen(next, id)) void this.#leave(id);
+    if (serviceId !== this.#config.activeServiceId) this.stopFind();
     // Being checked at this very moment: it simply stays open.
     if (this.#checking === serviceId) this.#keepOpen(serviceId);
     // The page is created at the first click: unused services cost no memory.
     if (!this.#views.has(serviceId)) this.#open(service);
     this.#views.get(serviceId)!.touch();
     this.#apply({
-      ...this.#config, activeServiceId: serviceId,
+      ...this.#config, activeServiceId: serviceId, split: next.split,
       services: service.used ? this.#config.services : this.#config.services.map((item) => (item === service ? { ...item, used: true } : item)),
     });
     this.#windows.get(serviceId)?.focus();
@@ -274,6 +321,8 @@ export class Desk {
   async #leave(serviceId: string): Promise<void> {
     const page = this.#views.get(serviceId);
     if (!page || this.covered || this.#windows.has(serviceId)) return;
+    // Reading is a use too, and leaves no other trace: the wait starts now.
+    page.lastUse = Date.now();
     this.#leaving = serviceId;
     await Promise.race([this.#picture(serviceId, page), new Promise((done) => setTimeout(done, 400))]);
     if (this.#leaving === serviceId) this.#leaving = null;
@@ -314,7 +363,14 @@ export class Desk {
       onNavigate: () => void this.#autoCheck(service.id),
       onEdge: (near) => {
         // Sent as it is: it must not bring the window to the front or take the focus.
-        if (!this.covered && service.id === this.#config.activeServiceId && !this.#windows.has(service.id)) this.window.webContents.send('command', { name: 'edge', near } satisfies Command);
+        if (!this.covered && this.isOnScreen(service.id) && !this.#windows.has(service.id)) this.window.webContents.send('command', { name: 'edge', near } satisfies Command);
+      },
+      onFocus: (byClick) => {
+        // In split view a click in a page makes it the one in use. A page that
+        // has just opened can take the focus by itself: that does not count.
+        if (!byClick && Date.now() - this.#shownAt < 2_000) return;
+        if (this.isSplit && this.isOnScreen(service.id) && service.id !== this.#config.activeServiceId
+          && !this.covered && !this.#panelOpen && !this.#windows.has(service.id)) this.select(service.id);
       },
       onIcons: (declared) => void this.#updateIcon(service.id, declared),
     });
@@ -361,7 +417,7 @@ export class Desk {
           const page = contents ? this.#owner(contents) : undefined;
           if (page && page.contents !== contents) return false;
           return services().filter((service) => isSiteOf(origin, service.keep))
-            .every((service) => allowsUnread({ service, settings: this.#config.settings, privacy: this.#privacy, locked: this.#locked, now: new Date() }));
+            .every((service) => allowsUnread({ service, ...this.#workspace(service), settings: this.#config.settings, privacy: this.#privacy, locked: this.#locked, now: new Date() }));
         },
       });
       this.#sessions.set(workspaceId, own);
@@ -387,7 +443,14 @@ export class Desk {
     if (this.window.isDestroyed()) return;
     const [width = 0, height = 0] = this.window.getContentSize();
     const { bar, toolbar } = this.#config.settings;
-    const bounds = pageBounds(width, height, bar, toolbar === 'fixed' ? 'fixed' : this.#toolbarShown ? 'shown' : 'hidden');
+    const area = pageBounds(width, height, bar, toolbar === 'fixed' ? 'fixed' : this.#toolbar);
+    const { split, activeServiceId } = this.#config;
+    const panes = split && paneBounds(area, split.ratio);
+    /** A page being left keeps the place of the one that replaces it. */
+    const placeOf = (id: string): Bounds => {
+      if (!split || !panes) return area;
+      return (id === split.left || (id !== split.right && activeServiceId === split.left)) ? panes[0] : panes[1];
+    };
     const { covered } = this;
     for (const [id, page] of this.#views) {
       page.cover(covered);
@@ -400,7 +463,8 @@ export class Desk {
       }
       // Pages are drawn above the interface, so dialogs and messages of the
       // interface can be seen only while the page is hidden.
-      const active = id === this.#config.activeServiceId;
+      const bounds = placeOf(id);
+      const active = this.isOnScreen(id);
       const checking = id === this.#checking;
       const visible = !covered && (checking || (!this.#panelOpen && ((active && page.status.error === null) || id === this.#leaving)));
       // A page that wakes up leaves only one pixel in the corner of the window.
@@ -411,7 +475,7 @@ export class Desk {
       page.view.setBounds(page.status.waking || checking ? aside : bounds);
       page.view.setVisible(visible);
       // Only while the old page is still there: each call redraws the window.
-      if (visible && active && this.#leaving) this.window.contentView.addChildView(page.view);
+      if (visible && id === activeServiceId && this.#leaving) this.window.contentView.addChildView(page.view);
     }
   }
 
@@ -422,9 +486,10 @@ export class Desk {
     return this.#views.get(focused ?? this.#config.activeServiceId ?? '');
   }
 
-  setToolbar(shown: boolean): void {
-    if (shown === this.#toolbarShown) return;
-    this.#toolbarShown = shown;
+  setToolbar(value: unknown): void {
+    const place = readChoice<ToolbarPlace>(value, ['hidden', 'shown', 'fixed'], 'hidden');
+    if (place === this.#toolbar) return;
+    this.#toolbar = place;
     this.#layout();
   }
 
@@ -494,13 +559,18 @@ export class Desk {
 
   isOpen(serviceId: string): boolean { return this.#views.has(serviceId) && this.#checking !== serviceId; }
 
-  /** Closes the page and keeps its last view. */
-  async hibernate(serviceId: string): Promise<void> {
+  /**
+   * Closes the page and keeps its last view.
+   *
+   * @param byApp Not asked by the user: a service with "Keep awake" opens again
+   *   as soon as the reason ends.
+   */
+  async hibernate(serviceId: string, byApp = false): Promise<void> {
     const page = this.#views.get(serviceId);
     if (!page || this.#checking === serviceId) return;
     this.attach(serviceId);
     const { url, unread } = page.status;
-    if (serviceId === this.#config.activeServiceId && !this.covered && !this.#panelOpen && this.window.isVisible()) {
+    if (this.isOnScreen(serviceId) && !this.covered && !this.#panelOpen && this.window.isVisible()) {
       // A page that does not answer must not stop the others from sleeping.
       await Promise.race([this.#picture(serviceId, page), new Promise((done) => setTimeout(done, 1500))]);
     }
@@ -510,7 +580,63 @@ export class Desk {
     if (this.#views.get(serviceId) !== page) return;
     this.#closePage(serviceId);
     this.#hibernated.set(serviceId, { at: Date.now(), unread });
+    if (byApp && page.service.awakeOnBattery) this.#owed.add(serviceId);
+    else this.#owed.delete(serviceId);
     this.#publish();
+  }
+
+  /** Opens out of sight, one at a time, the services that must stay awake. */
+  async #openOwed(): Promise<void> {
+    for (const id of [...this.#owed]) {
+      if (this.#checking || this.#saving === 'low' || this.window.isDestroyed()) return;
+      const service = this.#service(id);
+      if (!service?.awakeOnBattery || this.#views.has(id)) {
+        this.#owed.delete(id);
+        continue;
+      }
+      if (this.#resting.includes(service.workspaceId)) continue;
+      this.#checking = id;
+      this.#isPreparing = true;
+      const page = this.#open(service, true);
+      // A site must believe that it is seen at least once, or it may not start.
+      while (this.#checking === id && page.status.waking) await new Promise((done) => setTimeout(done, 250));
+      // Opened or removed by the user in the meantime.
+      if (this.#checking !== id || this.#views.get(id) !== page) continue;
+      this.#owed.delete(id);
+      this.#keepOpen(id);
+    }
+  }
+
+  // ---- Hours of the workspaces -------------------------------------------------
+
+  #readResting(): string[] {
+    const { workspaces, settings } = this.#config;
+    return workspaces.filter((item) => !isInsideHours([item.scheduleId], settings.schedules, new Date())).map((item) => item.id);
+  }
+
+  #checkResting(): void {
+    const resting = this.#readResting();
+    if (resting.join() === this.#resting.join()) return;
+    this.#resting = resting;
+    this.#publish();
+  }
+
+  /** Workspace of a service, in the form asked by the rules of notifications. */
+  #workspace(service: Service): { workspace?: Config['workspaces'][number] } {
+    const workspace = this.#config.workspaces.find((item) => item.id === service.workspaceId);
+    return workspace ? { workspace } : {};
+  }
+
+  // ---- Network -------------------------------------------------------------------
+
+  #checkNetwork(): void {
+    const online = net.isOnline();
+    if (online && !this.#wasOnline) this.#retryAll();
+    this.#wasOnline = online;
+  }
+
+  #retryAll(): void {
+    for (const page of this.#views.values()) page.retryNow();
   }
 
   /** Looks for news in the sleeping service that has waited the longest. */
@@ -520,10 +646,9 @@ export class Desk {
     const now = new Date();
     const due = [...this.#hibernated].sort((a, b) => a[1].at - b[1].at).find(([id, { at }]) => {
       const service = this.#service(id);
-      const hours = settings.schedules.find((item) => item.id === service?.scheduleId);
       return service && !this.#views.has(id) && shouldCheck({
         now: now.getTime(), lastCheck: at, every: sleepTimes(service, settings, this.#saving).checkEvery,
-        notify: service.notify, open: !hours || isOpen(hours, now),
+        notify: service.notify, open: isInsideHours([service.scheduleId, this.#workspace(service).workspace?.scheduleId ?? null], settings.schedules, now),
       });
     });
     if (due) await this.checkNow(due[0]);
@@ -588,7 +713,7 @@ export class Desk {
   /** Puts to sleep all but the open one, those with sound and those with unsent text. */
   async hibernateOthers(): Promise<void> {
     for (const [id, page] of [...this.#views]) {
-      if (id !== this.#config.activeServiceId && !page.isPlaying && !await page.hasUnsentText()) await this.hibernate(id);
+      if (!this.isOnScreen(id) && !page.isPlaying && !await page.hasUnsentText()) await this.hibernate(id);
     }
   }
 
@@ -627,11 +752,15 @@ export class Desk {
     this.updatePower();
   }
 
-  /** Opens again the service that went to sleep while the window was hidden. */
+  /** Opens again what went to sleep while the window was hidden. */
   #wakeWithWindow(): void {
-    const id = this.#asleepWithWindow;
-    this.#asleepWithWindow = null;
-    if (id && id === this.#config.activeServiceId && this.#hibernated.has(id)) this.select(id);
+    const active = this.#config.activeServiceId;
+    for (const id of this.#asleepWithWindow) {
+      const service = this.#service(id);
+      if (service && id !== active && this.isOnScreen(id) && this.#hibernated.has(id) && !this.#views.has(id)) this.#open(service);
+    }
+    if (active && this.#asleepWithWindow.has(active) && this.#hibernated.has(active)) this.select(active);
+    this.#asleepWithWindow.clear();
   }
 
   /** Puts one service to sleep when the app uses too much memory. */
@@ -640,12 +769,12 @@ export class Desk {
     const { memoryLimit, graceAfter } = this.#config.settings;
     const pages = await Promise.all([...this.#views].filter(([id]) => id !== this.#checking).map(async ([id, page]) => ({
       id, lastUse: page.lastUse, lastTyped: page.lastTyped, quiet: page.service.hibernateAfter !== 0,
-      isProtected: id === this.#config.activeServiceId || this.#windows.has(id) || page.service.awakeOnBattery
+      isProtected: this.isOnScreen(id) || this.#windows.has(id) || page.service.awakeOnBattery
         || this.#isBusy(page) || await page.hasUnsentText(),
     })));
     const chosen = chooseToSleep(pages, { totalKb: this.#memory.totalKb, limitKb: memoryLimit * 1024, now: Date.now(), graceMinutes: graceAfter });
     if (!chosen) return;
-    await this.hibernate(chosen);
+    await this.hibernate(chosen, true);
     // Another one may be needed, but only after measuring what this one freed.
     clearTimeout(this.#limitTimer);
     this.#limitTimer = setTimeout(() => void this.measure().then(() => this.#respectLimit()), 25_000);
@@ -662,11 +791,13 @@ export class Desk {
     for (const [id, page] of [...this.#views]) {
       if (id === this.#checking) continue;
       const { service } = page;
+      const { hibernateAfter } = sleepTimes(service, this.#config.settings, this.#saving);
+      const resting = this.#resting.includes(service.workspaceId);
       const facts = {
         now: Date.now(), lastUse: page.lastUse,
-        active: (seen && id === this.#config.activeServiceId) || this.#windows.has(id),
+        active: (seen && this.isOnScreen(id)) || this.#windows.has(id),
         busy: this.#isBusy(page),
-        hibernateAfter: sleepTimes(service, this.#config.settings, this.#saving).hibernateAfter,
+        hibernateAfter: resting ? Math.min(hibernateAfter || REST_MINUTES, REST_MINUTES) : hibernateAfter,
         homeAfter: service.homeAfter,
         atStart: page.status.url === service.startUrl,
       };
@@ -674,8 +805,8 @@ export class Desk {
       const action = idleAction(facts);
       if (!action || await page.hasUnsentText()) continue;
       if (action === 'hibernate') {
-        if (id === this.#config.activeServiceId) this.#asleepWithWindow = id;
-        await this.hibernate(id);
+        if (this.isOnScreen(id)) this.#asleepWithWindow.add(id);
+        await this.hibernate(id, true);
       }
       else {
         page.home();
@@ -754,7 +885,7 @@ export class Desk {
   /** Decides on a notification, writes it in the list and shows it if allowed. */
   #announce(service: Service, title: string, body: string, onOpen: () => void, silent = false): void {
     const decision = decideNotification({
-      title, body, service, settings: this.#config.settings, privacy: this.#privacy, locked: this.#locked, now: new Date(),
+      title, body, service, ...this.#workspace(service), settings: this.#config.settings, privacy: this.#privacy, locked: this.#locked, now: new Date(),
     });
     if (decision.reason === 'privacy') this.#heldBack += 1;
     this.#lastNotification += 1;
@@ -899,7 +1030,7 @@ export class Desk {
     this.#credentials.clear();
     this.#pin.remove();
     // Signed out: there is nothing to look for in any of them.
-    this.#config = { ...this.#config, activeServiceId: null, services: this.#config.services.map((item) => ({ ...item, used: false })) };
+    this.#config = { ...this.#config, activeServiceId: null, split: null, services: this.#config.services.map((item) => ({ ...item, used: false })) };
     this.#save();
     this.#uncover();
   }
@@ -1038,6 +1169,16 @@ export class Desk {
     return result;
   }
 
+  /** Adds the services chosen from the list. Only one alone is opened at once. */
+  addServices(input: unknown): Result {
+    const services = Array.isArray(input) && input.length <= 100 ? input.map(parseNewService) : [];
+    if (services.length === 0 || !services.every((item) => item !== null)) return { ok: false, error: 'The services could not be read.' };
+    if (services.length === 1) return this.addService(services[0]);
+    const { config, result } = addServices(this.#config, services, randomUUID);
+    this.#apply(config);
+    return result;
+  }
+
   updateService(serviceId: unknown, change: unknown): Result {
     const { config, result } = updateService(this.#config, String(serviceId), change);
     this.#apply(config);
@@ -1068,6 +1209,7 @@ export class Desk {
   #forget(serviceId: string): void {
     this.#closePage(serviceId);
     this.#hibernated.delete(serviceId);
+    this.#owed.delete(serviceId);
     this.#lastViews.delete(serviceId);
     this.#icons.forget(serviceId);
     this.#notifications = this.#notifications.filter((item) => item.serviceId !== serviceId);
@@ -1095,6 +1237,7 @@ export class Desk {
     const before = JSON.stringify(this.#config.workspaces.find((item) => item.id === id)?.proxy);
     const { config, result } = updateWorkspace(this.#config, id, change);
     this.#apply(config);
+    this.#checkResting();
     const own = this.#sessions.get(id);
     if (result.ok && own && before !== JSON.stringify(config.workspaces.find((item) => item.id === id)?.proxy)) {
       applyProxy(own, this.#proxy(id));
@@ -1135,14 +1278,22 @@ export class Desk {
     if (!isRecord(change)) return;
     const settings = parseSettings({ ...this.#config.settings, ...change });
     // Hours that no longer exist are removed from the services too.
-    const services = this.#config.services.map((service) =>
-      service.scheduleId && !settings.schedules.some((item) => item.id === service.scheduleId) ? { ...service, scheduleId: null } : service);
-    this.#apply({ ...this.#config, settings, services });
+    const free = <T extends { scheduleId: string | null }>(item: T): T =>
+      (item.scheduleId && !settings.schedules.some((other) => other.id === item.scheduleId) ? { ...item, scheduleId: null } : item);
+    this.#apply({ ...this.#config, settings, services: this.#config.services.map(free), workspaces: this.#config.workspaces.map(free) });
     this.#refresh();
+  }
+
+  setOpenAtLogin(on: boolean): Result {
+    const result = setOpenAtLogin(on);
+    this.#openAtLogin = readOpenAtLogin();
+    this.#publish();
+    return result;
   }
 
   /** Brings everything in step with new settings. */
   #refresh(): void {
+    this.#checkResting();
     this.#checkQuiet();
     this.updatePower();
     nativeTheme.themeSource = this.#themeSource();
@@ -1188,6 +1339,7 @@ export class Desk {
     const gone = this.#config.workspaces.filter((item) => !config.workspaces.some((other) => other.id === item.id));
     for (const workspace of gone) await this.#clearWorkspace(workspace.id);
     this.#sessions.clear();
+    this.#owed.clear();
     this.#hibernated.clear();
     this.#lastViews.clear();
     this.#notifications = [];

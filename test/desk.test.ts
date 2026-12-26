@@ -1,7 +1,8 @@
 /** Rules of version 0.5: written before the code they check. */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { defaultConfig, moveWorkspace, parseConfig } from '../src/core/config.js';
+import { moveWorkspace, parseConfig } from '../src/core/config.js';
+import { sampleConfig } from './sample.js';
 import { isComplete } from '../src/core/idle.js';
 import { pageBounds, TOOLBAR_HEIGHT } from '../src/core/layout.js';
 import { chooseToSleep, type OpenPage } from '../src/core/memory.js';
@@ -12,7 +13,7 @@ import { defaultSettings, parseSettings } from '../src/core/settings.js';
 const ids = () => { let next = 0; return () => `id-${++next}`; };
 
 test('workspaces are put in any order', () => {
-  const start = defaultConfig(ids());
+  const start = sampleConfig(ids());
   const third = { ...start.workspaces[0]!, id: 'club', name: 'Club' };
   const config = { ...start, workspaces: [...start.workspaces, third] };
   const [work, personal] = config.workspaces.map((item) => item.id) as [string, string];
@@ -100,9 +101,9 @@ test('a page that wakes up is complete when it has most of its text again', () =
 });
 
 test('the new choices are saved, and older files get the defaults', () => {
-  const old = JSON.parse(JSON.stringify(defaultConfig(ids())));
+  const old = JSON.parse(JSON.stringify(sampleConfig(ids())));
   for (const key of ['quietUntil', 'toolbar', 'memoryLimit', 'graceAfter']) delete old.settings[key];
-  assert.deepEqual(parseConfig(old), defaultConfig(ids()));
+  assert.deepEqual(parseConfig(old), sampleConfig(ids()));
   const read = parseSettings({ quietUntil: 0, toolbar: 'fixed', memoryLimit: 3072 });
   assert.deepEqual([read.quietUntil, read.toolbar, read.memoryLimit], [0, 'fixed', 3072]);
   const wrong = parseSettings({ quietUntil: 'x', toolbar: 'x', memoryLimit: 1 });

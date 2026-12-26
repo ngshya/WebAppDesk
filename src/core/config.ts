@@ -1,9 +1,10 @@
 /** Creation, checks and changes of the saved configuration. */
-import { CATALOG, catalogEntryFor } from './catalog.js';
+import { catalogEntryFor } from './catalog.js';
 import type { Config, NewService, ProxySettings, Result, Service, Workspace } from './model.js';
 import { toProxyConfig } from './proxy.js';
 import { isId, isRecord, isText, readBoolean, readChoice, readMinutes } from './read.js';
 import { defaultSettings, parseSettings } from './settings.js';
+import { readSplit, withoutMissing } from './split.js';
 
 type Id = () => string;
 type Outcome = { config: Config; result: Result };
@@ -35,29 +36,13 @@ function webHost(address: string): string | null {
   }
 }
 
-/** First-run setup: two workspaces, with WhatsApp in both. */
+/** First-run setup: two workspaces, and the user chooses the services. */
 export function defaultConfig(newId: Id): Config {
-  const work: Workspace = { id: newId(), name: 'Work', color: '#F4B942', proxy: { ...SYSTEM_PROXY }, collapsed: false };
-  const personal: Workspace = { id: newId(), name: 'Personal', color: '#7FD0BA', proxy: { ...SYSTEM_PROXY }, collapsed: false };
-  const make = (catalogName: string, workspace: Workspace, name = catalogName): Service => {
-    const entry = CATALOG.find((item) => item.name === catalogName);
-    if (!entry) throw new Error(`Unknown catalog entry: ${catalogName}`);
-    return {
-      id: newId(), name, code: entry.code, workspaceId: workspace.id,
-      startUrl: entry.startUrl, keep: [...entry.keep], auth: [...entry.auth], ...SERVICE_DEFAULTS, ...sleepDefaults(entry.startUrl),
-    };
-  };
+  const workspace = (name: string, color: string): Workspace =>
+    ({ id: newId(), name, color, proxy: { ...SYSTEM_PROXY }, collapsed: false, scheduleId: null });
   return {
-    version: 1,
-    workspaces: [work, personal],
-    services: [
-      make('WhatsApp', work, 'WhatsApp work'), make('Slack', work), make('Teams', work),
-      make('WhatsApp', personal, 'WhatsApp personal'), make('Telegram', personal),
-      make('Claude', personal), make('Gemini', personal),
-    ],
-    activeServiceId: null,
-    window: null,
-    settings: defaultSettings(),
+    version: 1, workspaces: [workspace('Work', '#F4B942'), workspace('Personal', '#7FD0BA')], services: [],
+    activeServiceId: null, split: null, window: null, settings: defaultSettings(),
   };
 }
 
@@ -69,7 +54,7 @@ function readWorkspace(item: unknown): Workspace | null {
     mode: readChoice(item.proxy.mode, ['system', 'direct', 'fixed', 'pac'], 'system'),
     address: String(item.proxy.address ?? ''), bypass: String(item.proxy.bypass ?? ''),
   } : { ...SYSTEM_PROXY };
-  return toProxyConfig(proxy) ? { id: item.id, name: item.name, color: item.color, proxy, collapsed: readBoolean(item.collapsed, false) } : null;
+  return toProxyConfig(proxy) ? { id: item.id, name: item.name, color: item.color, proxy, collapsed: readBoolean(item.collapsed, false), scheduleId: isId(item.scheduleId) ? item.scheduleId : null } : null;
 }
 
 /** Reads a service. What came with later versions has a default. */
@@ -128,9 +113,10 @@ export function parseConfig(data: unknown): Config | null {
   if (!services.every((service) => workspaces.some((item) => item.id === service.workspaceId))) return null;
 
   const slept = withSleep(data.settings, services);
+  const activeServiceId = services.find((service) => service.id === data.activeServiceId)?.id ?? null;
   return {
-    version: 1, workspaces, services: slept.services,
-    activeServiceId: services.find((service) => service.id === data.activeServiceId)?.id ?? null,
+    version: 1, workspaces, services: slept.services, activeServiceId,
+    split: readSplit(data.split, activeServiceId, services.map((service) => service.id)),
     window: parseWindow(data.window),
     settings: parseSettings(slept.settings),
   };
@@ -189,6 +175,17 @@ export function addService(config: Config, input: NewService, newId: Id): Outcom
   };
 }
 
+/** Adds several services without opening them. If one is wrong none is added. */
+export function addServices(config: Config, inputs: readonly NewService[], newId: Id): Outcome {
+  let next = config;
+  for (const input of inputs) {
+    const { config: added, result } = addService(next, input, newId);
+    if (!result.ok) return { config, result };
+    next = added;
+  }
+  return { config: { ...next, activeServiceId: config.activeServiceId }, result: { ok: true } };
+}
+
 /**
  * Moves a service before another one of the same workspace.
  *
@@ -217,11 +214,7 @@ export function moveWorkspace(config: Config, workspaceId: string, beforeId: str
 
 /** Removes a service. Its sign-in stays in the workspace, shared with the others. */
 export function removeService(config: Config, serviceId: string): Config {
-  return {
-    ...config,
-    services: config.services.filter((item) => item.id !== serviceId),
-    activeServiceId: config.activeServiceId === serviceId ? null : config.activeServiceId,
-  };
+  return withoutMissing({ ...config, services: config.services.filter((item) => item.id !== serviceId) });
 }
 
 /** Adds a workspace with a free name and color. */
@@ -233,7 +226,7 @@ export function addWorkspace(config: Config, name: string, color: string, newId:
     return fail(config, `A workspace named ${clean} already exists.`);
   }
   return {
-    config: { ...config, workspaces: [...config.workspaces, { id: newId(), name: clean, color, proxy: { ...SYSTEM_PROXY }, collapsed: false }] },
+    config: { ...config, workspaces: [...config.workspaces, { id: newId(), name: clean, color, proxy: { ...SYSTEM_PROXY }, collapsed: false, scheduleId: null }] },
     result: { ok: true },
   };
 }
@@ -253,7 +246,7 @@ export function updateService(config: Config, serviceId: string, change: unknown
   return { config: { ...config, services: config.services.map((item) => (item === old ? next : item)) }, result: { ok: true } };
 }
 
-/** Changes the name, the color or the proxy of a workspace. */
+/** Changes a workspace: name, color, proxy, hours, or whether it is folded. */
 export function updateWorkspace(config: Config, workspaceId: string, change: unknown): Outcome {
   const old = config.workspaces.find((item) => item.id === workspaceId);
   if (!old || !isRecord(change)) return fail(config, 'The workspace could not be read.');
@@ -270,11 +263,7 @@ export function removeWorkspace(config: Config, workspaceId: string): Outcome {
   if (config.workspaces.length < 2) return fail(config, 'At least one workspace is needed.');
   const services = config.services.filter((item) => item.workspaceId !== workspaceId);
   return {
-    config: {
-      ...config, services,
-      workspaces: config.workspaces.filter((item) => item.id !== workspaceId),
-      activeServiceId: services.find((item) => item.id === config.activeServiceId)?.id ?? null,
-    },
+    config: withoutMissing({ ...config, services, workspaces: config.workspaces.filter((item) => item.id !== workspaceId) }),
     result: { ok: true },
   };
 }

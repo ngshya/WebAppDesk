@@ -20,3 +20,11 @@ export function isOpen(schedule: Schedule, moment: Date): boolean {
   // The night of yesterday can still be going on.
   return Boolean(yesterday?.on && yesterday.to < yesterday.from && time < yesterday.to);
 }
+
+/** Tells whether a moment is inside all the chosen hours. Null and deleted ones mean "always". */
+export function isInsideHours(ids: ReadonlyArray<string | null>, schedules: readonly Schedule[], moment: Date): boolean {
+  return ids.every((id) => {
+    const schedule = schedules.find((item) => item.id === id);
+    return !schedule || isOpen(schedule, moment);
+  });
+}

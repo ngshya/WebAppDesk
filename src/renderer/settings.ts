@@ -45,23 +45,25 @@ export function drawSettings(desk: DeskApi, getState: () => AppState): void {
         async (value) => save({ bar: { ...(await desk.getState()).config.settings.bar, position: value as Settings['bar']['position'] } }))),
       row('Toolbar above the page', choice('Toolbar above the page', [['auto', 'Only when needed'], ['fixed', 'Always visible']], settings.toolbar,
         (value) => save({ toolbar: value as Settings['toolbar'] }))),
-      make('p', 'hint', 'When needed: move the pointer to the top edge of the page. It also appears for a moment when a page loads.'),
+      make('p', 'hint', 'When needed: use the small window icon beside the open service, or move the pointer to the top edge of the page. It also appears for a moment when a page loads.'),
       check('Keep running when the window is closed, to receive notifications', settings.keepRunning, (keepRunning) => save({ keepRunning })),
+      state.openAtLogin !== null && check('Start when I log in to the computer', state.openAtLogin, (on) => report(desk.setOpenAtLogin(on))),
       check('Mute all services', settings.muted, (muted) => save({ muted })),
       check('Ask where to save each download', settings.askDownload, (askDownload) => save({ askDownload })),
       ...spelling(),
-    ],
+    ].filter((item): item is HTMLElement => Boolean(item)),
     Colors: () => [
       make('p', 'hint', 'Each theme has its own colors. Whatever you choose, the text stays readable.'),
       ...(['light', 'dark', 'black'] as const).flatMap(palettes),
     ],
     Workspaces: () => [
       make('p', 'hint', 'Services in one workspace share their sign-ins. For a second account of the same service, use another workspace.'),
+      make('p', 'hint', 'With hours, a workspace is silent outside them, and its services sleep. The one on the screen stays open. The hours are made in Notifications.'),
       ...state.config.workspaces.map(workspaceBox),
       newWorkspace(),
     ],
     Notifications: () => [make('h3', '', 'Hours'),
-      make('p', 'hint', 'Give a name to your hours here, then choose them in each service. An end before the start passes midnight. The same time twice means all day.'),
+      make('p', 'hint', 'Give a name to your hours here, then choose them in each service, or in a whole workspace. An end before the start passes midnight. The same time twice means all day.'),
       ...settings.schedules.map(scheduleBox),
       button('Add hours', () => save({ schedules: [...settings.schedules, { id: crypto.randomUUID(), name: 'New hours', days: DAYS.map((_, day) => ({ on: day < 5, from: '09:00', to: '18:00' })) }] }, true)),
       make('h3', '', 'Filter'), ...filter()],
@@ -187,6 +189,8 @@ export function drawSettings(desk: DeskApi, getState: () => AppState): void {
         mode,
         button('Delete', () => report(desk.removeWorkspace(workspace.id)))),
       details,
+      row('Active', choice(`Hours of ${workspace.name}`, [['', 'Always'], ...settings.schedules.map((item): [string, string] => [item.id, item.name])], workspace.scheduleId ?? '',
+        (id) => report(desk.updateWorkspace(workspace.id, { scheduleId: id || null }), false))),
       make('span', 'hint', count === 1 ? '1 service' : `${count} services`));
   }
 

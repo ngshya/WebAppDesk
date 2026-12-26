@@ -2,7 +2,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createBackup, readBackup } from '../src/core/backup.js';
-import { defaultConfig, parseConfig, removeWorkspace, updateService, updateWorkspace } from '../src/core/config.js';
+import { parseConfig, removeWorkspace, updateService, updateWorkspace } from '../src/core/config.js';
+import { sampleConfig } from './sample.js';
 import { isSafeToOpen, safeName, uniqueName } from '../src/core/downloads.js';
 import { matchesText } from '../src/core/filter.js';
 import { idleAction, type IdleFacts } from '../src/core/idle.js';
@@ -33,11 +34,11 @@ const week = (from: string, to: string, on = [0, 1, 2, 3, 4]): Schedule => ({
 // ---- Settings ----------------------------------------------------------------
 
 test('an old file without the new fields keeps its services and gets the defaults', () => {
-  const old = JSON.parse(JSON.stringify(defaultConfig(ids())));
+  const old = JSON.parse(JSON.stringify(sampleConfig(ids())));
   delete old.settings;
   for (const item of old.services) for (const key of ['muted', 'notify', 'scheduleId', 'hibernateAfter', 'homeAfter', 'forceDark', 'checkEvery', 'icon', 'used']) delete item[key];
   for (const item of old.workspaces) { delete item.proxy; delete item.collapsed; }
-  assert.deepEqual(parseConfig(old), defaultConfig(ids()));
+  assert.deepEqual(parseConfig(old), sampleConfig(ids()));
 });
 
 test('wrong settings become defaults one by one', () => {
@@ -50,7 +51,7 @@ test('wrong settings become defaults one by one', () => {
 });
 
 test('a service is edited field by field, never its id or workspace', () => {
-  const start = defaultConfig(ids());
+  const start = sampleConfig(ids());
   const slack = start.services.find((item) => item.name === 'Slack')!;
   const { config, result } = updateService(start, slack.id, { name: 'Slack ISP', homeAfter: 10, id: 'x', workspaceId: 'y' });
   assert.deepEqual(result, { ok: true });
@@ -60,7 +61,7 @@ test('a service is edited field by field, never its id or workspace', () => {
 });
 
 test('a workspace is renamed, and removed with its services, but never the last one', () => {
-  const start = defaultConfig(ids());
+  const start = sampleConfig(ids());
   const [work, personal] = start.workspaces.map((item) => item.id) as [string, string];
   assert.equal(updateWorkspace(start, work, { name: 'ISP' }).config.workspaces[0]?.name, 'ISP');
   assert.equal(updateWorkspace(start, work, { name: 'personal' }).result.ok, false);
@@ -216,7 +217,7 @@ test('downloads: clean names, no overwriting, programs are never opened', () => 
 });
 
 test('a backup comes back equal, anything else is refused', () => {
-  const config = defaultConfig(ids());
+  const config = sampleConfig(ids());
   assert.deepEqual(readBackup(createBackup(config)), config);
   for (const bad of ['', '{}', JSON.stringify(config), createBackup(config).replace('"version": 1', '"version": 9')]) assert.equal(readBackup(bad), null);
 });

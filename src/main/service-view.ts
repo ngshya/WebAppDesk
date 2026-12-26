@@ -3,7 +3,7 @@ import {
   BrowserWindow, dialog, nativeTheme, WebContentsView,
   type BaseWindow, type Session, type WebContents, type WebPreferences,
 } from 'electron';
-import { describeLoadError } from '../core/errors.js';
+import { crashDelay, describeLoadError, retryDelay } from '../core/errors.js';
 import { isComplete } from '../core/idle.js';
 import { decideNavigation, decidePopup, matchesAny } from '../core/links.js';
 import type { Service, ServiceStatus } from '../core/model.js';
@@ -18,6 +18,7 @@ const MAX_POPUPS = 5;
 const MAX_WAKE_MS = 10_000;
 /** Scripts of the app run apart from those of the page, which cannot see them. */
 const PRIVATE_WORLD = 999;
+const BY_ITSELF = 'The app tries again by itself.';
 /** Inverts everything, then pictures and videos again. */
 const DARK_CSS = `html { filter: invert(1) hue-rotate(180deg) !important; background: #fff !important; }
   img, video, canvas, picture, [style*="background-image"] { filter: invert(1) hue-rotate(180deg) !important; }`;
@@ -41,6 +42,8 @@ interface Options {
   onNavigate: () => void;
   /** The pointer reached the top edge of the page, or left it. */
   onEdge: (near: boolean) => void;
+  /** The page has the focus: surely by the user only when there was a click. */
+  onFocus: (byClick: boolean) => void;
   /** The page has declared its icons. */
   onIcons: (declared: string[]) => void;
 }
@@ -71,6 +74,13 @@ export class ServiceView {
   #declaredIcons: string[] = [];
   #iconTimer: NodeJS.Timeout | undefined;
   #darkKey: string | null = null;
+  /** Failed loads in a row. */
+  #tries = 0;
+  /** Times of the crashes. */
+  #crashes: number[] = [];
+  #retryTimer: NodeJS.Timeout | undefined;
+  /** An error is shown, and a new try is waiting. */
+  #isWaiting = false;
 
   constructor(options: Options) {
     this.#options = options;
@@ -142,9 +152,15 @@ export class ServiceView {
     else this.contents.reload();
   }
 
+  /** The network is back: no need to wait for the next try. */
+  retryNow(): void {
+    if (this.#isWaiting) this.#load(this.status.url, true);
+  }
+
   /** Closes the page and its windows, and frees their memory. */
   close(): void {
     clearTimeout(this.#iconTimer);
+    this.#stopRetry();
     for (const popup of this.#popups) popup.destroy();
     if (!this.contents.isDestroyed()) this.contents.close();
   }
@@ -156,7 +172,13 @@ export class ServiceView {
   /** Processes of the page, of its frames and of its windows. */
   processIds(): number[] {
     const all = [this.contents, ...[...this.#popups].map((popup) => popup.webContents)].filter((item) => !item.isDestroyed());
-    return [...new Set(all.flatMap((item) => item.mainFrame.framesInSubtree.map((frame) => frame.osProcessId)))].filter((pid) => pid > 0);
+    return [...new Set(all.flatMap((item) => {
+      try {
+        return item.mainFrame.framesInSubtree.map((frame) => frame.osProcessId);
+      } catch {
+        return []; // A page that has just crashed has no process.
+      }
+    }))].filter((pid) => pid > 0);
   }
 
   /** Hides or shows again the extra windows of the service. */
@@ -213,8 +235,24 @@ export class ServiceView {
     return this.contents.executeJavaScriptInIsolatedWorld(PRIVATE_WORLD, [{ code }]).catch(() => null);
   }
 
-  #load(url: string): void {
-    this.#update({ error: null, loading: true, url });
+  #stopRetry(): void {
+    clearTimeout(this.#retryTimer);
+    this.#isWaiting = false;
+  }
+
+  /** @returns Whether a new try will be made. */
+  #retryLater(delay: number | null): boolean {
+    this.#stopRetry();
+    if (delay === null) return false;
+    this.#isWaiting = true;
+    this.#retryTimer = setTimeout(() => this.#load(this.status.url, true), delay);
+    return true;
+  }
+
+  /** @param quietly The message stays until the page answers, or it would flicker at each try. */
+  #load(url: string, quietly = false): void {
+    this.#stopRetry();
+    this.#update(quietly ? { loading: true, url } : { error: null, loading: true, url });
     this.#options.ready.then(
       // The failure is already reported by `did-fail-load`.
       () => this.contents.isDestroyed() ? undefined : this.contents.loadURL(url).catch(() => undefined),
@@ -299,7 +337,11 @@ export class ServiceView {
       this.#update({ audible: event.audible });
     });
     contents.on('input-event', (_event, input) => {
+      // The system also sends movements that nobody made, as when a page is hidden.
+      if (['mouseMove', 'mouseEnter', 'mouseLeave'].includes(input.type)) return;
       this.lastUse = Date.now();
+      // Not every system reports the focus of a page inside a window.
+      if (input.type === 'mouseDown') this.#options.onFocus(true);
       if (input.type === 'rawKeyDown' || input.type === 'keyDown') this.lastTyped = this.lastUse;
     });
     contents.on('dom-ready', () => {
@@ -308,6 +350,7 @@ export class ServiceView {
     });
     contents.on('did-navigate', (_event, url) => {
       this.#usesMedia = false;
+      this.#tries = 0;
       // The count belonged to the page before.
       this.#badge = null;
       this.#update({ url, error: null });
@@ -319,10 +362,18 @@ export class ServiceView {
     contents.on('did-fail-load', (_event, code, name, url, isMainFrame) => {
       const error = isMainFrame ? describeLoadError(code, name) : null;
       if (!error) return;
-      this.#update({ error, loading: false, url });
+      const again = this.#retryLater(retryDelay(code, this.#tries));
+      this.#tries += 1;
+      this.#update({ error: again ? `${error} ${BY_ITSELF}` : error, loading: false, url });
       this.#options.onNavigate();
     });
-    contents.on('render-process-gone', () => this.#update({ error: 'The page stopped working.', loading: false, unread: 0, audible: false }));
+    contents.on('render-process-gone', () => {
+      this.#crashes = [...this.#crashes, Date.now()].slice(-10);
+      // In the background nobody would notice, and its messages would be lost.
+      const again = this.#retryLater(crashDelay(this.#crashes, Date.now()));
+      this.#update({ error: `The page stopped working. ${again ? BY_ITSELF : 'It happens too often: try again by hand.'}`, loading: false, unread: 0, audible: false });
+    });
+    contents.on('focus', () => this.#options.onFocus(false));
   }
 
   /**

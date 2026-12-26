@@ -144,8 +144,8 @@ before(async () => {
     checkEvery: null, icon: 'site', used: false, awakeOnBattery: false,
   });
   const config: Config = {
-    version: 1, activeServiceId: null, window: null, settings: defaultSettings(),
-    workspaces: [{ id: 'w', name: 'Work', color: '#F4B942', proxy: { mode: 'direct', address: '', bypass: '' }, collapsed: false }, { id: 'p', name: 'Personal', color: '#7FD0BA', proxy: { mode: 'direct', address: '', bypass: '' }, collapsed: false }],
+    version: 1, activeServiceId: null, split: null, window: null, settings: defaultSettings(),
+    workspaces: [{ id: 'w', name: 'Work', color: '#F4B942', proxy: { mode: 'direct', address: '', bypass: '' }, collapsed: false, scheduleId: null }, { id: 'p', name: 'Personal', color: '#7FD0BA', proxy: { mode: 'direct', address: '', bypass: '' }, collapsed: false, scheduleId: null }],
     services: [service('sw', 'Site work', 'w', site), service('sp', 'Site personal', 'p', site), service('bad', 'Broken certificate', 'w', secure)],
   };
   mkdirSync(folder, { recursive: true });
@@ -249,23 +249,51 @@ test('certificate: an untrusted one blocks the page and explains why', async () 
   await ui.getByRole('button', { name: 'Close' }).click();
 });
 
-test('a crashed page is reported and reload repairs it', async () => {
+/** Crashes the personal page only. */
+const crash = () => app.evaluate(({ session, webContents }, address) => {
+  for (const item of webContents.getAllWebContents()) {
+    if (item.getURL().startsWith(address) && item.session === session.fromPartition('persist:workspace-p')) item.forcefullyCrashRenderer();
+  }
+}, site);
+
+test('a crashed page comes back by itself, but not for ever', { timeout: 60_000 }, async () => {
   await open('Site personal');
-  await app.evaluate(({ webContents }, address) => {
-    for (const item of webContents.getAllWebContents()) if (item.getURL().startsWith(address)) item.forcefullyCrashRenderer();
-  }, site);
-  await until(state, (item) => /stopped/i.test(item.status.sp?.error ?? ''), 'crash message');
+  for (let round = 0; round < 3; round += 1) {
+    await crash();
+    await until(state, (item) => /by itself/.test(item.status.sp?.error ?? ''), 'crash message');
+    await until(state, (item) => item.status.sp?.error === null && !item.status.sp.loading, 'recovery');
+  }
+  await crash();
+  await until(state, (item) => /too often/.test(item.status.sp?.error ?? ''), 'left alone');
+  await new Promise((done) => setTimeout(done, 2500));
+  assert.match((await state()).status.sp?.error ?? '', /too often/);
   await ui.getByRole('button', { name: 'Try again' }).click();
-  await until(state, (item) => item.status.sp?.error === null && !item.status.sp.loading, 'recovery');
+  await until(state, (item) => item.status.sp?.error === null && !item.status.sp.loading, 'recovery by hand');
+});
+
+test('a page that found no network is opened when the network is back', { timeout: 60_000 }, async () => {
+  const first = createServer(page);
+  const port = await listen(first);
+  await new Promise((done) => first.close(done));
+  await call('addService', { name: 'Later', code: 'LA', workspaceId: 'w', startUrl: `http://localhost:${port}/`, keep: [`localhost:${port}/*`], auth: [] });
+  const status = async () => { const value = await state(); return value.status[value.config.services.find((item) => item.name === 'Later')!.id]; };
+  await until(status, (value) => /by itself/.test(value?.error ?? ''), 'error');
+  const second = createServer(page);
+  servers.push(second);
+  await new Promise<void>((done) => second.listen(port, '127.0.0.1', done));
+  await until(status, (value) => value?.error === null && value.unread === 4, 'opened by itself');
+  await answerDialogs(0);
+  await call('removeService', (await state()).config.activeServiceId);
 });
 
 test('a custom service is added from the dialog, a twin is refused', async () => {
   const fill = async (name: string, workspace: string) => {
     await ui.getByRole('button', { name: 'Add service' }).click();
+    await ui.getByRole('button', { name: 'Another site' }).click();
     await ui.getByRole('dialog').getByLabel('Name').fill(name);
     await ui.getByLabel('Start address').fill(`${login}/home`);
     await ui.getByRole('dialog').getByLabel('Workspace').selectOption({ label: workspace });
-    assert.equal(await ui.getByLabel('Links that stay here').inputValue(), `${new URL(login).host}/*`);
+    assert.equal(await ui.locator('[name=keep]').inputValue(), `${new URL(login).host}/*`);
     await ui.getByRole('button', { name: 'Add', exact: true }).click();
   };
   await fill('Forum', 'Work');
@@ -273,6 +301,30 @@ test('a custom service is added from the dialog, a twin is refused', async () =>
   await fill('Forum two', 'Work');
   await ui.getByRole('alert').getByText(/already uses this site/).waitFor();
   await ui.getByRole('button', { name: 'Cancel' }).click();
+});
+
+test('services are chosen from the list, for both workspaces in one go', async () => {
+  await ui.getByRole('button', { name: 'Add service' }).click();
+  const dialog = ui.locator('#pick-dialog');
+  await dialog.getByLabel('Workspace').selectOption({ label: 'Work' });
+  await dialog.getByRole('button', { name: 'WhatsApp' }).click();
+  await dialog.getByLabel('Search').fill('kee');
+  await dialog.getByRole('button', { name: 'Google Keep' }).click();
+  await dialog.getByLabel('Workspace').selectOption({ label: 'Personal' });
+  await dialog.getByLabel('Search').fill('');
+  await dialog.getByRole('button', { name: 'WhatsApp' }).click();
+  await dialog.getByRole('button', { name: 'Add 3' }).click();
+  const value = await until(state, (item) => item.config.services.some((service) => service.name === 'Google Keep'), 'added');
+  const added = value.config.services.filter((item) => item.code === 'WA' || item.code === 'KE');
+  assert.deepEqual(added.map((item) => item.name).sort(), ['Google Keep', 'WhatsApp', 'WhatsApp Personal']);
+  // Nothing is contacted until the user opens them.
+  assert.ok(added.every((item) => value.status[item.id]?.opened === false));
+  await ui.getByRole('button', { name: 'Add service' }).click();
+  await dialog.getByLabel('Workspace').selectOption({ label: 'Work' });
+  assert.equal(await dialog.getByRole('button', { name: 'WhatsApp' }).isDisabled(), true, 'already there');
+  await dialog.locator('[data-close]').click();
+  await answerDialogs(0);
+  for (const item of added) await call('removeService', item.id);
 });
 
 test('text typed by the user is never run as code', async () => {
@@ -366,7 +418,7 @@ test('hibernation: the page goes away, its last view stays, and it comes back wh
   await ui.getByRole('heading', { name: 'Site personal is hibernated' }).waitFor();
   assert.ok(!(await urls()).some((url) => url.startsWith(site)), 'the page is closed');
   assert.match(await call<string>('lastView', 'sp'), /^data:image\/jpeg;base64,.{500}/);
-  await ui.locator('#last-view').waitFor();
+  await ui.locator('.last-view:not([hidden])').waitFor();
   await ui.getByRole('button', { name: 'Wake up' }).click();
   // Out of sight, but not hidden for the browser: many sites would not draw.
   await until(() => inPage(`${site}/deep`, '[document.visibilityState, innerWidth > 300]').catch(() => []),
@@ -375,7 +427,7 @@ test('hibernation: the page goes away, its last view stays, and it comes back wh
   assert.equal((await state()).status.sp?.waking, true);
   await until(state, (value) => value.status.sp?.waking === false, 'complete');
   assert.ok((await urls()).includes(`${site}/deep`));
-  await ui.locator('#last-view').waitFor({ state: 'hidden' });
+  await ui.locator('.last-view:not([hidden])').waitFor({ state: 'detached' });
 });
 
 test('memory in use is shown for each open service', async () => {
@@ -589,6 +641,95 @@ test('the toolbar hides, comes back at the top edge, and does not resize the pag
   await call('updateSettings', { toolbar: 'auto' });
 });
 
+test('the address bar opens with a button beside the service, and gives the page less room', async () => {
+  const place = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.contentView.children.find((view) => view.getVisible())?.getBounds());
+  const before = await until(place, (bounds) => bounds?.y === 0, 'hidden');
+  const toggle = ui.getByRole('button', { name: 'Address bar' });
+  await toggle.click();
+  await until(place, (bounds) => bounds?.y === 44 && bounds.height === before!.height - 44, 'open');
+  assert.equal(await toggle.getAttribute('aria-pressed'), 'true');
+  // It stays, also after the time of the one that appears by itself.
+  await new Promise((done) => setTimeout(done, 2500));
+  assert.equal((await place())?.y, 44);
+  await toggle.click();
+  await until(place, (bounds) => bounds?.y === 0 && bounds.height === before!.height, 'closed');
+  // Also in the narrow bar.
+  await call('updateSettings', { bar: { position: 'left', size: 68 } });
+  await ui.locator('body[data-compact]').waitFor();
+  assert.equal(await toggle.isVisible(), true);
+  await call('updateSettings', { bar: { position: 'left', size: 236 } });
+});
+
+test('split view: two services side by side, and a click makes one the active', async () => {
+  const visible = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.contentView.children.filter((view) => view.getVisible())
+    .map((view) => view.getBounds()).sort((a, b) => a.x - b.x));
+  await open('Site work');
+  await call('openBeside', 'sp');
+  const [left, right] = await until(visible, (list) => list.length === 2 && list[0]!.x === 236 && list[1]!.x + list[1]!.width === 1280, 'two pages');
+  assert.ok(left!.x + left!.width < right!.x && Math.abs(left!.width - right!.width) < 3, JSON.stringify([left, right]));
+  assert.deepEqual([(await state()).config.split?.left, (await state()).config.activeServiceId], ['sw', 'sp']);
+  // A click in the other page.
+  await app.evaluate(({ session, webContents }, address) => {
+    const contents = webContents.getAllWebContents().find((item) => item.getURL().startsWith(address) && item.session === session.fromPartition('persist:workspace-w'))!;
+    for (const type of ['mouseDown', 'mouseUp'] as const) contents.sendInputEvent({ type, x: 50, y: 300, button: 'left', clickCount: 1 });
+  }, site);
+  await until(state, (value) => value.config.activeServiceId === 'sw', 'active after a click');
+  // The line between them.
+  const box = (await ui.locator('#divider').boundingBox())!;
+  await ui.mouse.move(box.x + 4, 300);
+  await ui.mouse.down();
+  await ui.mouse.move(box.x + 104, 300, { steps: 4 });
+  await ui.mouse.up();
+  await until(visible, (list) => list.length === 2 && list[0]!.width > left!.width + 80, 'wider');
+  // Both are in use: neither goes to sleep.
+  await call('hibernateOthers');
+  assert.ok((await state()).status.sw?.opened && (await state()).status.sp?.opened);
+  // Another service takes the place of the active one.
+  await call('select', 'bad');
+  assert.deepEqual([(await state()).config.split?.left, (await state()).config.split?.right], ['bad', 'sp']);
+  await call('select', 'sp');
+  await call('closeSplit');
+  await until(visible, (list) => list.length === 1 && list[0]!.x === 236, 'one page');
+  assert.equal((await state()).config.activeServiceId, 'sp');
+});
+
+test('the bell shows what is unread', async () => {
+  await call('hibernate', 'sw');
+  await open('Site personal');
+  await inPage(site, 'navigator.setAppBadge(3)');
+  await until(state, (value) => value.status.sp?.unread === 3, 'unread');
+  await ui.getByRole('button', { name: 'Unread and notifications' }).click();
+  const row = ui.locator('#unread-list .item').filter({ hasText: 'Site personal' });
+  await row.getByRole('button', { name: 'Open' }).click();
+  await until(state, (value) => value.config.activeServiceId === 'sp', 'opened');
+  await inPage(site, 'navigator.clearAppBadge()');
+  assert.equal(await ui.locator('dialog[open]').count(), 0);
+});
+
+test('outside its hours a workspace is silent and sleeps, then what must stay awake comes back', { timeout: 150_000 }, async () => {
+  await call('hibernate', 'sw');
+  await open('Site personal');
+  const settings = defaultSettings();
+  await call('updateSettings', { schedules: [{ id: 'never', name: 'Never', days: settings.schedules[0]!.days.map((day) => ({ ...day, on: false })) }] });
+  await call('updateService', 'sp', { awakeOnBattery: true });
+  assert.deepEqual(await call('updateWorkspace', 'p', { scheduleId: 'never' }), { ok: true });
+  assert.deepEqual((await state()).resting, ['p']);
+  assert.equal(await notifyFrom('Anna', 'on holiday'), 'hours');
+  await ui.locator('h2 .i-moon').waitFor();
+  await open('Broken certificate');
+  await app.evaluate(() => { const now = Date.now; Date.now = () => now() + 6 * 60_000; });
+  for (let tries = 0; tries < 80 && !(await state()).status.sp?.hibernated; tries += 1) await new Promise((done) => setTimeout(done, 500));
+  assert.equal((await state()).status.sp?.hibernated, true);
+  // Without those hours the workspace is active again.
+  await call('updateSettings', { schedules: settings.schedules });
+  assert.deepEqual([(await state()).resting, (await state()).config.workspaces.find((item) => item.id === 'p')?.scheduleId], [[], null]);
+  for (let tries = 0; tries < 150 && !(await state()).status.sp?.opened; tries += 1) await new Promise((done) => setTimeout(done, 500));
+  assert.equal((await state()).status.sp?.opened, true);
+  assert.equal((await state()).config.activeServiceId, 'bad', 'without taking the screen');
+  await call('updateService', 'sp', { awakeOnBattery: false });
+  await open('Site personal');
+});
+
 test('the address can be read and copied, not changed', async () => {
   const field = ui.getByLabel('Address', { exact: true });
   assert.ok((await field.inputValue()).startsWith(site));
@@ -747,6 +888,18 @@ test('deleting a workspace deletes its sign-ins', async () => {
   assert.equal(left, 0);
 });
 
+test('after a restart, services to keep awake open without a click', { timeout: 60_000 }, async () => {
+  await open('Site personal');
+  await call('updateService', 'sp', { awakeOnBattery: true });
+  await open('Site work');
+  await app.close();
+  await launch();
+  for (let tries = 0; tries < 60 && !(await state()).status.sp?.opened; tries += 1) await new Promise((done) => setTimeout(done, 500));
+  const value = await state();
+  assert.deepEqual([value.status.sp?.opened, value.status.sp?.unread, value.config.activeServiceId], [true, 4, 'sw']);
+  await call('updateService', 'sp', { awakeOnBattery: false });
+});
+
 test('services, workspaces and sign-ins survive a restart', async () => {
   await app.close();
   assert.doesNotMatch(readFileSync(configPath, 'utf8'), /account=work/);
@@ -785,6 +938,18 @@ test('forgot PIN: signs out everywhere and keeps the services', async () => {
   await until(state, (value) => !value.locked && !value.hasPin, 'open again');
   await open('Site work');
   assert.equal(await inPage(site, 'String(localStorage.account) + document.cookie'), 'undefined');
+});
+
+test('a new user is asked which services to use', async () => {
+  const other = await _electron.launch({ executablePath: electronPath as unknown as string, args: ['.', `--user-data-dir=${mkdtempSync(join(tmpdir(), 'wad-new-'))}`], timeout: 20_000 });
+  const first = await other.firstWindow();
+  await first.getByRole('heading', { name: 'Welcome to WebAppDesk' }).waitFor();
+  await first.getByRole('button', { name: 'Choose your services' }).click();
+  await first.locator('#pick-dialog').getByRole('button', { name: 'Telegram' }).waitFor();
+  // The buttons at the bottom fit in one row.
+  const tops = await first.locator('.tool:not([hidden])').evaluateAll((list) => list.map((item) => item.getBoundingClientRect().top));
+  assert.equal(new Set(tops).size, 1);
+  await other.close();
 });
 
 test('nothing went wrong behind the scenes', async () => {

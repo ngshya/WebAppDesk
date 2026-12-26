@@ -71,3 +71,13 @@ Newest last. Do not rewrite an old one: add a new one that replaces it.
 | 65 | 2026-12-26 | The answer of the system to each notification is read and shown | macOS refuses those of apps that are not signed or not allowed, and says so only with an event. The list called them "shown" |
 | 66 | 2026-12-26 | `npm start` signs Electron locally on macOS | Electron comes with a signature that macOS does not accept for notifications |
 | 67 | 2026-12-26 | Sound counts as use, in any window and also when muted. The wait before sleeping starts when it ends | Music must go on while working elsewhere, also through the silence between two songs and "Hibernate all the others" |
+| 68 | 2026-12-26 | Services with "Keep awake" open by themselves at start and after a low battery, one at a time and out of sight | They stayed closed until a click: their messages arrived only at the periodic checks |
+| 69 | 2026-12-26 | A page that finds no network tries again: after 4 seconds, then less often up to 3 minutes, and at once when the network is back | It stayed on the error for ever, also after the computer woke up. Never for certificates: they do not repair themselves |
+| 70 | 2026-12-26 | A crashed page is loaded again by itself, up to 3 times in 10 minutes | In the background nobody would notice. More often than that, it would only use the processor |
+| 71 | 2026-12-26 | The address bar opens with a button on the open service, and then the page gets smaller. Completes 51 | The top edge was hard to reach. Open for long, it must not push the field of a chat out of the window |
+| 72 | 2026-12-26 | Split view has two pages, and one of them is the one in use | Menus, search and address bar need one clear target. Choosing a service replaces the one in use, as a tab would |
+| 73 | 2026-12-26 | Profiles are the hours of a workspace, not a new kind of object | The hours and the workspaces exist already. Outside them the workspace is silent and sleeps |
+| 74 | 2026-12-26 | "Unread" is a part of the panel of the bell | One place for what has arrived, and no other button |
+| 75 | 2026-12-26 | A new user starts without services, and chooses them from the list. Replaces the seven chosen by the app | They were a guess. The list shows initials: the app does not contact the sites, or carry their logos |
+| 76 | 2026-12-26 | Start at login is off, and is kept by the system | It is a choice of the user. It can also be changed outside the app |
+| 77 | 2026-12-26 | Only clicks, keys and scrolling count as use, and the moment a page is left | The system sends mouse movements that nobody made to pages being hidden: they put off sleep |

@@ -1,4 +1,5 @@
 /** Data model shared by the main process, the interface and the tests. */
+import type { ToolbarPlace } from './layout.js';
 import type { ThemeLook } from './palettes.js';
 import type { PowerState, Saving } from './power.js';
 
@@ -11,6 +12,8 @@ export interface Workspace {
   proxy: ProxySettings;
   /** Its services are folded away in the bar. */
   collapsed: boolean;
+  /** Outside these hours it is silent and asleep. Null is always. */
+  scheduleId: string | null;
 }
 
 /** How a workspace reaches the internet. Passwords are asked, never saved. */
@@ -121,12 +124,21 @@ export interface Settings {
   power: PowerSettings;
 }
 
+/** Two services side by side. The active one is one of them. */
+export interface SplitView {
+  left: string;
+  right: string;
+  /** Part of the width taken by the left one. */
+  ratio: number;
+}
+
 /** Everything saved on disk. It never holds cookies, passwords or messages. */
 export interface Config {
   version: 1;
   workspaces: Workspace[];
   services: Service[];
   activeServiceId: string | null;
+  split: SplitView | null;
   /** Last size of the window, or null for the default one. */
   window: { width: number; height: number } | null;
   settings: Settings;
@@ -238,6 +250,10 @@ export interface AppState {
   downloads: DownloadInfo[];
   notifications: NotificationRecord[];
   memory: MemoryReport | null;
+  /** Workspaces outside their hours. */
+  resting: string[];
+  /** The app starts at login, or null where it cannot. */
+  openAtLogin: boolean | null;
   /** The system refused the last notification. */
   notificationsRefused: boolean;
   /** Do not disturb is on now. */
@@ -257,7 +273,7 @@ export type NewService = Pick<Service, 'name' | 'code' | 'workspaceId' | 'startU
 export type Result = { ok: true } | { ok: false; error: string };
 
 /** Requests sent by the menus to the interface. */
-export type Command = { name: 'find' | 'switch' | 'settings' }
+export type Command = { name: 'find' | 'switch' | 'settings' | 'beside' | 'address' }
   /** The pointer reached the top edge of the page, or left it. */
   | { name: 'edge'; near: boolean } | { name: 'edit'; serviceId: string };
 
@@ -267,11 +283,18 @@ export interface DeskActions {
   select(serviceId: string): Promise<void>;
   home(): Promise<void>;
   reload(): Promise<void>;
+  /** Opens a service beside the one in use. */
+  openBeside(serviceId: string): Promise<void>;
+  closeSplit(): Promise<void>;
+  /** Changes the part of the width taken by the left page. */
+  resizeSplit(ratio: number): Promise<void>;
   /** Hides the page while something of the interface must be seen. */
   setPanelOpen(open: boolean): Promise<void>;
   /** Opens the menu of a service at the pointer. */
   serviceMenu(serviceId: string): Promise<void>;
   addService(service: NewService): Promise<Result>;
+  /** Adds several at once, or none. They are not opened. */
+  addServices(services: NewService[]): Promise<Result>;
   updateService(serviceId: string, change: Partial<Service>): Promise<Result>;
   removeService(serviceId: string): Promise<boolean>;
   /** Puts a service before another one, or last when `beforeId` is null. */
@@ -284,6 +307,7 @@ export interface DeskActions {
   updateWorkspace(workspaceId: string, change: Partial<Workspace>): Promise<Result>;
   removeWorkspace(workspaceId: string): Promise<Result>;
   updateSettings(change: Partial<Settings>): Promise<void>;
+  setOpenAtLogin(on: boolean): Promise<Result>;
   /** Makes a new connection to the open site and reads its certificate. */
   checkCertificate(): Promise<Result>;
   hibernate(serviceId: string): Promise<void>;
@@ -302,8 +326,8 @@ export interface DeskActions {
   setPrivacy(on: boolean): Promise<void>;
   /** Opens the menu with the durations of do not disturb. */
   quietMenu(): Promise<void>;
-  /** Shows or hides the toolbar above the page. */
-  setToolbar(shown: boolean): Promise<void>;
+  /** `shown` moves the page down, `fixed` gives it less room, `hidden` neither. */
+  setToolbar(place: ToolbarPlace): Promise<void>;
   /** Copies the address of the open page. */
   copyAddress(): Promise<void>;
   lock(): Promise<void>;

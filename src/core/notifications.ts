@@ -1,13 +1,15 @@
 /** Decides what happens to a notification. */
 import { matchesText } from './filter.js';
 import { unreadFromTitle } from './links.js';
-import type { NotificationReason, Service, Settings } from './model.js';
-import { isOpen } from './schedule.js';
+import type { NotificationReason, Service, Settings, Workspace } from './model.js';
+import { isInsideHours } from './schedule.js';
 
 export interface NotificationFacts {
   title: string;
   body: string;
   service: Pick<Service, 'id' | 'notify' | 'scheduleId' | 'muted'>;
+  /** Workspace of the service, for its hours. */
+  workspace?: Pick<Workspace, 'scheduleId'>;
   settings: Settings;
   privacy: boolean;
   locked: boolean;
@@ -23,11 +25,8 @@ export interface NotificationDecision {
   reason: NotificationReason;
 }
 
-/** Hours of the service. Hours deleted in the meantime mean "always". */
-function insideHours({ service, settings, now }: NotificationFacts): boolean {
-  const schedule = settings.schedules.find((item) => item.id === service.scheduleId);
-  return !schedule || isOpen(schedule, now);
-}
+const insideHours = ({ service, workspace, settings, now }: NotificationFacts): boolean =>
+  isInsideHours([service.scheduleId, workspace?.scheduleId ?? null], settings.schedules, now);
 
 /** Tells whether do not disturb is on. */
 export const isQuiet = ({ quietUntil }: Settings, now: number): boolean => quietUntil === 0 || (quietUntil !== null && now < quietUntil);

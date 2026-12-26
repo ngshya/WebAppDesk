@@ -4,7 +4,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { CATALOG } from '../src/core/catalog.js';
-import { addService, addWorkspace, defaultConfig, moveService, parseConfig, parseNewService, removeService } from '../src/core/config.js';
+import { addService, addWorkspace, moveService, parseConfig, parseNewService, removeService } from '../src/core/config.js';
+import { sampleConfig } from './sample.js';
 import { matchesAny } from '../src/core/links.js';
 import type { NewService } from '../src/core/model.js';
 import { loadConfig, saveConfig } from '../src/core/store.js';
@@ -19,14 +20,14 @@ test('every catalog entry keeps its own start page', () => {
 });
 
 test('the default setup is valid and has WhatsApp in two workspaces', () => {
-  const config = defaultConfig(ids());
+  const config = sampleConfig(ids());
   assert.deepEqual(parseConfig(structuredClone(config)), config);
   const whatsapp = config.services.filter((item) => item.code === 'WA');
   assert.equal(new Set(whatsapp.map((item) => item.workspaceId)).size, 2);
 });
 
 test('adding a service works once per workspace, then asks for another one', () => {
-  const start = defaultConfig(ids());
+  const start = sampleConfig(ids());
   const [work, personal] = start.workspaces.map((item) => item.id) as [string, string];
   const first = addService(start, forum(work), () => 'new-1');
   assert.deepEqual(first.result, { ok: true });
@@ -36,7 +37,7 @@ test('adding a service works once per workspace, then asks for another one', () 
 });
 
 test('bad input is refused and changes nothing', () => {
-  const start = defaultConfig(ids());
+  const start = sampleConfig(ids());
   const good = forum(start.workspaces[0]!.id);
   for (const bad of [
     { ...good, name: ' ' }, { ...good, startUrl: 'javascript:alert(1)' },
@@ -49,14 +50,14 @@ test('bad input is refused and changes nothing', () => {
 });
 
 test('workspaces are free, but names are unique', () => {
-  const start = defaultConfig(ids());
+  const start = sampleConfig(ids());
   const added = addWorkspace(start, ' Club ', '#8FB8E8', () => 'club');
   assert.equal(added.config.workspaces.at(-1)?.name, 'Club');
   assert.equal(addWorkspace(added.config, 'club', '#8FB8E8', () => 'x').result.ok, false);
 });
 
 test('removing the open service leaves none selected', () => {
-  const start = defaultConfig(ids());
+  const start = sampleConfig(ids());
   const id = start.services[0]!.id;
   const next = removeService({ ...start, activeServiceId: id }, id);
   assert.equal(next.activeServiceId, null);
@@ -64,7 +65,7 @@ test('removing the open service leaves none selected', () => {
 });
 
 test('services are reordered inside their workspace only', () => {
-  const start = defaultConfig(ids());
+  const start = sampleConfig(ids());
   const [work, personal] = start.workspaces.map((item) => item.id) as [string, string];
   const order = (config: typeof start, workspace: string) =>
     config.services.filter((item) => item.workspaceId === workspace).map((item) => item.name);
@@ -86,13 +87,13 @@ test('messages from the interface are checked before use', () => {
 });
 
 test('an absurd window size is ignored without losing the rest', () => {
-  const data = { ...defaultConfig(ids()), window: { width: -5, height: 1e9 } };
+  const data = { ...sampleConfig(ids()), window: { width: -5, height: 1e9 } };
   assert.equal(parseConfig(data)?.window, null);
   assert.deepEqual(parseConfig({ ...data, window: { width: 1200, height: 800 } })?.window, { width: 1200, height: 800 });
 });
 
 test('unsafe or inconsistent data is rejected', () => {
-  const base = () => structuredClone(defaultConfig(ids())) as any;
+  const base = () => structuredClone(sampleConfig(ids())) as any;
   const cases: Array<(data: any) => void> = [
     (data) => { data.version = 2; },
     (data) => { data.workspaces[0].id = '../../etc'; },

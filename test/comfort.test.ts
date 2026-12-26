@@ -2,7 +2,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { CATALOG } from '../src/core/catalog.js';
-import { defaultConfig, parseConfig, updateService, updateWorkspace } from '../src/core/config.js';
+import { parseConfig, updateService, updateWorkspace } from '../src/core/config.js';
+import { sampleConfig } from './sample.js';
 import { iconCandidates } from '../src/core/icons.js';
 import { shouldCheck, type CheckFacts } from '../src/core/idle.js';
 import { contrast, makePalette, middle, over, PALETTES } from '../src/core/palettes.js';
@@ -20,7 +21,7 @@ test('the requested services are in the catalog', () => {
 });
 
 test('Teams moves to its new address, unless the user had chosen another one', () => {
-  const old = JSON.parse(JSON.stringify(defaultConfig(ids())));
+  const old = JSON.parse(JSON.stringify(sampleConfig(ids())));
   const teams = old.services.find((item: { name: string }) => item.name === 'Teams');
   teams.startUrl = 'https://teams.microsoft.com/v2/';
   teams.keep = ['teams.microsoft.com/*', 'mine.test/*'];
@@ -32,7 +33,7 @@ test('Teams moves to its new address, unless the user had chosen another one', (
 });
 
 test('workspaces remember whether they are collapsed', () => {
-  const start = defaultConfig(ids());
+  const start = sampleConfig(ids());
   const id = start.workspaces[0]!.id;
   assert.equal(start.workspaces[0]!.collapsed, false);
   const { config } = updateWorkspace(start, id, { collapsed: true });
@@ -40,7 +41,7 @@ test('workspaces remember whether they are collapsed', () => {
 });
 
 test('services that do not send messages sleep by themselves, chats never', () => {
-  const config = defaultConfig(ids());
+  const config = sampleConfig(ids());
   const after = (name: string) => config.services.find((item) => item.name === name)!.hibernateAfter;
   assert.equal(after('Slack'), 0);
   assert.equal(after('Claude'), null, 'follows the general choice');
@@ -48,7 +49,7 @@ test('services that do not send messages sleep by themselves, chats never', () =
 });
 
 test('a file of version 0.2 gets the new economy without putting unknown services to sleep', () => {
-  const old = JSON.parse(JSON.stringify(defaultConfig(ids())));
+  const old = JSON.parse(JSON.stringify(sampleConfig(ids())));
   old.settings.hibernateAfter = 0;
   delete old.settings.checkEvery;
   for (const item of old.services) item.hibernateAfter = null;
@@ -112,7 +113,7 @@ test('icons: the best picture of the site first, only from the web', () => {
 });
 
 test('a service keeps its choice of icon', () => {
-  const start = defaultConfig(ids());
+  const start = sampleConfig(ids());
   assert.equal(start.services[0]!.icon, 'site');
   assert.equal(updateService(start, start.services[0]!.id, { icon: 'initials' }).config.services[0]!.icon, 'initials');
   assert.equal(updateService(start, start.services[0]!.id, { icon: '../x' }).config.services[0]!.icon, 'site');

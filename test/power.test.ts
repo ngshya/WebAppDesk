@@ -1,7 +1,8 @@
 /** Energy saver: written before the code it checks. */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { defaultConfig, parseConfig, updateService } from '../src/core/config.js';
+import { parseConfig, updateService } from '../src/core/config.js';
+import { sampleConfig } from './sample.js';
 import type { Service } from '../src/core/model.js';
 import { readPower, savingFor, sleepTimes, type PowerState } from '../src/core/power.js';
 import { defaultSettings, parseSettings } from '../src/core/settings.js';
@@ -39,7 +40,7 @@ test('saving starts on battery, and the low level has a margin', () => {
 });
 
 test('sleep times for chats, quiet services and favorites', () => {
-  const config = defaultConfig(ids());
+  const config = sampleConfig(ids());
   const { settings } = config;
   const service = (name: string, change: Partial<Service> = {}): Service => ({ ...config.services.find((item) => item.name === name)!, ...change });
   const times = (item: Service, saving: 'normal' | 'saving' | 'low', change = {}) => sleepTimes(item, { ...settings, power: { ...settings.power, ...change } }, saving);
@@ -59,12 +60,12 @@ test('sleep times for chats, quiet services and favorites', () => {
 });
 
 test('the choices are saved, and older files get the defaults', () => {
-  const old = JSON.parse(JSON.stringify(defaultConfig(ids())));
+  const old = JSON.parse(JSON.stringify(sampleConfig(ids())));
   delete old.settings.power;
   for (const item of old.services) delete item.awakeOnBattery;
-  assert.deepEqual(parseConfig(old), defaultConfig(ids()));
+  assert.deepEqual(parseConfig(old), sampleConfig(ids()));
   const read = parseSettings({ power: { mode: 'always', sleepChatsAfter: 10, checkEvery: 5, lowLevel: 99, lowCheckEvery: 240 } }).power;
   assert.deepEqual(read, { mode: 'always', sleepChatsAfter: 10, checkEvery: 5, lowLevel: 20, lowCheckEvery: 240 });
-  const start = defaultConfig(ids());
+  const start = sampleConfig(ids());
   assert.equal(updateService(start, start.services[0]!.id, { awakeOnBattery: true }).config.services[0]!.awakeOnBattery, true);
 });

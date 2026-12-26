@@ -16,3 +16,26 @@ export function describeLoadError(code: number, name: string): string | null {
   if (code === -130 || code === -111) return 'The proxy of this computer could not be reached.';
   return `The page could not be opened (${name || code}).`;
 }
+
+/** Problems of the network, which can end by themselves. */
+const NETWORK = new Set([-7, -15, -21, -100, -101, -102, -103, -104, -105, -106, -109, -111, -118, -130, -137, -324]);
+const RETRIES_MS = [4_000, 10_000, 30_000, 60_000, 180_000];
+
+/** @returns How long to wait before trying again, or null when it would be useless. */
+export function retryDelay(code: number, tries: number): number | null {
+  return NETWORK.has(code) ? RETRIES_MS[Math.min(tries, RETRIES_MS.length - 1)]! : null;
+}
+
+const CRASH_WINDOW_MS = 10 * 60_000;
+const MAX_CRASHES = 3;
+
+/**
+ * Tells when to load again a page that has crashed.
+ *
+ * @param crashes Times of its crashes, the last one included.
+ * @returns The wait, or null when it crashes too often: trying again and again
+ *   would only use the processor.
+ */
+export function crashDelay(crashes: readonly number[], now: number): number | null {
+  return crashes.filter((time) => now - time <= CRASH_WINDOW_MS).length > MAX_CRASHES ? null : 1_500;
+}

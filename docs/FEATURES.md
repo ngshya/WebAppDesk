@@ -1,11 +1,19 @@
 # Features
 
-Status on 26 December 2026, version 0.6.2. "Tested" means covered by automatic tests on Linux.
+Status on 26 December 2026, version 0.7.0. "Tested" means covered by automatic tests on Linux.
 macOS and Windows are to be checked by hand.
 
 | Area | Feature | Status |
 |---|---|---|
 | Services | 27 ready-made services, plus any other site | Tested; all the new ones opened by hand, without signing in |
+| Services | Chosen from a list, several at once and for more than one workspace; other sites with an "Advanced" part | Tested |
+| Services | Split view: two side by side, with a line to drag | Tested |
+| Services | "Keep awake" also after a restart | Tested |
+| Services | New try by itself without network or after a crash | Tested; wake-up of the computer to be checked by hand |
+| Workspaces | Hours: outside them, silent and asleep | Tested |
+| Notifications | "Unread" list in the panel of the bell | Tested |
+| Look | Button for the address bar beside the open service, also Ctrl or Cmd+L | Tested |
+| Installation | Start at login | Written and removed on Linux by hand; to be checked on macOS |
 | Services | Edit name, initials, address and patterns; remove | Tested |
 | Services | Reorder inside a workspace by dragging | Rule tested, dragging not |
 | Services | Return to the start page after a time without use | Rule tested |
@@ -59,7 +67,7 @@ macOS and Windows are to be checked by hand.
 
 - Spotify cannot play music inside the app: it needs a copy protection that standard Electron does not have.
 - WeChat does not allow the web version for every account.
-- After a restart, services other than the last one receive messages only at the periodic checks, or once opened.
+- After a restart, services that are not on the screen and have no "Keep awake" receive messages only at the periodic checks, or once opened.
 
 ## Next
 
