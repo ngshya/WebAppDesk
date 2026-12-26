@@ -1,16 +1,22 @@
 # WebAppDesk
 
 One desktop window for your web apps, grouped in isolated workspaces.
-Version 0.3.1 has all the planned desktop features. It is not signed by Apple or Microsoft yet.
+Version 0.4.0 has all the planned desktop features. It is not signed by Apple or Microsoft yet.
 
 ## Install it
 
 Quit any copy that is already open first. Services, settings and sign-ins stay when you update.
 
-**macOS.** Double-click `Install WebAppDesk.command`. The first time macOS blocks
-the file, because it comes from the web: open System Settings, Privacy &
-Security, and choose "Open Anyway". It needs Node.js 22 or later, builds the app
-on your Mac and puts it in Applications. The app itself is then not blocked.
+**macOS.** With Node.js 22 or later, in the Terminal, inside this folder:
+
+```bash
+npm install
+npm start
+```
+
+macOS does not block it, because nothing is opened with a double click. To have
+the app in Applications with its icon, use `npm run install:mac` in place of
+`npm start`: from then on it opens like any other app.
 
 **Linux Mint, Ubuntu, Debian.** Double-click the `.deb` file.
 

@@ -16,6 +16,7 @@
     <symbol id="i-gear" viewBox="0 0 20 20"><path d="M3 6h7M14 6h3M3 14h3M10 14h7"/><circle cx="12" cy="6" r="2"/><circle cx="8" cy="14" r="2"/></symbol>
     <symbol id="i-sound" viewBox="0 0 20 20"><path d="M3 8v4h3l4 3.5v-11L6 8zM13 7.5a3.5 3.5 0 010 5M15.5 5a7 7 0 010 10"/></symbol>
     <symbol id="i-mute" viewBox="0 0 20 20"><path d="M3 8v4h3l4 3.5v-11L6 8zM13 8l4 4M17 8l-4 4"/></symbol>
+    <symbol id="i-leaf" viewBox="0 0 20 20"><path d="M4 16C3 8 8 4 16 4c0 8-4 12.5-10 10.5M4 17c1.5-4 4-6.5 7.5-8.5"/></symbol>
     <symbol id="i-hide" viewBox="0 0 20 20"><path d="M2.5 10S5.5 5 10 5s7.5 5 7.5 5-3 5-7.5 5-7.5-5-7.5-5zM4 17L16 3"/></symbol>
   </svg>
 
@@ -29,6 +30,7 @@
       <button class="tool" id="mute" aria-label="Mute all" title="Mute all"><svg><use href="#i-sound"/></svg></button>
       <button class="tool" id="settings" aria-label="Settings" title="Settings"><svg><use href="#i-gear"/></svg></button>
       <button class="tool" id="privacy" aria-label="Privacy mode" title="Privacy mode: hide everything"><svg><use href="#i-hide"/></svg></button>
+      <button id="energy" hidden><svg><use href="#i-leaf"/></svg><span></span></button>
       <button id="memory" title="Memory in use"></button>
     </div>
     <div id="edge" role="separator" aria-orientation="vertical" aria-label="Width of the bar" tabindex="0"></div>
@@ -95,6 +97,7 @@
         <label>Icon <select name="icon"><option value="site">From the site</option><option value="initials">Initials</option><option value="own">Image of this computer</option></select></label>
         <p class="hint">The icon of the site appears after you have opened and signed in to the service.</p>
         <label class="check"><input type="checkbox" name="muted"> Mute</label>
+        <label class="check"><input type="checkbox" name="awakeOnBattery"> Stay awake on battery, until the charge is low</label>
         <label class="check"><input type="checkbox" name="forceDark"> Force dark colors, for sites without a dark theme</label>
       </fieldset>
       <p class="error" role="alert"></p>

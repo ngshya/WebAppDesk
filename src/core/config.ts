@@ -13,7 +13,7 @@ const isPatternList = (value: unknown): value is string[] =>
   Array.isArray(value) && value.length <= 50 && value.every((item) => isText(item, 300));
 
 /** Values of a new service that the user can change later. */
-const SERVICE_DEFAULTS = { notify: true, scheduleId: null, muted: false, homeAfter: 0, forceDark: false, icon: 'site', used: false } as const;
+const SERVICE_DEFAULTS = { notify: true, scheduleId: null, muted: false, homeAfter: 0, forceDark: false, icon: 'site', awakeOnBattery: false, used: false } as const;
 
 /**
  * Sleep of a service at the beginning. Those known not to receive messages
@@ -90,6 +90,7 @@ function readService(item: unknown): Service | null {
     homeAfter: readMinutes(item.homeAfter, 0),
     forceDark: readBoolean(item.forceDark, false),
     icon: readChoice(item.icon, ['site', 'initials', 'own'], 'site'),
+    awakeOnBattery: readBoolean(item.awakeOnBattery, false),
     used: readBoolean(item.used, false),
   };
 }

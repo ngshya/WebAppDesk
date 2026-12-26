@@ -137,8 +137,8 @@ before(async () => {
   const service = (id: string, name: string, workspaceId: string, base: string): Service => ({
     id, name, code: id.toUpperCase(), workspaceId, startUrl: `${base}/start`,
     keep: [`${new URL(base).host}/*`], auth: [`${new URL(login).host}/*`],
-    notify: true, scheduleId: null, muted: false, hibernateAfter: null, homeAfter: 0, forceDark: false,
-    checkEvery: null, icon: 'site', used: false,
+    notify: true, scheduleId: null, muted: false, hibernateAfter: 0, homeAfter: 0, forceDark: false,
+    checkEvery: null, icon: 'site', used: false, awakeOnBattery: false,
   });
   const config: Config = {
     version: 1, activeServiceId: null, window: null, settings: defaultSettings(),
@@ -428,6 +428,41 @@ test('icons: of the site, initials, or an image of the user', async () => {
   title = '(4) Site';
   await call('reload');
   await until(state, (item) => item.status.sp?.unread === 4 && !item.status.sp.loading, 'loaded again');
+});
+
+test('energy saver: on battery chats sleep, favorites stay, low battery stops all', { timeout: 90_000 }, async () => {
+  const battery = (value: boolean) => app.evaluate(({ powerMonitor }, on) => { powerMonitor.isOnBatteryPower = () => on; }, value);
+  /** Moves the clock of the app forward, so that nobody has to wait. */
+  const skip = (minutes: number) => app.evaluate(({}, ms) => { const now = Date.now; Date.now = () => now() + ms; }, minutes * 60_000);
+  const patiently = async (wanted: (value: AppState) => boolean, what: string) => {
+    for (let tries = 0; tries < 80 && !wanted(await state()); tries += 1) await new Promise((done) => setTimeout(done, 500));
+    assert.ok(wanted(await state()), what);
+  };
+  await open('Site work');
+  await open('Site personal');
+  await battery(true);
+  await call('reportBattery', false, 0.6);
+  assert.deepEqual((await state()).power, { onBattery: true, level: 60, saving: 'saving' });
+  await ui.getByRole('button', { name: 'Energy saver is on' }).click();
+  await ui.getByText('On battery, charge 60%. The energy saver is on.').waitFor();
+  await ui.getByRole('checkbox', { name: 'Site work' }).check();
+  await ui.getByLabel('Check their messages every').selectOption({ label: '10 minutes' });
+  await ui.getByText('Below 15 minutes, checking can use more energy').waitFor();
+  await ui.locator('#settings-dialog [data-close]').click();
+  assert.equal((await state()).config.settings.power.checkEvery, 10);
+
+  // The favorite is still there after its time. Then the charge gets low.
+  await skip(20);
+  await new Promise((done) => setTimeout(done, 31_000));
+  assert.equal((await state()).status.sw?.opened, true, 'favorite awake');
+  await call('reportBattery', false, 0.15);
+  assert.equal((await state()).power.saving, 'low');
+  await patiently((value) => value.status.sw?.hibernated === true, 'everything sleeps');
+  assert.equal((await state()).status.sp?.opened, true, 'the service on the screen stays');
+  await battery(false);
+  await call('reportBattery', true, 0.16);
+  assert.equal((await state()).power.saving, 'normal');
+  await ui.locator('#energy').waitFor({ state: 'hidden' });
 });
 
 test('mute all is one click away', async () => {

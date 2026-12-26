@@ -17,6 +17,7 @@ import { decideNavigation, isSiteOf, matchesAny } from '../core/links.js';
 import { attributeMemory } from '../core/memory.js';
 import type { AppState, Command, Config, LoginRequest, MemoryReport, NotificationRecord, Result, Service } from '../core/model.js';
 import { allowsUnread, decideNotification } from '../core/notifications.js';
+import { readPower, savingFor, sleepTimes, type PowerState, type Saving } from '../core/power.js';
 import { toProxyConfig, type ProxyConfig } from '../core/proxy.js';
 import { isRecord } from '../core/read.js';
 import { isOpen } from '../core/schedule.js';
@@ -68,6 +69,12 @@ export class Desk {
   readonly #hibernated = new Map<string, { at: number; unread: number }>();
   /** Service woken up for a moment, only to look for news. One at a time. */
   #checking: string | null = null;
+  /** Last answer of the browser about the battery. */
+  #battery: { charging: boolean; level: number } | null = null;
+  #power: PowerState = { onBattery: false, level: null };
+  #saving: Saving = 'normal';
+  /** The open service, asleep because the window was hidden: it wakes up with it. */
+  #asleepWithWindow: string | null = null;
   readonly #icons: Icons;
   readonly #fetchingIcons = new Set<string>();
   readonly #checkedAt = new Map<string, number>();
@@ -96,12 +103,19 @@ export class Desk {
     nativeTheme.on('updated', () => { for (const page of this.#views.values()) void page.applyDark(); });
     window.on('resize', () => this.#layout());
     powerMonitor.on('lock-screen', () => { if (this.#config.settings.lockAfter > 0) this.lock(); });
+    // Linux gives no such warning: there the timer below is enough.
+    if (process.platform !== 'linux') {
+      powerMonitor.on('on-ac', () => this.updatePower());
+      powerMonitor.on('on-battery', () => this.updatePower());
+    }
+    for (const name of ['show', 'restore'] as const) window.on(name as 'show', () => this.#wakeWithWindow());
+    this.updatePower();
     this.#timers = [
-      setInterval(() => void this.#checkIdle(), 30_000),
+      setInterval(() => { this.updatePower(); void this.#checkIdle(); }, 30_000),
       setInterval(() => this.#checkLock(), 5_000),
       setInterval(() => void this.#checkSleeping(), 60_000),
       // Measuring costs something too: it is done often only while its panel is open.
-      setInterval(() => { if (this.window.isFocused()) void this.measure(); }, 60_000),
+      setInterval(() => { if (this.window.isFocused() && this.#saving === 'normal') void this.measure(); }, 60_000),
       setTimeout(() => void this.measure(), 8_000),
     ];
   }
@@ -145,6 +159,7 @@ export class Desk {
       privacy: this.#privacy, heldBack: this.#heldBack, locked: this.#locked, hasPin: this.#pin.exists,
       touchId: process.platform === 'darwin' && systemPreferences.canPromptTouchID(),
       downloads: this.#downloads.list(), notifications: this.#notifications, memory: this.#memory,
+      power: { ...this.#power, saving: this.#saving },
       login: this.#logins[0]?.request ?? null, find: this.#find,
       dictionaries: process.platform === 'darwin' ? [] : session.defaultSession.availableSpellCheckerLanguages,
     };
@@ -440,7 +455,10 @@ export class Desk {
     if (!page || this.#checking === serviceId) return;
     this.attach(serviceId);
     const { url, unread } = page.status;
-    if (serviceId === this.#config.activeServiceId && !this.covered && !this.#panelOpen) await this.#picture(serviceId, page);
+    if (serviceId === this.#config.activeServiceId && !this.covered && !this.#panelOpen && this.window.isVisible()) {
+      // A page that does not answer must not stop the others from sleeping.
+      await Promise.race([this.#picture(serviceId, page), new Promise((done) => setTimeout(done, 1500))]);
+    }
     // The address is always the latest, even when the picture is older.
     this.#lastViews.set(serviceId, { image: this.#lastViews.get(serviceId)?.image ?? null, url });
     // Another click may have closed it while the picture was being taken.
@@ -459,7 +477,7 @@ export class Desk {
       const service = this.#service(id);
       const hours = settings.schedules.find((item) => item.id === service?.scheduleId);
       return service && !this.#views.has(id) && shouldCheck({
-        now: now.getTime(), lastCheck: at, every: service.checkEvery ?? settings.checkEvery,
+        now: now.getTime(), lastCheck: at, every: sleepTimes(service, settings, this.#saving).checkEvery,
         notify: service.notify, open: !hours || isOpen(hours, now),
       });
     });
@@ -520,21 +538,51 @@ export class Desk {
     page.close();
   }
 
+  // ---- Energy ------------------------------------------------------------------
+
+  /** Reads the power state again and applies what changes. */
+  updatePower(): void {
+    const power = readPower(process.platform, powerMonitor.isOnBatteryPower(), this.#battery);
+    const saving = savingFor(this.#config.settings.power, power, this.#saving);
+    const changed = saving !== this.#saving || power.level !== this.#power.level || power.onBattery !== this.#power.onBattery;
+    this.#power = power;
+    this.#saving = saving;
+    if (changed) this.#publish();
+  }
+
+  reportBattery(charging: unknown, level: unknown): void {
+    if (typeof charging !== 'boolean' || typeof level !== 'number') return;
+    this.#battery = { charging, level };
+    this.updatePower();
+  }
+
+  /** Opens again the service that went to sleep while the window was hidden. */
+  #wakeWithWindow(): void {
+    const id = this.#asleepWithWindow;
+    this.#asleepWithWindow = null;
+    if (id && id === this.#config.activeServiceId && this.#hibernated.has(id)) this.select(id);
+  }
+
   async #checkIdle(): Promise<void> {
+    // While saving, a page that nobody can see is not in use, even if it is open.
+    const seen = this.#saving === 'normal' || (this.window.isVisible() && !this.window.isMinimized());
     for (const [id, page] of [...this.#views]) {
       if (id === this.#checking) continue;
       const { service } = page;
       const facts = {
         now: Date.now(), lastUse: page.lastUse,
-        active: id === this.#config.activeServiceId || this.#windows.has(id),
+        active: (seen && id === this.#config.activeServiceId) || this.#windows.has(id),
         busy: page.inCall || page.status.audible || page.status.waking || page.status.loading,
-        hibernateAfter: service.hibernateAfter ?? this.#config.settings.hibernateAfter,
+        hibernateAfter: sleepTimes(service, this.#config.settings, this.#saving).hibernateAfter,
         homeAfter: service.homeAfter,
         atStart: page.status.url === service.startUrl,
       };
       const action = idleAction(facts);
       if (!action || await page.hasUnsentText()) continue;
-      if (action === 'hibernate') await this.hibernate(id);
+      if (action === 'hibernate') {
+        if (id === this.#config.activeServiceId) this.#asleepWithWindow = id;
+        await this.hibernate(id);
+      }
       else {
         page.home();
         // Some start pages change address by themselves: wait a whole period.
@@ -920,6 +968,7 @@ export class Desk {
 
   /** Brings everything in step with new settings. */
   #refresh(): void {
+    this.updatePower();
     nativeTheme.themeSource = this.#themeSource();
     for (const own of this.#sessions.values()) applySpellcheck(own.session, this.#config.settings.spellcheck);
     for (const [id, page] of this.#views) page.service = this.#service(id) ?? page.service;

@@ -27,6 +27,7 @@ export function defaultSettings(): Settings {
     blurLastView: false,
     spellcheck: { enabled: false, languages: [] },
     askDownload: false,
+    power: { mode: 'auto', sleepChatsAfter: 15, checkEvery: 30, lowLevel: 20, lowCheckEvery: 60 },
   };
 }
 
@@ -56,6 +57,7 @@ export function parseSettings(value: unknown): Settings {
   const bar = isRecord(value.bar) ? value.bar : {};
   const filter = isRecord(value.filter) ? value.filter : {};
   const spellcheck = isRecord(value.spellcheck) ? value.spellcheck : {};
+  const power = isRecord(value.power) ? value.power : {};
   const palettes = isRecord(value.palettes) ? value.palettes : {};
   return {
     theme: readChoice(value.theme, ['system', 'light', 'dark', 'black'], base.theme),
@@ -87,5 +89,12 @@ export function parseSettings(value: unknown): Settings {
       languages: readList(spellcheck.languages, (code) => (typeof code === 'string' && /^[a-z]{2,3}(-[A-Za-z0-9]{2,8})?$/.test(code) ? code : null), 10),
     },
     askDownload: readBoolean(value.askDownload, base.askDownload),
+    power: {
+      mode: readChoice(power.mode, ['auto', 'always', 'never'], base.power.mode),
+      sleepChatsAfter: readMinutes(power.sleepChatsAfter, base.power.sleepChatsAfter),
+      checkEvery: readMinutes(power.checkEvery, base.power.checkEvery),
+      lowLevel: readNumber(power.lowLevel, 0, 50, base.power.lowLevel),
+      lowCheckEvery: readMinutes(power.lowCheckEvery, base.power.lowCheckEvery),
+    },
   };
 }

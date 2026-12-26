@@ -1,5 +1,6 @@
 /** Data model shared by the main process, the interface and the tests. */
 import type { ThemeLook } from './palettes.js';
+import type { PowerState, Saving } from './power.js';
 
 /** An isolated group of services: same cookies, sign-ins and cache. */
 export interface Workspace {
@@ -49,6 +50,8 @@ export interface Service {
   forceDark: boolean;
   /** Picture of the site, the initials, or an image of the user. */
   icon: 'site' | 'initials' | 'own';
+  /** Never asleep on battery, until the charge is low. */
+  awakeOnBattery: boolean;
   /** Opened at least once: only then is it worth checking while it sleeps. */
   used: boolean;
 }
@@ -73,6 +76,17 @@ export interface Rule {
 
 export interface BarSettings { position: 'left' | 'right' | 'top'; size: number }
 
+/** Choices of the energy saver. Times are in minutes and 0 is never. */
+export interface PowerSettings {
+  mode: 'auto' | 'always' | 'never';
+  /** Sleep of the services that otherwise stay awake. */
+  sleepChatsAfter: number;
+  checkEvery: number;
+  /** Charge, in percent, below which everything sleeps. */
+  lowLevel: number;
+  lowCheckEvery: number;
+}
+
 /** Choices that are not about a single service. */
 export interface Settings {
   theme: 'system' | 'light' | 'dark' | 'black';
@@ -96,6 +110,7 @@ export interface Settings {
   blurLastView: boolean;
   spellcheck: { enabled: boolean; languages: string[] };
   askDownload: boolean;
+  power: PowerSettings;
 }
 
 /** Everything saved on disk. It never holds cookies, passwords or messages. */
@@ -213,6 +228,7 @@ export interface AppState {
   downloads: DownloadInfo[];
   notifications: NotificationRecord[];
   memory: MemoryReport | null;
+  power: PowerState & { saving: Saving };
   login: LoginRequest | null;
   /** Result of the search in the page, or null when it is closed. */
   find: { matches: number; current: number } | null;
@@ -271,6 +287,8 @@ export interface DeskActions {
   stopFind(): Promise<void>;
   download(id: number, action: 'open' | 'show' | 'cancel' | 'forget'): Promise<void>;
   clearNotifications(): Promise<void>;
+  /** What the browser knows of the battery: Electron does not know the charge. */
+  reportBattery(charging: boolean, level: number): Promise<void>;
   answerLogin(id: number, user: string | null, password: string): Promise<void>;
   exportBackup(): Promise<Result>;
   importBackup(): Promise<Result>;

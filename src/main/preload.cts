@@ -12,7 +12,7 @@ const ACTIONS: Record<keyof DeskActions, true> = {
   addWorkspace: true, updateWorkspace: true, removeWorkspace: true, updateSettings: true,
   checkCertificate: true, hibernate: true, measure: true, chooseIcon: true, lastView: true, detach: true, attach: true,
   setPrivacy: true, lock: true, unlock: true, unlockWithTouchId: true, setPin: true, forgotPin: true,
-  find: true, stopFind: true, download: true, clearNotifications: true, answerLogin: true,
+  find: true, stopFind: true, download: true, clearNotifications: true, reportBattery: true, answerLogin: true,
   exportBackup: true, importBackup: true,
 };
 

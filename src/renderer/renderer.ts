@@ -10,7 +10,7 @@ import { makePalette } from '../core/palettes.js';
 import type { AppState, DeskApi, NotificationReason, Result, Service, Workspace } from '../core/model.js';
 import { explain } from './certificate-text.js';
 import { button, find, make, minutes } from './dom.js';
-import { drawSettings } from './settings.js';
+import { drawSettings, showTab } from './settings.js';
 
 const desk = (window as unknown as { desk: DeskApi }).desk;
 let state: AppState;
@@ -153,6 +153,12 @@ function drawBar(): void {
   mute.setAttribute('aria-pressed', String(muted));
   mute.title = muted ? 'All services are muted. Click for sound' : 'Mute all';
   find('use', mute).setAttribute('href', muted ? '#i-mute' : '#i-sound');
+  const { power } = state;
+  const energy = find('#energy');
+  energy.hidden = power.saving === 'normal';
+  find('span', energy).textContent = power.level === null ? '' : `${power.level}%`;
+  energy.title = power.saving === 'low' ? 'Energy saver: low battery, everything sleeps' : 'Energy saver is on';
+  energy.setAttribute('aria-label', energy.title);
   find('#memory').textContent = state.memory ? size(state.memory.totalKb) : '';
 }
 
@@ -389,7 +395,7 @@ function openServiceForm(service: Service | null): void {
     };
     for (const name of ['name', 'code', 'startUrl'] as const) field(name).value = service[name];
     for (const name of ['keep', 'auth'] as const) field(name).value = service[name].join('\n');
-    for (const name of ['muted', 'forceDark'] as const) field(name).checked = service[name];
+    for (const name of ['muted', 'forceDark', 'awakeOnBattery'] as const) field(name).checked = service[name];
     fill('scheduleId', [['', 'Always'], ...state.config.settings.schedules.map((item): [string, string] => [item.id, item.name])], service.scheduleId ?? '');
     fill('hibernateAfter', [['', 'Same as the others'], ...minutes(service.hibernateAfter ?? 0, 'Never')], service.hibernateAfter === null ? '' : String(service.hibernateAfter));
     fill('checkEvery', [['', 'Same as the others'], ...minutes(service.checkEvery ?? 0, 'Never')], service.checkEvery === null ? '' : String(service.checkEvery));
@@ -414,7 +420,7 @@ serviceForm.addEventListener('submit', (event) => {
     startUrl: field('startUrl').value, keep: lines(field('keep').value), auth: lines(field('auth').value),
   };
   const sent = edited === null ? desk.addService({ ...common, workspaceId: field('workspaceId').value }) : desk.updateService(edited, {
-    ...common, muted: field('muted').checked, forceDark: field('forceDark').checked,
+    ...common, muted: field('muted').checked, forceDark: field('forceDark').checked, awakeOnBattery: field('awakeOnBattery').checked,
     scheduleId: field('scheduleId').value || null, homeAfter: Number(field('homeAfter').value),
     hibernateAfter: field('hibernateAfter').value === '' ? null : Number(field('hibernateAfter').value),
     checkEvery: field('checkEvery').value === '' ? null : Number(field('checkEvery').value),
@@ -557,6 +563,7 @@ onClick('#memory', () => {
 onClick('#mute', () => desk.updateSettings({ muted: !state.config.settings.muted }));
 const openSettings = (): void => { openDialog('#settings-dialog'); drawSettings(desk, () => state); };
 onClick('#settings', openSettings);
+onClick('#energy', () => { showTab('Energy'); openSettings(); });
 onClick('#privacy', () => desk.setPrivacy(true));
 onClick('#show', () => desk.setPrivacy(false));
 onClick('#certificate', () => openDialog('#certificate-dialog'));
@@ -634,3 +641,13 @@ desk.onCommand((command) => {
   if (command.name === 'edit') openServiceForm(serviceById(command.serviceId) ?? null);
 });
 draw(await desk.getState());
+
+// The charge is known only here, by the browser (see core/power.ts).
+type Battery = EventTarget & { charging: boolean; level: number };
+const { getBattery } = navigator as Navigator & { getBattery?: () => Promise<Battery> };
+void getBattery?.call(navigator).then((battery) => {
+  const report = (): void => void desk.reportBattery(battery.charging, battery.level);
+  battery.addEventListener('chargingchange', report);
+  battery.addEventListener('levelchange', report);
+  report();
+}, () => undefined);

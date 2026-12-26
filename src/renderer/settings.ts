@@ -4,8 +4,10 @@ import { makePalette, PALETTES, type ThemeLook } from '../core/palettes.js';
 import { button, check, choice, field, find, make, minutes } from './dom.js';
 
 const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
-type Tab = 'General' | 'Colors' | 'Workspaces' | 'Notifications' | 'Privacy' | 'Resources' | 'Backup';
+type Tab = 'General' | 'Colors' | 'Workspaces' | 'Notifications' | 'Privacy' | 'Resources' | 'Energy' | 'Backup';
 let open: Tab = 'General';
+/** Chooses the tab shown the next time the panel is drawn. */
+export const showTab = (tab: Tab): void => { open = tab; };
 
 /**
  * Draws the panel.
@@ -78,11 +80,45 @@ export function drawSettings(desk: DeskApi, getState: () => AppState): void {
         for (const service of now.config.services) if (service.id !== now.config.activeServiceId) await desk.hibernate(service.id);
       }),
     ],
+    Energy: energy,
     Backup: () => [
       make('p', '', 'The backup holds workspaces, services and settings. It never holds sign-ins, messages, the PIN or passwords.'),
       make('div', 'line', button('Save a backup', () => report(desk.exportBackup(), false)), button('Restore a backup', () => report(desk.importBackup()))),
     ],
   };
+
+  function energy(): HTMLElement[] {
+    const { power } = settings;
+    const change = (part: Partial<Settings['power']>, structure = false): Promise<void> => {
+      Object.assign(power, part);
+      return save({ power }, structure);
+    };
+    const pick = (text: string, key: 'sleepChatsAfter' | 'checkEvery' | 'lowCheckEvery'): HTMLElement =>
+      row(text, choice(text, minutes(power[key], 'Never'), String(power[key]), (value) => change({ [key]: Number(value) }, true)));
+    const { onBattery, level, saving } = state.power;
+    const charge = level === null ? 'charge unknown' : `charge ${level}%`;
+    const list = [
+      make('p', '', `${onBattery ? 'On battery' : 'Plugged in'}, ${charge}. The energy saver is ${{ normal: 'off', saving: 'on', low: 'on, with low battery' }[saving]}.`),
+      row('Energy saver', choice('Energy saver', [['auto', 'Automatic, on battery'], ['always', 'Always'], ['never', 'Never']], power.mode, (value) => change({ mode: value as Settings['power']['mode'] }, true))),
+    ];
+    if (power.mode === 'never') return list;
+    const levels = [...new Set([5, 10, 15, 20, 25, 30, 40, 50, ...(power.lowLevel ? [power.lowLevel] : [])])].sort((a, b) => a - b);
+    // A page that starts again costs more than one that waits.
+    const costly = [power.checkEvery, power.lowLevel ? power.lowCheckEvery : 0].some((value) => value > 0 && value < 15);
+    return [...list,
+      make('p', 'hint', 'Services without messages sleep after 5 minutes. Calls, sound and unsent text are never interrupted.'),
+      pick('Chats and mail sleep after', 'sleepChatsAfter'),
+      pick('Check their messages every', 'checkEvery'),
+      costly && make('p', 'hint', 'Below 15 minutes, checking can use more energy than leaving the service open.'),
+      make('h3', '', 'Always awake on battery'),
+      ...state.config.services.filter((service) => service.hibernateAfter === 0 || service.awakeOnBattery).map((service) =>
+        check(service.name, service.awakeOnBattery, (awakeOnBattery) => report(desk.updateService(service.id, { awakeOnBattery }), false))),
+      make('h3', '', 'Low battery'),
+      row('Everything sleeps below', choice('Everything sleeps below', [['0', 'Never'], ...levels.map((value): [string, string] => [String(value), `${value}%`])], String(power.lowLevel), (value) => change({ lowLevel: Number(value) }, true))),
+      power.lowLevel > 0 && pick('Then check messages every', 'lowCheckEvery'),
+      level === null && onBattery && make('p', 'hint', 'This computer does not say its charge, so this part cannot start.'),
+    ].filter((item): item is HTMLElement => Boolean(item));
+  }
 
   /** Ready palettes and a free color for one theme. */
   function palettes(look: ThemeLook): HTMLElement[] {

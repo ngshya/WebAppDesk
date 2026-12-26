@@ -45,3 +45,9 @@ Newest last. Do not rewrite an old one: add a new one that replaces it.
 | 39 | 2026-12-26 | On macOS the app is built on the user's own Mac | Without a paid Apple account, a downloaded app is blocked by macOS. One made on the same Mac is not |
 | 40 | 2026-12-26 | Packages are made only with tools of the system and of the Electron project | Nothing unknown takes part in what signs or builds the app |
 | 41 | 2026-12-26 | Cookie encryption stays off in the packages for now | Without a stable signature macOS would ask for the keychain password at every update |
+| 42 | 2026-12-26 | No installer to double-click on macOS. Limits decision 39 | macOS blocks a file that comes from the web. The same steps from the Terminal are not blocked |
+| 43 | 2026-12-26 | The charge comes from the browser, the rest from Electron | Electron does not know the charge. The browser says "charging, 100%" when it knows nothing: on battery, that answer counts as unknown |
+| 44 | 2026-12-26 | On macOS and Windows only Electron says if the computer is on battery | A Mac plugged in can hold the charge at 80% without charging: it must not look like a battery |
+| 45 | 2026-12-26 | Low battery is left 5 points above the limit | Without a margin the app would swing between two states |
+| 46 | 2026-12-26 | While saving, the open service sleeps too if the window is hidden, and wakes up with it | Nobody is looking at it |
+| 47 | 2026-12-26 | Animations of the sites are not touched | There is no safe way to slow them down without breaking some sites |

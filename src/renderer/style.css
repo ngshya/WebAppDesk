@@ -55,6 +55,8 @@ nav { grid-area: nav; position: relative; background: linear-gradient(165deg, va
 .tool svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 .tool[data-count]::after { content: attr(data-count); position: absolute; top: -2px; right: -2px; background: var(--pop); color: var(--on-pop); border-radius: 8px; font-size: 10px; font-weight: 700; padding: 0 4px; line-height: 15px; }
 #tools [aria-pressed=true] { background: var(--pop); color: var(--on-pop); }
+#energy { display: flex; align-items: center; gap: 3px; font-size: 12px; padding: 5px 6px; color: var(--pop); }
+#energy svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 #memory { font-size: 12px; padding: 5px 6px; color: var(--nav-muted); }
 #memory:empty { display: none; }
 #edge { position: absolute; top: 0; bottom: 0; width: 7px; cursor: col-resize; touch-action: none; }

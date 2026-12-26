@@ -17,7 +17,7 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const ASSETS = join(ROOT, '..', '..', 'assets');
 const PRIVACY_SHORTCUT = 'CommandOrControl+Alt+Shift+P';
 /** What can be asked while the app is locked. */
-const WHILE_LOCKED: ReadonlySet<string> = new Set(['getState', 'setPanelOpen', 'unlock', 'unlockWithTouchId', 'forgotPin']);
+const WHILE_LOCKED: ReadonlySet<string> = new Set(['getState', 'setPanelOpen', 'unlock', 'unlockWithTouchId', 'forgotPin', 'reportBattery']);
 const TYPES: Record<string, string> = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript' };
 /** The interface loads only its own files and talks to no site at all. */
 const CSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
@@ -71,6 +71,7 @@ function connectBridge(desk: Desk, window: BrowserWindow): void {
     find: (text, forward) => desk.find(text, forward),
     stopFind: () => desk.stopFind(),
     download: (id, action) => desk.download(id, action),
+    reportBattery: (charging, level) => desk.reportBattery(charging, level),
     clearNotifications: () => desk.clearNotifications(),
     answerLogin: (id, user, password) => desk.answerLogin(id, user, password),
     exportBackup: () => desk.exportBackup(),
@@ -116,6 +117,9 @@ function createWindow(): Desk {
     webPreferences: {
       preload: join(ROOT, 'main', 'preload.cjs'),
       sandbox: true, contextIsolation: true, nodeIntegration: false, spellcheck: false,
+      // A hidden window gets no news of the battery. The interface is idle
+      // anyway: this does not concern the pages of the services.
+      backgroundThrottling: false,
     },
   });
   const desk = new Desk(window, configPath, config);

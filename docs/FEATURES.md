@@ -1,6 +1,6 @@
 # Features
 
-Status on 26 December 2026, version 0.3.1. "Tested" means covered by automatic tests on Linux.
+Status on 26 December 2026, version 0.4.0. "Tested" means covered by automatic tests on Linux.
 macOS and Windows are to be checked by hand.
 
 | Area | Feature | Status |
@@ -19,6 +19,7 @@ macOS and Windows are to be checked by hand.
 | Resources | Real memory and processor use, total and per service, and whether the graphics card is used | Tested on Linux; on macOS only the reading of the numbers |
 | Resources | Sleeping services checked for news from time to time | Tested by hand from the menu; the timer only as a rule |
 | Resources | Hibernation by hand or after a time, last view until the page is complete | Tested; the timer only as a rule |
+| Energy | Energy saver on battery, times and lowest charge chosen by the user, favorites always awake | Tested with a simulated battery; to be checked on a laptop |
 | Notifications | On or off per service, hours per weekday | Tested |
 | Notifications | Filter by words, for all services or one | Tested |
 | Notifications | List with the reason of each decision | Tested |
@@ -34,7 +35,7 @@ macOS and Windows are to be checked by hand.
 | Look | 13 palettes and free colors, separate for light, dark and black | Tested |
 | Sound | Mute everything from the bar, or one service | Tested |
 | Calls | Microphone, camera and screen sharing on request | Refusals tested, real calls not |
-| Installation | `.deb` for Linux, installer for macOS | `.deb` installed and opened; macOS tested only with stand-ins |
+| Installation | `.deb` for Linux; from the Terminal on macOS | `.deb` installed and opened; copy to Applications on macOS tested only with stand-ins |
 
 ## Known limits
 
@@ -54,7 +55,6 @@ macOS and Windows are to be checked by hand.
 
 ## Next
 
-0. Energy saver on battery: proposed, to be approved. The user chooses how often to check messages, and below which level everything sleeps.
 1. Signed packages with automatic updates, and an installer for Windows.
 2. Split view, sync of the settings between computers.
 3. Mobile.
