@@ -36,22 +36,21 @@ About 15 minutes later the release is on GitHub, with its tag, its notes and:
 
 | File | For |
 |---|---|
-| `WebAppDesk-X.Y.Z-mac-arm64.zip` | Mac with Apple chip |
+| `WebAppDesk-X.Y.Z-windows-x64-setup.exe` | Windows 10 and 11 |
+| `WebAppDesk-X.Y.Z-mac-arm64.dmg` | Mac with Apple chip |
+| `WebAppDesk-X.Y.Z-mac-x64.dmg` | Mac with Intel processor |
 | `webappdesk_X.Y.Z_amd64.deb` | Linux Mint, Ubuntu, Debian |
+| `WebAppDesk-X.Y.Z-mac-*.zip` | `npm run update` on a Mac |
 | `SHA256SUMS` | Checks that a download is whole |
 
 Which number: `patch` for repairs, `minor` for something new, `major` when old
 settings can no longer be read.
 
-## Install it
+The release is made when the pull request is **merged**, not when it is opened.
+Every pull request to `main` needs a new version, so every merge makes a release.
+If a file is missing, nothing is published.
 
-```bash
-npm run update
-```
-
-It needs `gh`, signed in once with `gh auth login`. On a Mac do not open the zip
-downloaded with a browser: without a paid Apple account macOS blocks it. This
-command takes the same file without the browser, and checks its sum.
+How to install it: [INSTALL.md](INSTALL.md).
 
 ## If something goes wrong
 
@@ -59,24 +58,16 @@ command takes the same file without the browser, and checks its sum.
 - **The release fails after the merge.** For a passing problem, use "Re-run failed jobs". Otherwise repair on `develop` and merge again: the version is still free, because the tag is made last.
 - **A released version is broken.** Do not change it. Open `hotfix/name` from `main`, repair, raise the patch number, open a pull request to `main`, then merge `main` into `develop`.
 
-## First time on GitHub
+## Settings on GitHub
 
-1. Create an empty private repository, without README, license or .gitignore.
-2. In the folder of the project:
+To do once, by hand:
 
-   ```bash
-   git remote add origin git@github.com:OWNER/webappdesk.git
-   git push -u origin develop
-   git push origin main
-   ```
-
-   The push of `main` publishes the first release. It is the only time that `main` is pushed by hand.
-3. Settings, General: make `develop` the default branch, and leave only "Allow merge commits".
-4. Settings, Rules: for `main`, require a pull request and the checks "Ready for main", "Linux" and "macOS", and forbid force pushes. On a private repository this needs GitHub Pro. Without it nothing stops a push to `main`: it is up to who works on it.
+1. Settings, General: make `develop` the default branch, and leave only "Allow merge commits".
+2. Settings, Rules: for `main`, require a pull request and the checks "Ready for main", "Linux", "macOS" and "Windows", and forbid force pushes. On a private repository this needs GitHub Pro. Without it nothing stops a push to `main`: it is up to who works on it.
 
 ## What it costs
 
 Public repositories pay nothing. For private ones GitHub Free includes 12 dollars
 of machine time a month (December 2026): a minute of Linux costs 0.006, one of
-macOS 0.062. That is why macOS is used only for pull requests to `main` and for
-releases.
+macOS 0.062, and Windows is in between. That is why macOS and Windows are used
+only for pull requests to `main` and for releases.

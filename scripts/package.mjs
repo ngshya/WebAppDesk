@@ -6,12 +6,14 @@
  *   node scripts/package.mjs --zip      macOS: also packs it for a release
  *   node scripts/package.mjs --dmg      macOS: also makes a disk image
  *   node scripts/package.mjs --deb      Linux: also makes a .deb package
+ *   node scripts/package.mjs --setup    Windows: also makes the installer
  *
- * Only tools already in the system are used: codesign, ditto and hdiutil on
- * macOS, dpkg-deb on Linux.
+ * With --arch=x64 or --arch=arm64 a Mac builds also for the other kind of Mac.
+ * Only tools of the system are used: codesign, ditto and hdiutil on macOS,
+ * dpkg-deb on Linux. Windows has none: its installer is made with NSIS.
  */
 import { execFileSync } from 'node:child_process';
-import { chmodSync, cpSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { flipFuses, FuseV1Options, FuseVersion } from '@electron/fuses';
@@ -90,7 +92,7 @@ function makeDmg(folder) {
   run('ditto', [join(folder, `${NAME}.app`), join(stage, `${NAME}.app`)]);
   // The usual window: drag the app on the folder.
   symlinkSync('/Applications', join(stage, 'Applications'));
-  const file = join(OUT, `${NAME}-${version}-${arch}.dmg`);
+  const file = join(OUT, `${NAME}-${version}-mac-${arch}.dmg`);
   run('hdiutil', ['create', '-volname', NAME, '-srcfolder', stage, '-ov', '-format', 'UDZO', file]);
   rmSync(stage, { recursive: true, force: true });
   return file;
@@ -135,6 +137,17 @@ Description: ${description}
   return file;
 }
 
+// ---- Windows -----------------------------------------------------------------
+
+/** Makes an installer for one user, which asks for no administrator. */
+function makeSetup(folder) {
+  const usual = join(process.env['ProgramFiles(x86)'] ?? '', 'NSIS', 'makensis.exe');
+  const file = join(OUT, `${NAME}-${version}-windows-${arch}-setup.exe`);
+  const values = { VERSION: version, SOURCE: folder, OUTPUT: file, ICON: join(ROOT, 'assets', 'icon.ico'), APP_ID: BUNDLE_ID };
+  run(existsSync(usual) ? usual : 'makensis', ['-V2', '-WX', ...Object.entries(values).map(([name, value]) => `-D${name}=${value}`), join(ROOT, 'scripts', 'installer.nsi')]);
+  return file;
+}
+
 const { folder, program } = await buildApp();
 const results = [program];
 if (platform === 'darwin' && process.platform === 'darwin') {
@@ -146,4 +159,5 @@ if (platform === 'darwin' && process.platform === 'darwin') {
   console.warn('Not signed: an app for macOS must be signed on a Mac before it can be opened.');
 }
 if (platform === 'linux' && has('deb')) results.push(makeDeb(folder));
+if (platform === 'win32' && has('setup')) results.push(makeSetup(folder));
 console.log(`\nDone:\n${results.join('\n')}`);

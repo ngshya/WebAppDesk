@@ -13,14 +13,21 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { installMac, NAME } from './install-mac.mjs';
-import { compareVersions } from './release-rules.mjs';
+import { compareVersions, updateFile } from './release-rules.mjs';
 
 const isMac = process.platform === 'darwin';
+const isWindows = process.platform === 'win32';
+/** Named, so that it works also from a copy of the project without git. */
+const REPOSITORY = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).repository.replace('github:', '');
 const read = (command, args) => execFileSync(command, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
 const run = (command, args) => execFileSync(command, args, { stdio: 'inherit' });
 
 function installedVersion() {
   try {
+    if (isWindows) {
+      // Written by the installer. A line is, for example, `DisplayVersion    REG_SZ    1.2.3`.
+      return /REG_SZ\s+(\S+)/.exec(read('reg', ['query', `HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\${NAME}`, '/v', 'DisplayVersion']))?.[1] ?? null;
+    }
     return isMac ? read('defaults', ['read', `/Applications/${NAME}.app/Contents/Info`, 'CFBundleShortVersionString'])
       : read('dpkg-query', ['-W', '-f=${Version}', 'webappdesk']);
   } catch {
@@ -36,10 +43,10 @@ function checkSum(folder, file) {
 }
 
 function update() {
-  if (!isMac && process.platform !== 'linux') throw new Error('There is no installer for this system yet.');
+  if (!updateFile('0.0.0', process.platform, process.arch)) throw new Error('There is no installer for this system yet.');
   let tag;
   try {
-    tag = JSON.parse(read('gh', ['release', 'view', '--json', 'tagName'])).tagName;
+    tag = JSON.parse(read('gh', ['release', 'view', '--repo', REPOSITORY, '--json', 'tagName'])).tagName;
   } catch (error) {
     throw new Error(error.code === 'ENOENT' ? 'Install the GitHub command line first: https://cli.github.com' : `GitHub did not answer. Try \`gh auth login\`.\n${error.stderr ?? ''}`);
   }
@@ -50,17 +57,20 @@ function update() {
     return;
   }
 
-  const file = isMac ? `${NAME}-${version}-mac-${process.arch}.zip` : `webappdesk_${version}_${{ x64: 'amd64', arm64: 'arm64' }[process.arch]}.deb`;
+  const file = updateFile(version, process.platform, process.arch);
   const folder = mkdtempSync(join(tmpdir(), 'webappdesk-'));
   try {
     console.log(`Downloading ${file}`);
-    run('gh', ['release', 'download', tag, '--dir', folder, '--pattern', file, '--pattern', 'SHA256SUMS']);
+    run('gh', ['release', 'download', tag, '--repo', REPOSITORY, '--dir', folder, '--pattern', file, '--pattern', 'SHA256SUMS']);
     checkSum(folder, file);
     if (isMac) {
       run('ditto', ['-x', '-k', join(folder, file), folder]);
       const app = join(folder, `${NAME}.app`);
       run('codesign', ['--verify', '--deep', '--strict', app]);
       console.log(`Installed in ${installMac(app)}`);
+    } else if (isWindows) {
+      // It closes the app by itself, and asks nothing.
+      run(join(folder, file), ['/S']);
     } else {
       // The system asks for the password: the app never sees it.
       run('sudo', ['apt-get', 'install', '--yes', join(folder, file)]);

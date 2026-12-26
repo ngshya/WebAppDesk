@@ -1,8 +1,10 @@
 # To do
 
 - [ ] Tell in the app when a new release is out.
-- [ ] Make the app tests on macOS compulsory, once they have passed there.
-- [ ] Signed packages for macOS (paid Apple account), installer for Windows, cookie encryption.
+- [ ] Make the app tests on macOS compulsory, once they have passed there, and run them on Windows.
+- [ ] Signed packages for macOS (paid Apple account) and Windows (certificate), cookie encryption.
+- [ ] Language of the interface, chosen by the user among the main ones of the world. English stays the default. Code, comments and documents stay in English.
+- [ ] Packages for other Linux distributions, and for Linux on ARM.
 
 ## Not now
 

@@ -14,6 +14,7 @@ macOS and Windows are to be checked by hand.
 | Notifications | "Unread" list in the panel of the bell | Tested |
 | Look | Button for the address bar beside the open service, also Ctrl or Cmd+L | Tested |
 | Installation | Releases on GitHub, installed with `npm run update` | Tested with a simulated release on Linux; to be tried on GitHub and on macOS |
+| Installation | Installers for Windows, macOS (Apple and Intel) and Linux Mint, Ubuntu, Debian in each release | Installed, opened and removed by the checks on GitHub; the warnings of macOS and Windows, only by hand |
 | Installation | Start at login | Written and removed on Linux by hand; to be checked on macOS |
 | Home | What to read, favorites (one service or a pair side by side), memory and hours; shown at start, if wanted | Tested |
 | Services | Edit name, initials, address and patterns; remove | Tested |
@@ -54,7 +55,7 @@ macOS and Windows are to be checked by hand.
 | Sound | A service that plays sound is never put to sleep by the app | Tested with real sound |
 | Sound | Mute everything from the settings, or one service | Tested through do not disturb |
 | Calls | Microphone, camera and screen sharing on request | Refusals tested, real calls not |
-| Installation | `.deb` for Linux; from the Terminal on macOS | `.deb` installed and opened; copy to Applications on macOS tested only with stand-ins |
+| Installation | `npm run install:mac` puts a local build in Applications | Tested only with stand-ins |
 
 ## Known limits
 

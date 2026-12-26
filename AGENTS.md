@@ -1,6 +1,6 @@
 # WebAppDesk: guide for agents and contributors
 
-A desktop app (Electron and TypeScript) for macOS, Linux and, later, Windows. It
+A desktop app (Electron and TypeScript) for macOS, Linux and Windows. It
 hosts web apps such as WhatsApp, Teams or Claude in one window, grouped in
 workspaces with separate sign-ins.
 
@@ -23,7 +23,9 @@ Node.js 22 (see `.nvmrc`).
 | `npm start` | Builds and opens the app |
 | `npm test` | Rules, in a few seconds |
 | `npm run test:e2e` | The real app with small local sites, in about 4 minutes |
-| `npm run package:deb`, `package:zip`, `install:mac` | Packages, and installation on this Mac |
+| `npm run package:deb`, `package:mac`, `package:setup` | Packages for Linux, macOS and Windows |
+| `npm run install:mac` | Builds the app and installs it on this Mac |
+| `npm run smoke -- <program>` | Opens a packaged app and asks it to quit |
 | `npm run release:check` | Tells what is missing for a release |
 | `npm run update` | Installs the last release from GitHub |
 
@@ -39,7 +41,7 @@ user: the sandbox of the browser never starts as root.
 | `src/renderer` | The interface. It draws the state and sends requests; it decides nothing |
 | `test`, `test/e2e` | Tests of the rules, and of the real app |
 | `scripts` | Packages, releases and updates |
-| `docs` | [Features](docs/FEATURES.md), [decisions](docs/DECISIONS.md), [security](docs/SECURITY.md), [to do](docs/TODO.md) |
+| `docs` | [Features](docs/FEATURES.md), [decisions](docs/DECISIONS.md), [security](docs/SECURITY.md), [to do](docs/TODO.md), [installation](docs/INSTALL.md) |
 
 An action of the interface exists in four places: `DeskActions` in
 `core/model.ts`, `main/preload.cts`, `main/main.ts` and `main/desk.ts`. The
@@ -50,7 +52,7 @@ compiler complains when one is missing.
 1. Read `docs/DECISIONS.md` and `docs/FEATURES.md` before a change, and update them in the same commit. Decisions are never rewritten: a new row says which one it replaces.
 2. Write the test first. A rule that can live in `src/core` goes there, without importing Electron.
 3. Comment every module, exported function and step that is not obvious. Say why, not what.
-4. The interface, the code and the documents are in simple English.
+4. The interface, the code, the comments, the documents and the commits are in simple English.
 5. No dependency at run time. Think twice before one for development too.
 6. Settings saved by older versions must keep working: each new field needs a default when it is read, and a test with an old file.
 7. Add what the user will notice to `CHANGELOG.md`, under "Unreleased".

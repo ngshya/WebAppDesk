@@ -93,3 +93,8 @@ Newest last. Do not rewrite an old one: add a new one that replaces it.
 | 87 | 2026-12-26 | Work on `develop`; a merge into `main` publishes the version in package.json | Asked by the user. The version and its notes are checked before the merge, and the tag is made last: a failed release leaves nothing behind |
 | 88 | 2026-12-26 | The release publishes the same files that its checks have built | What was tried is what is installed |
 | 89 | 2026-12-26 | `npm run update` downloads with `gh` | It works with a private repository, and a file that does not come from a browser is not blocked by macOS |
+| 90 | 2026-12-26 | Windows installer made with NSIS, for one user and without administrator. Limits decision 40 | Windows has no tool of its own to make one. NSIS is open and well known, and many company computers give no administrator rights |
+| 91 | 2026-12-26 | Each release has files to double-click for macOS too, for Apple and Intel. Replaces 42 | Asked by the user. macOS stops the app the first time, but the user can allow it: the steps are in INSTALL.md |
+| 92 | 2026-12-26 | `--quit` closes the open app | The Windows installer must replace files in use. Closing the window only hides the app, and ending it by force could lose data |
+| 93 | 2026-12-26 | Every package is opened before it is published | The app tests use the code before it is packed: a package that does not start would go unnoticed |
+| 94 | 2026-12-26 | On Windows the app completes its own shortcut in the Start menu | Without its identity there, Windows shows no notifications |

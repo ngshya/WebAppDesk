@@ -35,6 +35,7 @@ The sites are treated as untrusted: one of them could be attacked or show hostil
 
 - Only the last job of a release can write in the repository. All the others can only read.
 - Actions of GitHub are pinned to a commit, and libraries to the lock file. Dependabot proposes the updates.
+- The Windows installer writes only in the folders and settings of the present user.
 - `npm run update` compares each file with `SHA256SUMS`. This finds a broken download, not a stolen GitHub account: for that, signed packages are needed.
 
 ## Before giving the app to others

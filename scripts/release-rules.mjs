@@ -39,3 +39,52 @@ export function checkRelease({ version, tags, changelog }) {
   else if (!section.text) problems.push(`The section of ${version} in CHANGELOG.md is empty.`);
   return problems;
 }
+
+/**
+ * Files of a release that people install, by system. The packages, the updates
+ * and the page of the release all take the names from here.
+ */
+export function releaseFiles(version) {
+  return [
+    { file: `WebAppDesk-${version}-windows-x64-setup.exe`, system: 'Windows 10 and 11' },
+    { file: `WebAppDesk-${version}-mac-arm64.dmg`, system: 'Mac with Apple chip (M1 or later)' },
+    { file: `WebAppDesk-${version}-mac-x64.dmg`, system: 'Mac with Intel processor' },
+    { file: `webappdesk_${version}_amd64.deb`, system: 'Linux Mint, Ubuntu, Debian' },
+    { file: `WebAppDesk-${version}-mac-arm64.zip`, system: 'Used by `npm run update` on a Mac with Apple chip' },
+    { file: `WebAppDesk-${version}-mac-x64.zip`, system: 'Used by `npm run update` on a Mac with Intel processor' },
+  ];
+}
+
+/** @returns The file that `npm run update` installs on this computer, or null when there is none. */
+export function updateFile(version, platform, arch) {
+  if (platform === 'darwin' && ['arm64', 'x64'].includes(arch)) return `WebAppDesk-${version}-mac-${arch}.zip`;
+  if (platform === 'linux' && arch === 'x64') return `webappdesk_${version}_amd64.deb`;
+  // Windows on ARM runs programs made for x64.
+  if (platform === 'win32' && ['arm64', 'x64'].includes(arch)) return `WebAppDesk-${version}-windows-x64-setup.exe`;
+  return null;
+}
+
+/** @returns What is wrong with the files built for a release. Empty is good. */
+export function checkFiles(version, present) {
+  const wanted = releaseFiles(version).map((item) => item.file);
+  return [
+    ...wanted.filter((file) => !present.includes(file)).map((file) => `${file} is missing.`),
+    ...present.filter((file) => !wanted.includes(file)).map((file) => `${file} does not belong to this release.`),
+  ];
+}
+
+/** Text of the page of a release: what is new, and which file to take. */
+export function releaseNotes({ version, changelog, repository }) {
+  const rows = releaseFiles(version).map(({ file, system }) => `| ${system} | \`${file}\` |`);
+  return `${changelogSection(changelog, version) ?? ''}
+
+## Which file
+
+| For | File |
+|---|---|
+${rows.join('\n')}
+
+The app is not signed by Apple or Microsoft: the first time, the system asks for one more step.
+See [how to install it](https://github.com/${repository}/blob/v${version}/docs/INSTALL.md).
+`;
+}

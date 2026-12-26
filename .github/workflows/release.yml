@@ -71,5 +71,6 @@ jobs:
           VERSION: ${{ needs.prepare.outputs.version }}
         run: |
           node scripts/release.mjs notes > notes.md
+          node scripts/release.mjs files files
           (cd files && sha256sum -- * > SHA256SUMS && cat SHA256SUMS)
           gh release create "v$VERSION" files/* --target "$GITHUB_SHA" --title "WebAppDesk $VERSION" --notes-file notes.md

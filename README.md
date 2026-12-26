@@ -1,25 +1,23 @@
 # WebAppDesk
 
 One desktop window for your web apps, grouped in isolated workspaces.
-It is not signed by Apple or Microsoft yet.
+It runs on Windows, macOS and Linux.
 
 ## Install it
 
-Services, settings and sign-ins stay when you update.
+Take the file for your system from the
+[last release](https://github.com/ngshya/WebAppDesk/releases/latest):
 
-With Node.js 22, git and the [GitHub command line](https://cli.github.com),
-on macOS and on Linux Mint, Ubuntu or Debian:
+| System | File |
+|---|---|
+| Windows 10 and 11 | `WebAppDesk-X.Y.Z-windows-x64-setup.exe` |
+| Mac with Apple chip (M1 or later) | `WebAppDesk-X.Y.Z-mac-arm64.dmg` |
+| Mac with Intel processor | `WebAppDesk-X.Y.Z-mac-x64.dmg` |
+| Linux Mint, Ubuntu, Debian | `webappdesk_X.Y.Z_amd64.deb` |
 
-```bash
-gh auth login                  # only the first time
-gh repo clone OWNER/webappdesk
-cd webappdesk
-npm run update
-```
-
-Use `npm run update` again for each new version. There is no installer for
-Windows yet, and the Mac version is for Apple chips. On other Macs, build it:
-`npm ci && npm run install:mac`.
+The app is not signed by Apple or Microsoft yet, so the first time the system
+asks for one more step. **[The installation guide](docs/INSTALL.md)** has every
+step, also to update and remove it.
 
 ## Work on it
 
@@ -29,7 +27,7 @@ npm ci
 npm start
 ```
 
-All the work happens on `develop`. Merging it into `main` publishes a release:
+All the work happens on `develop`. Merging a pull request into `main` publishes a release:
 see [docs/RELEASING.md](docs/RELEASING.md). Rules for people and agents are in
 [AGENTS.md](AGENTS.md).
 
@@ -45,7 +43,8 @@ settings and allow WebAppDesk. With `npm start` on macOS its name is Electron.
 | `npm start` | Builds and opens the app |
 | `npm run install:mac` | Builds the app and puts it in Applications |
 | `npm run update` | Installs the last release from GitHub |
-| `npm run package:dmg` | macOS: makes a disk image |
+| `npm run package:mac` | macOS: makes the disk image and the zip |
+| `npm run package:setup` | Windows: makes the installer. Needs [NSIS](https://nsis.sourceforge.io) |
 | `npm run package:deb` | Linux: makes the package |
 | `npm test` | Tests the rules, in a few seconds |
 | `npm run test:e2e` | Tests the real app with local sites. Needs `openssl`. Do not run as root |
@@ -69,7 +68,7 @@ from zero, quit the app and delete the folder: you will be signed out everywhere
 | `src/main` | Window, pages, sessions and the bridge |
 | `src/renderer` | The interface |
 | `test` | Tests of the rules, and `test/e2e` for the real app |
-| `docs` | [Features](docs/FEATURES.md), [decisions](docs/DECISIONS.md), [security](docs/SECURITY.md), [releases](docs/RELEASING.md) |
+| `docs` | [Features](docs/FEATURES.md), [decisions](docs/DECISIONS.md), [security](docs/SECURITY.md), [installation](docs/INSTALL.md), [releases](docs/RELEASING.md) |
 | `.github` | Checks and releases on GitHub |
 
 ## Shortcuts

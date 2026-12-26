@@ -11,6 +11,7 @@ import { loadConfig } from '../core/store.js';
 import { resolveUiFile, UI_PAGE, UI_SCHEME } from '../core/ui-files.js';
 import { Desk } from './desk.js';
 import { buildFavoriteMenu, buildMenu, buildQuietMenu, buildServiceMenu, buildTrayMenu, buildWorkspaceMenu } from './menu.js';
+import { introduceToWindows } from './windows-identity.js';
 
 /** Folder with the compiled `main`, `core` and `renderer`. */
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -18,6 +19,8 @@ const ASSETS = join(ROOT, '..', '..', 'assets');
 const PRIVACY_SHORTCUT = 'CommandOrControl+Alt+Shift+P';
 /** What can be asked while the app is locked. */
 const WHILE_LOCKED: ReadonlySet<string> = new Set(['getState', 'setPanelOpen', 'unlock', 'unlockWithTouchId', 'forgotPin', 'reportBattery']);
+/** Asks the open app to quit. The installer uses it: closing the window is not enough. */
+const QUIT = '--quit';
 const TYPES: Record<string, string> = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript' };
 /** The interface loads only its own files and talks to no site at all. */
 const CSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
@@ -181,7 +184,7 @@ function createWindow(): Desk {
   });
   window.on('closed', () => app.quit());
   app.on('activate', () => desk.show());
-  app.on('second-instance', () => desk.show());
+  app.on('second-instance', (_event, args) => (args.includes(QUIT) ? app.quit() : desk.show()));
 
   void window.loadURL(UI_PAGE);
   return desk;
@@ -204,9 +207,11 @@ process.on('uncaughtException', logError);
 process.on('unhandledRejection', logError);
 
 // Two copies would write the same files at the same time.
-if (!app.requestSingleInstanceLock()) {
+// With --quit there is nothing to open, also when no other copy is running.
+if (!app.requestSingleInstanceLock() || process.argv.includes(QUIT)) {
   app.quit();
 } else {
+  introduceToWindows();
   // Less memory: Chromium keeps an empty process ready for the next page.
   app.commandLine.appendSwitch('disable-features', 'SpareRendererForSitePerProcess');
   // More files of the sites on disk, for each workspace: they wake up sooner.

@@ -5,6 +5,14 @@ What changes for who uses the app. Versions are numbered as in
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-26
+
+### Added
+- Installer for Windows, which needs no administrator.
+- Disk images for macOS, for Apple chips and Intel processors.
+- `npm run update` works on Windows too.
+- Installation guide for each system.
+
 ## [0.8.5] - 2026-12-26
 
 ### Added

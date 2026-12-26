@@ -1,7 +1,7 @@
 /** Rules of the releases: written before the code they check. */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { changelogSection, checkRelease, newestVersion } from './release-rules.mjs';
+import { changelogSection, checkFiles, checkRelease, newestVersion, releaseFiles, releaseNotes, updateFile } from './release-rules.mjs';
 
 const changelog = `# Changelog
 
@@ -36,4 +36,27 @@ test('a release needs a higher version and its own notes', () => {
   assert.match(checkRelease({ version: '1.11', tags: [], changelog })[0], /number/);
   assert.match(checkRelease({ version: '1.10.0', tags: [], changelog: '## [1.10.0] - soon\n\n- x' })[0], /date/);
   assert.match(checkRelease({ version: '1.10.0', tags: [], changelog: '## [1.10.0] - 2027-01-02\n\n## [1.9.0] - 2027-01-01' })[0], /empty/);
+});
+
+test('each system updates with a file that is in the release', () => {
+  const files = releaseFiles('1.2.3').map((item) => item.file);
+  for (const [platform, arch] of [['darwin', 'arm64'], ['darwin', 'x64'], ['linux', 'x64'], ['win32', 'x64'], ['win32', 'arm64']]) {
+    assert.ok(files.includes(updateFile('1.2.3', platform, arch)), `${platform} ${arch}`);
+  }
+  assert.equal(updateFile('1.2.3', 'linux', 'arm64'), null, 'not built');
+  assert.equal(updateFile('1.2.3', 'freebsd', 'x64'), null);
+});
+
+test('a release with a missing or a foreign file is refused', () => {
+  const files = releaseFiles('1.2.3').map((item) => item.file);
+  assert.deepEqual(checkFiles('1.2.3', files), []);
+  assert.match(checkFiles('1.2.3', files.slice(1))[0], /setup\.exe is missing/);
+  assert.match(checkFiles('1.2.3', [...files, 'WebAppDesk-1.2.2-mac-x64.dmg'])[0], /does not belong/);
+});
+
+test('the page of a release has the news, the files and the instructions', () => {
+  const notes = releaseNotes({ version: '1.10.0', changelog, repository: 'owner/name' });
+  assert.match(notes, /^### Added\n- Something new\./);
+  for (const { file } of releaseFiles('1.10.0')) assert.ok(notes.includes(file), file);
+  assert.ok(notes.includes('https://github.com/owner/name/blob/v1.10.0/docs/INSTALL.md'));
 });
