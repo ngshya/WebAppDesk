@@ -49,8 +49,6 @@ export const CATALOG: readonly CatalogEntry[] = [
   entry('Mail and work', 'LI', 'LinkedIn', 'https://www.linkedin.com/', ['www.linkedin.com/*'], [...GOOGLE, ...APPLE, ...MICROSOFT], MESSAGES),
   entry('Media and reading', 'MA', 'Google Maps', 'https://www.google.com/maps', ['www.google.com/maps*', 'maps.google.com/*'], GOOGLE),
   entry('Media and reading', 'YT', 'YouTube', 'https://www.youtube.com/', ['www.youtube.com/*', 'youtu.be/*'], GOOGLE),
-  entry('Media and reading', 'SP', 'Spotify', 'https://open.spotify.com/', ['open.spotify.com/*'], ['accounts.spotify.com/*', 'challenge.spotify.com/*', ...GOOGLE, ...APPLE, 'www.facebook.com/login*'],
-    { note: 'Music cannot play inside this app, because of its copy protection. The page can control Spotify on your phone or in its own app.' }),
   entry('Media and reading', 'KI', 'Kindle', 'https://leggi.amazon.it/', ['leggi.amazon.it/*', 'read.amazon.com/*'], ['www.amazon.it/ap/*', 'www.amazon.com/ap/*']),
   entry('Media and reading', 'ML', 'MLOL', 'https://www.medialibrary.it/', ['www.medialibrary.it/*', '*.medialibrary.it/*']),
 ];

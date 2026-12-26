@@ -1,11 +1,11 @@
 # Features
 
-Status on 26 December 2026, version 0.8.0. "Tested" means covered by automatic tests on Linux.
+Status on 26 December 2026, version 0.8.1. "Tested" means covered by automatic tests on Linux.
 macOS and Windows are to be checked by hand.
 
 | Area | Feature | Status |
 |---|---|---|
-| Services | 27 ready-made services, plus any other site | Tested; all the new ones opened by hand, without signing in |
+| Services | 26 ready-made services, plus any other site | Tested; all the new ones opened by hand, without signing in |
 | Services | Chosen from a list, several at once and for more than one workspace; other sites with an "Advanced" part | Tested |
 | Services | Split view: two side by side, on the side chosen from the menu, with a line to drag | Tested |
 | Services | "Keep awake" also after a restart | Tested |

@@ -14,9 +14,11 @@ const ids = () => { let next = 0; return () => `id-${++next}`; };
 
 test('the requested services are in the catalog', () => {
   const names = CATALOG.map((item) => item.name);
-  for (const name of ['WeChat', 'Google Maps', 'iCloud Notes', 'Google Keep', 'Google Messages', 'Infomaniak Mail', 'Infomaniak kDrive', 'Spotify', 'YouTube', 'Kindle', 'MLOL']) {
+  for (const name of ['WeChat', 'Google Maps', 'iCloud Notes', 'Google Keep', 'Google Messages', 'Infomaniak Mail', 'Infomaniak kDrive', 'YouTube', 'Kindle', 'MLOL']) {
     assert.ok(names.includes(name), name);
   }
+  // It cannot play music here: offering it would only disappoint.
+  assert.ok(!names.includes('Spotify'));
   assert.equal(new Set(names).size, names.length);
 });
 
