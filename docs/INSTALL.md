@@ -81,7 +81,7 @@ sudo apt remove webappdesk
 
 - **Notifications.** Open the bell in the bar and choose **Test**. If nothing appears, choose **System settings** and allow WebAppDesk.
 - **Closing the window** leaves the app running, so that messages arrive. To end it, use Quit in the menu of its icon near the clock, or Cmd+Q on a Mac.
-- **Start at login** is in the settings of the app.
+- **Start at login** and the **language** are in the settings of the app, under General. At first the app uses the language of the computer.
 
 ## Update
 

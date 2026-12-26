@@ -70,8 +70,13 @@ jobs:
           # This system limits user namespaces: the sandbox needs its helper, as in the .deb.
           sudo chown root node_modules/electron/dist/chrome-sandbox
           sudo chmod 4755 node_modules/electron/dist/chrome-sandbox
+          # One test makes a page crash on purpose. The machine would then spend two
+          # minutes writing its whole memory on disk, and the page would not end.
+          sudo sysctl --write kernel.core_pattern=core
       - name: Real app
-        run: xvfb-run --auto-servernum --server-args="-screen 0 1300x840x24" npm run test:e2e
+        run: |
+          ulimit -c 0
+          xvfb-run --auto-servernum --server-args="-screen 0 1300x840x24" npm run test:e2e
       - name: Package
         run: npm run package:deb
       - name: Install and open the package

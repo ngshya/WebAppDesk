@@ -1,4 +1,5 @@
 /** Turns Chromium's error codes into sentences. */
+import { t } from './i18n.js';
 
 /** Chromium's code for a load stopped on purpose, e.g. by a second click. */
 const ABORTED = -3;
@@ -8,13 +9,13 @@ export function describeLoadError(code: number, name: string): string | null {
   if (code === ABORTED) return null;
   // Codes from -200 to -299 are all about certificates.
   if (code <= -200 && code > -300) {
-    return `The page was not opened because its certificate is not valid (${name}). Someone could be reading the traffic.`;
+    return t('The page was not opened because its certificate is not valid ({name}). Someone could be reading the traffic.', { name });
   }
-  if (code === -106) return 'There is no internet connection.';
-  if (code === -105 || code === -137) return 'The site address was not found. Check the connection or the address.';
-  if (code === -7 || code === -118) return 'The site took too long to answer.';
-  if (code === -130 || code === -111) return 'The proxy of this computer could not be reached.';
-  return `The page could not be opened (${name || code}).`;
+  if (code === -106) return t('There is no internet connection.');
+  if (code === -105 || code === -137) return t('The site address was not found. Check the connection or the address.');
+  if (code === -7 || code === -118) return t('The site took too long to answer.');
+  if (code === -130 || code === -111) return t('The proxy of this computer could not be reached.');
+  return t('The page could not be opened ({name}).', { name: name || code });
 }
 
 /** Problems of the network, which can end by themselves. */

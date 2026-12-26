@@ -16,6 +16,7 @@ import { pageBounds, type Bounds, type ToolbarPlace } from '../core/layout.js';
 import { RateLimiter } from '../core/limiter.js';
 import { decideNavigation, isSiteOf, matchesAny } from '../core/links.js';
 import { attributeMemory, chooseToSleep } from '../core/memory.js';
+import { language, loadLanguage, resolveLanguage, t } from '../core/i18n.js';
 import type { AppState, Command, Config, Favorite, LoginRequest, MemoryReport, NotificationRecord, Result, Service } from '../core/model.js';
 import { allowsUnread, decideNotification, isQuiet } from '../core/notifications.js';
 import { readPower, savingFor, sleepTimes, type PowerState, type Saving } from '../core/power.js';
@@ -186,7 +187,7 @@ export class Desk {
       };
     }
     const base: AppState = {
-      platform: process.platform,
+      platform: process.platform, language: language(),
       config: this.#config, status,
       privacy: this.#privacy, heldBack: this.#heldBack, locked: this.#locked, hasPin: this.#pin.exists,
       touchId: process.platform === 'darwin' && systemPreferences.canPromptTouchID(),
@@ -249,7 +250,7 @@ export class Desk {
       this.#saveFailed = false;
     } catch (error) {
       // Told once: a full disk must not open a dialog at every click.
-      if (!this.#saveFailed) dialog.showErrorBox('Settings not saved', String(error));
+      if (!this.#saveFailed) dialog.showErrorBox(t('Settings not saved'), String(error));
       this.#saveFailed = true;
     }
   }
@@ -891,15 +892,15 @@ export class Desk {
   }
 
   async chooseIcon(serviceId: string): Promise<Result> {
-    if (!this.#service(serviceId)) return { ok: false, error: 'The service could not be read.' };
+    if (!this.#service(serviceId)) return { ok: false, error: t('The service could not be read.') };
     const { canceled, filePaths: [path] } = await dialog.showOpenDialog(this.window, {
-      properties: ['openFile'], filters: [{ name: 'Images', extensions: ['png', 'jpg', 'jpeg'] }],
+      properties: ['openFile'], filters: [{ name: t('Images'), extensions: ['png', 'jpg', 'jpeg'] }],
     });
     if (canceled || !path) return { ok: false, error: '' };
     try {
-      if (!this.#icons.saveOwn(serviceId, path)) return { ok: false, error: 'This image cannot be used. Choose a PNG or JPEG file.' };
+      if (!this.#icons.saveOwn(serviceId, path)) return { ok: false, error: t('This image cannot be used. Choose a PNG or JPEG file.') };
     } catch (error) {
-      return { ok: false, error: `The image could not be read. ${String(error)}` };
+      return { ok: false, error: `${t('The image could not be read.')} ${String(error)}` };
     }
     return this.updateService(serviceId, { icon: 'own' });
   }
@@ -942,7 +943,7 @@ export class Desk {
     const id = this.#lastNotification;
     void this.#display({
       title: decision.hideText ? 'WebAppDesk' : `${decision.highlight ? '★ ' : ''}${title || service.name}`,
-      body: decision.hideText ? `New notification from ${service.name}` : body,
+      body: decision.hideText ? t('New notification from {name}', { name: service.name }) : body,
       silent: decision.silent || silent,
     }, () => {
       this.show();
@@ -995,9 +996,9 @@ export class Desk {
   async testNotification(): Promise<Result> {
     // Some systems answer nothing when a notification is held back.
     const silence = new Promise<null>((done) => setTimeout(() => done(null), 4000));
-    const shown = await Promise.race([this.#display({ title: 'WebAppDesk', body: 'Notifications work.', silent: false }, () => this.show()), silence]);
+    const shown = await Promise.race([this.#display({ title: 'WebAppDesk', body: t('Notifications work.'), silent: false }, () => this.show()), silence]);
     if (shown) return { ok: true };
-    return { ok: false, error: shown === null ? 'The system gave no answer. Check its notification settings.' : 'The system refused the notification. Check that WebAppDesk is allowed in its notification settings.' };
+    return { ok: false, error: shown === null ? t('The system gave no answer. Check its notification settings.') : t('The system refused the notification. Check that WebAppDesk is allowed in its notification settings.') };
   }
 
   openSystemNotifications(): void {
@@ -1027,7 +1028,7 @@ export class Desk {
   }
 
   unlock(pin: unknown): Result {
-    if (typeof pin !== 'string') return { ok: false, error: 'Wrong PIN.' };
+    if (typeof pin !== 'string') return { ok: false, error: t('Wrong PIN.') };
     const result = this.#pin.check(pin);
     if (result.ok) this.#uncover();
     return result;
@@ -1035,9 +1036,9 @@ export class Desk {
 
   async unlockWithTouchId(): Promise<Result> {
     try {
-      await systemPreferences.promptTouchID('unlock WebAppDesk');
+      await systemPreferences.promptTouchID(t('unlock WebAppDesk'));
     } catch {
-      return { ok: false, error: 'Fingerprint not recognized. Use the PIN.' };
+      return { ok: false, error: t('Fingerprint not recognized. Use the PIN.') };
     }
     this.#uncover();
     return { ok: true };
@@ -1049,7 +1050,7 @@ export class Desk {
   }
 
   setPin(current: unknown, next: unknown): Result {
-    if (typeof current !== 'string' || (next !== null && typeof next !== 'string')) return { ok: false, error: 'The PIN could not be read.' };
+    if (typeof current !== 'string' || (next !== null && typeof next !== 'string')) return { ok: false, error: t('The PIN could not be read.') };
     const result = this.#pin.set(current, next);
     this.#publish();
     this.onMenuChange();
@@ -1059,9 +1060,9 @@ export class Desk {
   /** The PIN cannot be recovered: what it protected is removed with it. */
   async forgotPin(): Promise<void> {
     const { response } = await dialog.showMessageBox(this.window, {
-      type: 'warning', message: 'Remove the PIN and sign out everywhere?',
-      detail: 'You will have to sign in again to every service. Workspaces, services and settings stay.',
-      buttons: ['Sign out everywhere', 'Cancel'], defaultId: 1, cancelId: 1,
+      type: 'warning', message: t('Remove the PIN and sign out everywhere?'),
+      detail: t('You will have to sign in again to every service. Workspaces, services and settings stay.'),
+      buttons: [t('Sign out everywhere'), t('Cancel')], defaultId: 1, cancelId: 1,
     });
     if (response !== 0) return;
     for (const id of [...this.#views.keys()]) this.#closePage(id);
@@ -1169,7 +1170,7 @@ export class Desk {
 
   async checkCertificate(): Promise<Result> {
     const active = this.#config.activeServiceId;
-    return active ? this.#check(active) : { ok: false, error: 'Open a service first.' };
+    return active ? this.#check(active) : { ok: false, error: t('Open a service first.') };
   }
 
   async #autoCheck(serviceId: string): Promise<void> {
@@ -1182,7 +1183,7 @@ export class Desk {
   async #check(serviceId: string): Promise<Result> {
     const service = this.#service(serviceId);
     const url = this.#views.get(serviceId)?.status.url;
-    if (!service || !url?.startsWith('https:')) return { ok: false, error: 'This page has no certificate.' };
+    if (!service || !url?.startsWith('https:')) return { ok: false, error: t('This page has no certificate.') };
     const { hostname } = new URL(url);
     this.#checkedAt.set(hostname, Date.now());
     const info = await checkCertificate({
@@ -1192,7 +1193,7 @@ export class Desk {
     if (!info) {
       // Not a result: the next visit tries again.
       this.#checkedAt.delete(hostname);
-      return { ok: false, error: 'The site did not answer. The details above are from the last check.' };
+      return { ok: false, error: t('The site did not answer. The details above are from the last check.') };
     }
     this.#sessions.get(service.workspaceId)?.certificates.record(info);
     this.#publish();
@@ -1203,7 +1204,7 @@ export class Desk {
 
   addService(input: unknown): Result {
     const service = parseNewService(input);
-    if (!service) return { ok: false, error: 'The service could not be read.' };
+    if (!service) return { ok: false, error: t('The service could not be read.') };
     const { config, result } = addService(this.#config, service, randomUUID);
     const added = config.activeServiceId;
     // The new one becomes active through `select`, which also leaves the old one.
@@ -1215,7 +1216,7 @@ export class Desk {
   /** Adds the services chosen from the list. Only one alone is opened at once. */
   addServices(input: unknown): Result {
     const services = Array.isArray(input) && input.length <= 100 ? input.map(parseNewService) : [];
-    if (services.length === 0 || !services.every((item) => item !== null)) return { ok: false, error: 'The services could not be read.' };
+    if (services.length === 0 || !services.every((item) => item !== null)) return { ok: false, error: t('The services could not be read.') };
     if (services.length === 1) return this.addService(services[0]);
     const { config, result } = addServices(this.#config, services, randomUUID);
     this.#apply(config);
@@ -1239,9 +1240,9 @@ export class Desk {
     const service = this.#service(serviceId);
     if (!service) return false;
     const { response } = await dialog.showMessageBox(this.window, {
-      type: 'question', message: `Remove ${service.name}?`,
-      detail: 'Its sign-in stays in the workspace. To delete it, sign out of the site first.',
-      buttons: ['Remove', 'Cancel'], defaultId: 1, cancelId: 1,
+      type: 'question', message: t('Remove {name}?', { name: service.name }),
+      detail: t('Its sign-in stays in the workspace. To delete it, sign out of the site first.'),
+      buttons: [t('Remove'), t('Cancel')], defaultId: 1, cancelId: 1,
     });
     if (response !== 0) return false;
     this.#forget(service.id);
@@ -1269,7 +1270,7 @@ export class Desk {
   }
 
   addWorkspace(name: unknown, color: unknown): Result {
-    if (typeof name !== 'string' || typeof color !== 'string') return { ok: false, error: 'The workspace could not be read.' };
+    if (typeof name !== 'string' || typeof color !== 'string') return { ok: false, error: t('The workspace could not be read.') };
     const { config, result } = addWorkspace(this.#config, name, color, randomUUID);
     this.#apply(config);
     return result;
@@ -1294,14 +1295,14 @@ export class Desk {
 
   async removeWorkspace(workspaceId: unknown): Promise<Result> {
     const workspace = this.#config.workspaces.find((item) => item.id === workspaceId);
-    if (!workspace) return { ok: false, error: 'The workspace could not be read.' };
+    if (!workspace) return { ok: false, error: t('The workspace could not be read.') };
     const { config, result } = removeWorkspace(this.#config, workspace.id);
     if (!result.ok) return result;
     const services = this.#config.services.filter((item) => item.workspaceId === workspace.id);
     const { response } = await dialog.showMessageBox(this.window, {
-      type: 'warning', message: `Delete ${workspace.name}?`,
-      detail: `This removes ${services.length} services and signs out of all of them on this computer. It cannot be undone.`,
-      buttons: ['Delete', 'Cancel'], defaultId: 1, cancelId: 1,
+      type: 'warning', message: t('Delete {name}?', { name: workspace.name }),
+      detail: t('This removes {count} services and signs out of all of them on this computer. It cannot be undone.', { count: services.length }),
+      buttons: [t('Delete'), t('Cancel')], defaultId: 1, cancelId: 1,
     });
     if (response !== 0) return { ok: true };
     for (const service of services) this.#forget(service.id);
@@ -1325,6 +1326,14 @@ export class Desk {
       (item.scheduleId && !settings.schedules.some((other) => other.id === item.scheduleId) ? { ...item, scheduleId: null } : item);
     this.#apply({ ...this.#config, settings, services: this.#config.services.map(free), workspaces: this.#config.workspaces.map(free) });
     this.#refresh();
+    this.#followLanguage();
+  }
+
+  /** Puts the chosen language in use. The interface reads it when it finds it in the state. */
+  #followLanguage(): void {
+    const wanted = resolveLanguage(this.#config.settings.language, app.getPreferredSystemLanguages());
+    if (wanted === language()) return;
+    void loadLanguage(wanted).then(() => { this.onMenuChange(); this.#publish(); });
   }
 
   setOpenAtLogin(on: boolean): Result {
@@ -1353,29 +1362,29 @@ export class Desk {
   // ---- Backup --------------------------------------------------------------
 
   async exportBackup(): Promise<Result> {
-    const { canceled, filePath } = await dialog.showSaveDialog(this.window, { defaultPath: 'webappdesk-backup.json', filters: [{ name: 'Backup', extensions: ['json'] }] });
+    const { canceled, filePath } = await dialog.showSaveDialog(this.window, { defaultPath: 'webappdesk-backup.json', filters: [{ name: t('Backup'), extensions: ['json'] }] });
     if (canceled || !filePath) return { ok: true };
     try {
       await writeFile(filePath, createBackup(this.#config), { mode: 0o600 });
       return { ok: true };
     } catch (error) {
-      return { ok: false, error: `The backup was not saved. ${String(error)}` };
+      return { ok: false, error: `${t('The backup was not saved.')} ${String(error)}` };
     }
   }
 
   async importBackup(): Promise<Result> {
-    const { canceled, filePaths } = await dialog.showOpenDialog(this.window, { properties: ['openFile'], filters: [{ name: 'Backup', extensions: ['json'] }] });
+    const { canceled, filePaths } = await dialog.showOpenDialog(this.window, { properties: ['openFile'], filters: [{ name: t('Backup'), extensions: ['json'] }] });
     const [path] = filePaths;
     if (canceled || !path) return { ok: true };
-    const refused: Result = { ok: false, error: 'This file is not a valid WebAppDesk backup. Nothing was changed.' };
+    const refused: Result = { ok: false, error: t('This file is not a valid WebAppDesk backup. Nothing was changed.') };
     // A real backup is a few kilobytes.
     const text = await stat(path).then((info) => (info.size < 5_000_000 ? readFile(path, 'utf8') : ''), () => '');
     const config = readBackup(text);
     if (!config) return refused;
     const { response } = await dialog.showMessageBox(this.window, {
-      type: 'question', message: 'Replace the current settings?',
-      detail: `The backup has ${config.workspaces.length} workspaces and ${config.services.length} services. Workspaces that are not in it are deleted, with their sign-ins.`,
-      buttons: ['Replace', 'Cancel'], defaultId: 1, cancelId: 1,
+      type: 'question', message: t('Replace the current settings?'),
+      detail: t('The backup has {workspaces} workspaces and {services} services. Workspaces that are not in it are deleted, with their sign-ins.', { workspaces: config.workspaces.length, services: config.services.length }),
+      buttons: [t('Replace'), t('Cancel')], defaultId: 1, cancelId: 1,
     });
     if (response !== 0) return { ok: true };
     for (const id of [...this.#views.keys()]) this.#closePage(id);

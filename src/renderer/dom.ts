@@ -1,4 +1,5 @@
 /** Small helpers to build the interface without ever parsing text as HTML. */
+import { t } from '../core/i18n.js';
 
 /** Finds an element that must exist: a missing one is a mistake in the HTML. */
 export function find<T extends HTMLElement = HTMLElement>(selector: string, root: ParentNode = document): T {
@@ -54,5 +55,5 @@ export function check(text: string, value: boolean, onChange: (value: boolean) =
 /** Choices of minutes, with the present value even when it is not in the list. */
 export function minutes(present: number, never: string): Array<[string, string]> {
   const values = [...new Set([2, 5, 10, 15, 30, 60, 120, 240, ...(present > 0 ? [present] : [])])].sort((a, b) => a - b);
-  return [['0', never], ...values.map((value): [string, string] => [String(value), value < 60 || value % 60 ? `${value} minutes` : value === 60 ? '1 hour' : `${value / 60} hours`])];
+  return [['0', never], ...values.map((value): [string, string] => [String(value), value < 60 || value % 60 ? t('{count} minutes', { count: value }) : value === 60 ? t('1 hour') : t('{count} hours', { count: value / 60 })])];
 }

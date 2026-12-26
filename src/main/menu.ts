@@ -1,5 +1,6 @@
 /** Menus of the app. Shortcuts act on the open service, not on the interface. */
 import { app, Menu, type MenuItemConstructorOptions } from 'electron';
+import { t } from '../core/i18n.js';
 import type { Desk } from './desk.js';
 
 export function buildMenu(desk: Desk): Menu {
@@ -11,42 +12,55 @@ export function buildMenu(desk: Desk): Menu {
     {
       label: app.name === 'webappdesk' ? 'WebAppDesk' : app.name,
       submenu: [
-        { label: 'Settings', accelerator: 'CmdOrCtrl+,', click: () => desk.command({ name: 'settings' }) },
+        { label: t('Settings'), accelerator: 'CmdOrCtrl+,', click: () => desk.command({ name: 'settings' }) },
         { type: 'separator' },
-        { label: 'Privacy mode', type: 'checkbox', checked: desk.privacy, accelerator: 'CmdOrCtrl+Shift+P', click: () => desk.setPrivacy(!desk.privacy) },
-        { label: 'Do not disturb', type: 'checkbox', checked: desk.quiet, enabled: !desk.locked, accelerator: 'CmdOrCtrl+Shift+D', click: () => desk.setQuiet(desk.quiet ? null : 0) },
-        { label: 'Lock now', accelerator: 'CmdOrCtrl+Shift+L', enabled: desk.hasPin && !desk.locked, click: () => desk.lock() },
+        { label: t('Privacy mode'), type: 'checkbox', checked: desk.privacy, accelerator: 'CmdOrCtrl+Shift+P', click: () => desk.setPrivacy(!desk.privacy) },
+        { label: t('Do not disturb'), type: 'checkbox', checked: desk.quiet, enabled: !desk.locked, accelerator: 'CmdOrCtrl+Shift+D', click: () => desk.setQuiet(desk.quiet ? null : 0) },
+        { label: t('Lock now'), accelerator: 'CmdOrCtrl+Shift+L', enabled: desk.hasPin && !desk.locked, click: () => desk.lock() },
         { type: 'separator' },
-        ...(process.platform === 'darwin' ? [{ role: 'hide' }, { role: 'hideOthers' }, { type: 'separator' }] as MenuItemConstructorOptions[] : []),
-        { role: 'quit' },
+        ...(process.platform === 'darwin' ? [{ role: 'hide', label: t('Hide WebAppDesk') }, { role: 'hideOthers', label: t('Hide others') }, { type: 'separator' }] as MenuItemConstructorOptions[] : []),
+        { role: 'quit', label: t('Quit') },
       ],
     },
     // Needed on macOS: without it, copy and paste do not work in the pages.
-    { role: 'editMenu' },
+    // Written out, because Electron knows its own words only in English.
     {
-      label: 'Service',
+      label: t('Edit'),
       submenu: [
-        { label: 'Home', accelerator: 'CmdOrCtrl+Shift+0', enabled: !desk.covered, click: () => desk.goHome() },
-        { label: 'Switch to', accelerator: 'CmdOrCtrl+K', click: () => desk.command({ name: 'switch' }) },
-        { label: desk.isSplit ? 'Close split view' : 'Split view', accelerator: 'CmdOrCtrl+Shift+S', click: () => (desk.isSplit ? desk.closeSplit() : desk.command({ name: 'beside' })) },
-        { label: 'Find in page', accelerator: 'CmdOrCtrl+F', click: () => desk.command({ name: 'find' }) },
+        { role: 'undo', label: t('Undo') }, { role: 'redo', label: t('Redo') }, { type: 'separator' },
+        { role: 'cut', label: t('Cut') }, { role: 'copy', label: t('Copy') }, { role: 'paste', label: t('Paste') },
+        { role: 'pasteAndMatchStyle', label: t('Paste without style') }, { role: 'delete', label: t('Delete') }, { type: 'separator' },
+        { role: 'selectAll', label: t('Select all') },
+      ],
+    },
+    {
+      label: t('Service'),
+      submenu: [
+        { label: t('Home'), accelerator: 'CmdOrCtrl+Shift+0', enabled: !desk.covered, click: () => desk.goHome() },
+        { label: t('Switch to'), accelerator: 'CmdOrCtrl+K', click: () => desk.command({ name: 'switch' }) },
+        { label: desk.isSplit ? t('Close split view') : t('Split view'), accelerator: 'CmdOrCtrl+Shift+S', click: () => (desk.isSplit ? desk.closeSplit() : desk.command({ name: 'beside' })) },
+        { label: t('Find in page'), accelerator: 'CmdOrCtrl+F', click: () => desk.command({ name: 'find' }) },
         { type: 'separator' },
-        { label: 'Back to start', accelerator: 'CmdOrCtrl+Shift+H', click: () => desk.active?.home() },
-        { label: 'Reload', accelerator: 'CmdOrCtrl+R', click: () => desk.active?.reload() },
-        { label: 'Address bar', accelerator: 'CmdOrCtrl+L', click: () => desk.command({ name: 'address' }) },
-        { label: 'Copy address', accelerator: 'CmdOrCtrl+Shift+C', click: () => desk.copyAddress() },
-        { label: 'Hibernate all the others', enabled: !desk.covered, click: () => void desk.hibernateOthers() },
+        { label: t('Back to start'), accelerator: 'CmdOrCtrl+Shift+H', click: () => desk.active?.home() },
+        { label: t('Reload'), accelerator: 'CmdOrCtrl+R', click: () => desk.active?.reload() },
+        { label: t('Address bar'), accelerator: 'CmdOrCtrl+L', click: () => desk.command({ name: 'address' }) },
+        { label: t('Copy address'), accelerator: 'CmdOrCtrl+Shift+C', click: () => desk.copyAddress() },
+        { label: t('Hibernate all the others'), enabled: !desk.covered, click: () => void desk.hibernateOthers() },
         { type: 'separator' },
-        { label: 'Zoom in', accelerator: 'CmdOrCtrl+Plus', click: zoom(0.5) },
-        { label: 'Zoom out', accelerator: 'CmdOrCtrl+-', click: zoom(-0.5) },
-        { label: 'Actual size', accelerator: 'CmdOrCtrl+0', click: zoom(null) },
+        { label: t('Zoom in'), accelerator: 'CmdOrCtrl+Plus', click: zoom(0.5) },
+        { label: t('Zoom out'), accelerator: 'CmdOrCtrl+-', click: zoom(-0.5) },
+        { label: t('Actual size'), accelerator: 'CmdOrCtrl+0', click: zoom(null) },
         { type: 'separator' },
         ...Array.from({ length: 9 }, (_, index): MenuItemConstructorOptions => ({
-          label: `Service ${index + 1}`, accelerator: `CmdOrCtrl+${index + 1}`, click: () => desk.selectAt(index),
+          label: t('Service {number}', { number: index + 1 }), accelerator: `CmdOrCtrl+${index + 1}`, click: () => desk.selectAt(index),
         })),
       ],
     },
-    { role: 'windowMenu' },
+    {
+      // The role lets macOS add the list of the windows.
+      role: 'windowMenu', label: t('Window'),
+      submenu: [{ role: 'minimize', label: t('Minimize') }, { role: 'zoom', label: t('Enlarge') }, { role: 'close', label: t('Close window') }],
+    },
   ];
   return Menu.buildFromTemplate(template);
 }
@@ -61,24 +75,24 @@ export function buildServiceMenu(desk: Desk, serviceId: string): Menu | null {
   // WhatsApp stops the first window when a second one is opened.
   const single = new URL(service.startUrl).host === 'web.whatsapp.com';
   return Menu.buildFromTemplate([
-    { label: 'Open on the left', enabled: desk.canOpenAt(serviceId, 'left'), click: () => desk.openBeside(serviceId, 'left') },
-    { label: 'Open on the right', enabled: desk.canOpenAt(serviceId, 'right'), click: () => desk.openBeside(serviceId, 'right') },
-    { label: 'Keep this pair on Home', type: 'checkbox', visible: pair !== null && desk.isOnScreen(serviceId), checked: pair !== null && desk.isFavorite(pair), click: () => { if (pair) desk.toggleFavorite(pair); } },
-    { label: 'Close split view', visible: desk.isSplit, click: () => desk.closeSplit() },
+    { label: t('Open on the left'), enabled: desk.canOpenAt(serviceId, 'left'), click: () => desk.openBeside(serviceId, 'left') },
+    { label: t('Open on the right'), enabled: desk.canOpenAt(serviceId, 'right'), click: () => desk.openBeside(serviceId, 'right') },
+    { label: t('Keep this pair on Home'), type: 'checkbox', visible: pair !== null && desk.isOnScreen(serviceId), checked: pair !== null && desk.isFavorite(pair), click: () => { if (pair) desk.toggleFavorite(pair); } },
+    { label: t('Close split view'), visible: desk.isSplit, click: () => desk.closeSplit() },
     { type: 'separator' },
-    { label: 'Keep on Home', type: 'checkbox', checked: desk.isFavorite(alone), click: () => desk.toggleFavorite(alone) },
-    { label: 'Edit', click: () => desk.command({ name: 'edit', serviceId }) },
-    { label: 'Mute', type: 'checkbox', checked: service.muted, click: () => { desk.updateService(serviceId, { muted: !service.muted }); } },
-    { label: 'Notifications', type: 'checkbox', checked: service.notify, click: () => { desk.updateService(serviceId, { notify: !service.notify }); } },
+    { label: t('Keep on Home'), type: 'checkbox', checked: desk.isFavorite(alone), click: () => desk.toggleFavorite(alone) },
+    { label: t('Edit'), click: () => desk.command({ name: 'edit', serviceId }) },
+    { label: t('Mute'), type: 'checkbox', checked: service.muted, click: () => { desk.updateService(serviceId, { muted: !service.muted }); } },
+    { label: t('Notifications'), type: 'checkbox', checked: service.notify, click: () => { desk.updateService(serviceId, { notify: !service.notify }); } },
     { type: 'separator' },
-    { label: 'Move to its own window', click: () => desk.detach(serviceId) },
-    { label: single ? 'Copy of this page (not possible with WhatsApp)' : 'Copy of this page in a new window', enabled: open && !single, click: () => desk.openCopy(serviceId) },
-    { label: 'Copy address', enabled: open, click: () => desk.copyAddress(serviceId) },
-    { label: 'Open in browser', enabled: open, click: () => desk.openInBrowser(serviceId) },
+    { label: t('Move to its own window'), click: () => desk.detach(serviceId) },
+    { label: single ? t('Copy of this page (not possible with WhatsApp)') : t('Copy of this page in a new window'), enabled: open && !single, click: () => desk.openCopy(serviceId) },
+    { label: t('Copy address'), enabled: open, click: () => desk.copyAddress(serviceId) },
+    { label: t('Open in browser'), enabled: open, click: () => desk.openInBrowser(serviceId) },
     { type: 'separator' },
-    { label: 'Check for news now', enabled: !open && service.used, click: () => void desk.checkNow(serviceId) },
-    { label: 'Hibernate', enabled: open, click: () => void desk.hibernate(serviceId) },
-    { label: 'Remove', click: () => void desk.removeService(serviceId) },
+    { label: t('Check for news now'), enabled: !open && service.used, click: () => void desk.checkNow(serviceId) },
+    { label: t('Hibernate'), enabled: open, click: () => void desk.hibernate(serviceId) },
+    { label: t('Remove'), click: () => void desk.removeService(serviceId) },
   ]);
 }
 
@@ -86,12 +100,12 @@ export function buildServiceMenu(desk: Desk, serviceId: string): Menu | null {
 export function buildFavoriteMenu(desk: Desk, index: unknown): Menu | null {
   if (typeof index !== 'number' || !desk.favorites[index] || desk.covered) return null;
   return Menu.buildFromTemplate([
-    { label: 'Open', click: () => desk.openFavorite(index) },
+    { label: t('Open'), click: () => desk.openFavorite(index) },
     { type: 'separator' },
-    { label: 'Move back', enabled: index > 0, click: () => desk.moveFavorite(index, -1) },
-    { label: 'Move forward', enabled: index < desk.favorites.length - 1, click: () => desk.moveFavorite(index, 1) },
+    { label: t('Move back'), enabled: index > 0, click: () => desk.moveFavorite(index, -1) },
+    { label: t('Move forward'), enabled: index < desk.favorites.length - 1, click: () => desk.moveFavorite(index, 1) },
     { type: 'separator' },
-    { label: 'Remove from Home', click: () => desk.removeFavorite(index) },
+    { label: t('Remove from Home'), click: () => desk.removeFavorite(index) },
   ]);
 }
 
@@ -101,11 +115,11 @@ export function buildWorkspaceMenu(desk: Desk, workspaceId: string): Menu | null
   const index = ids.indexOf(workspaceId);
   if (index === -1 || desk.covered) return null;
   return Menu.buildFromTemplate([
-    { label: 'Move up', enabled: index > 0, click: () => desk.moveWorkspace(workspaceId, ids[index - 1] ?? null) },
+    { label: t('Move up'), enabled: index > 0, click: () => desk.moveWorkspace(workspaceId, ids[index - 1] ?? null) },
     // Before the one after the next, or last.
-    { label: 'Move down', enabled: index < ids.length - 1, click: () => desk.moveWorkspace(workspaceId, ids[index + 2] ?? null) },
+    { label: t('Move down'), enabled: index < ids.length - 1, click: () => desk.moveWorkspace(workspaceId, ids[index + 2] ?? null) },
     { type: 'separator' },
-    { label: 'Workspace settings', click: () => desk.command({ name: 'settings' }) },
+    { label: t('Workspace settings'), click: () => desk.command({ name: 'settings' }) },
   ]);
 }
 
@@ -119,26 +133,26 @@ export function buildQuietMenu(desk: Desk): Menu {
     desk.setQuiet(morning.getTime());
   };
   return Menu.buildFromTemplate([
-    { label: 'For 30 minutes', click: after(30) },
-    { label: 'For 1 hour', click: after(60) },
-    { label: 'For 2 hours', click: after(120) },
-    { label: 'Until tomorrow at 8:00', click: tomorrow },
-    { label: 'Until I turn it off', click: () => desk.setQuiet(0) },
+    { label: t('For 30 minutes'), click: after(30) },
+    { label: t('For 1 hour'), click: after(60) },
+    { label: t('For 2 hours'), click: after(120) },
+    { label: t('Until tomorrow at 8:00'), click: tomorrow },
+    { label: t('Until I turn it off'), click: () => desk.setQuiet(0) },
     { type: 'separator' },
-    { label: 'Turn off', enabled: desk.quiet, click: () => desk.setQuiet(null) },
+    { label: t('Turn off'), enabled: desk.quiet, click: () => desk.setQuiet(null) },
   ]);
 }
 
 /** Menu of the icon in the system bar. */
 export function buildTrayMenu(desk: Desk): Menu {
   return Menu.buildFromTemplate([
-    { label: 'Show WebAppDesk', click: () => desk.show() },
+    { label: t('Show WebAppDesk'), click: () => desk.show() },
     { type: 'separator' },
-    { label: 'Privacy mode', type: 'checkbox', checked: desk.privacy, click: () => desk.setPrivacy(!desk.privacy) },
-    { label: 'Do not disturb', type: 'checkbox', checked: desk.quiet, enabled: !desk.locked, click: () => desk.setQuiet(desk.quiet ? null : 0) },
-    { label: 'Mute all', type: 'checkbox', checked: desk.settings.muted, enabled: !desk.locked, click: () => desk.updateSettings({ muted: !desk.settings.muted }) },
-    { label: 'Lock now', enabled: desk.hasPin && !desk.locked, click: () => desk.lock() },
+    { label: t('Privacy mode'), type: 'checkbox', checked: desk.privacy, click: () => desk.setPrivacy(!desk.privacy) },
+    { label: t('Do not disturb'), type: 'checkbox', checked: desk.quiet, enabled: !desk.locked, click: () => desk.setQuiet(desk.quiet ? null : 0) },
+    { label: t('Mute all'), type: 'checkbox', checked: desk.settings.muted, enabled: !desk.locked, click: () => desk.updateSettings({ muted: !desk.settings.muted }) },
+    { label: t('Lock now'), enabled: desk.hasPin && !desk.locked, click: () => desk.lock() },
     { type: 'separator' },
-    { label: 'Quit', click: () => app.quit() },
+    { label: t('Quit'), click: () => app.quit() },
   ]);
 }

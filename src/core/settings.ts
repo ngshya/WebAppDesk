@@ -1,4 +1,5 @@
 /** Defaults and checks of the general settings. */
+import { isLanguage } from './i18n.js';
 import { BAR_MAX, BAR_MIN } from './layout.js';
 import type { DayHours, Rule, Schedule, Settings } from './model.js';
 import { readPalette } from './palettes.js';
@@ -8,6 +9,7 @@ const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 export function defaultSettings(): Settings {
   return {
+    language: 'system',
     theme: 'system',
     palettes: { light: 'forest', dark: 'forest', black: 'graphite' },
     bar: { position: 'left', size: 236 },
@@ -66,6 +68,7 @@ export function parseSettings(value: unknown): Settings {
   const power = isRecord(value.power) ? value.power : {};
   const palettes = isRecord(value.palettes) ? value.palettes : {};
   return {
+    language: isLanguage(value.language) ? value.language : base.language,
     theme: readChoice(value.theme, ['system', 'light', 'dark', 'black'], base.theme),
     palettes: {
       light: readPalette(palettes.light, base.palettes.light),

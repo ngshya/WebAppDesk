@@ -6,6 +6,7 @@
 import { CATALOG, type CatalogEntry } from '../core/catalog.js';
 import { BAR_MAX, BAR_MIN, barFrom, TOOLBAR_HEIGHT, TOP_BAR_HEIGHT, type ToolbarPlace } from '../core/layout.js';
 import { hasFavorite } from '../core/favorites.js';
+import { language, loadLanguage, locale, mark, t } from '../core/i18n.js';
 import { suggestPattern } from '../core/links.js';
 import { isOnScreen, PANE_MARK, RATIO_MAX, RATIO_MIN, SPLIT_GAP } from '../core/split.js';
 import { makePalette } from '../core/palettes.js';
@@ -30,7 +31,7 @@ const services = (): Service[] => state.config.services;
 const serviceById = (id: string | null): Service | undefined => services().find((item) => item.id === id);
 const activeService = (): Service | undefined => serviceById(state.config.activeServiceId);
 const workspaceOf = (service: Service): Workspace | undefined => state.config.workspaces.find((item) => item.id === service.workspaceId);
-const time = (value: number): string => new Date(value).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' });
+const time = (value: number): string => new Date(value).toLocaleString(locale(), { dateStyle: 'medium', timeStyle: 'short' });
 const size = (kb: number): string => (kb >= 1024 * 1024 ? `${(kb / 1024 / 1024).toFixed(1)} GB` : `${Math.round(kb / 1024)} MB`);
 
 /** Runs a drawing only when what it shows has changed, to leave focus and pointer alone. */
@@ -80,13 +81,13 @@ function drawService(service: Service): HTMLElement {
   tile.classList.toggle('closed', !status?.opened);
   tile.classList.toggle('hibernated', Boolean(status?.hibernated));
   tile.setAttribute('aria-current', String(isActive));
-  tile.setAttribute('aria-label', status?.unread ? `${service.name}, ${status.unread} unread` : service.name);
+  tile.setAttribute('aria-label', status?.unread ? t('{name}, {count} unread', { name: service.name, count: status.unread }) : service.name);
   const states: Array<[icon: string, words: string]> = [];
-  if (status?.checking) states.push(['check', 'looking for news']);
-  else if (status?.hibernated) states.push(['sleep', 'asleep']);
-  if (service.muted) states.push(['mute', 'muted']);
-  else if (status?.audible) states.push(['sound', 'playing sound']);
-  if (status?.detached) states.push(['window', 'in its own window']);
+  if (status?.checking) states.push(['check', t('looking for news')]);
+  else if (status?.hibernated) states.push(['sleep', t('asleep')]);
+  if (service.muted) states.push(['mute', t('muted')]);
+  else if (status?.audible) states.push(['sound', t('playing sound')]);
+  if (status?.detached) states.push(['window', t('in its own window')]);
   if (states.length) tile.title += ` (${states.map(([, words]) => words).join(', ')})`;
   tile.append(code(service), make('span', 'name', service.name));
   // The words are in the title of the tile, read also by screen readers.
@@ -125,8 +126,8 @@ function drawService(service: Service): HTMLElement {
 function addressToggle(): HTMLElement {
   const toggle = button('', () => pinToolbar(!isPinned), 'toggle');
   toggle.append(icon('address'));
-  toggle.title = isPinned ? 'Hide the address bar' : 'Show the address bar';
-  toggle.setAttribute('aria-label', 'Address bar');
+  toggle.title = isPinned ? t('Hide the address bar') : t('Show the address bar');
+  toggle.setAttribute('aria-label', t('Address bar'));
   toggle.setAttribute('aria-pressed', String(isPinned));
   return toggle;
 }
@@ -147,9 +148,9 @@ function drawGroup(workspace: Workspace): HTMLElement {
   if (isResting) fold.append(icon('moon'));
   if (unread > 0) fold.append(make('span', 'unread', unread > 99 ? '99+' : String(unread)));
   fold.dataset.id = workspace.id;
-  fold.title = isResting ? `${workspace.name} (outside its hours: silent and asleep)` : workspace.name;
+  fold.title = isResting ? t('{name} (outside its hours: silent and asleep)', { name: workspace.name }) : workspace.name;
   fold.setAttribute('aria-expanded', String(!workspace.collapsed));
-  fold.setAttribute('aria-label', unread > 0 ? `${workspace.name}, ${unread} unread` : workspace.name);
+  fold.setAttribute('aria-label', unread > 0 ? t('{name}, {count} unread', { name: workspace.name, count: unread }) : workspace.name);
   const title = make('h2', '', fold);
   // Dropping on the title moves the service to the end of its workspace.
   // Dropping another title moves that workspace before this one.
@@ -224,13 +225,13 @@ function drawBar(): void {
   const quiet = find('#quiet');
   const { quietUntil } = config.settings;
   quiet.setAttribute('aria-pressed', String(state.quiet));
-  quiet.title = !state.quiet ? 'Do not disturb: no notifications and no sound. Right-click for a duration'
-    : quietUntil ? `Do not disturb until ${time(quietUntil)}. Click to turn it off` : 'Do not disturb is on. Click to turn it off';
+  quiet.title = !state.quiet ? t('Do not disturb: no notifications and no sound. Right-click for a duration')
+    : quietUntil ? t('Do not disturb until {time}. Click to turn it off', { time: time(quietUntil) }) : t('Do not disturb is on. Click to turn it off');
   const { power } = state;
   const energy = find('#energy');
   energy.hidden = power.saving === 'normal';
   find('span', energy).textContent = power.level === null ? '' : `${power.level}%`;
-  energy.title = power.saving === 'low' ? 'Energy saver: low battery, everything sleeps' : 'Energy saver is on';
+  energy.title = power.saving === 'low' ? t('Energy saver: low battery, everything sleeps') : t('Energy saver is on');
   energy.setAttribute('aria-label', energy.title);
   find('#memory').textContent = state.memory ? size(state.memory.totalKb) : '';
 }
@@ -241,13 +242,13 @@ function drawToolbar(): void {
   const service = activeService();
   const status = service && state.status[service.id];
   for (const id of ['home', 'reload', 'copy', 'more']) find<HTMLButtonElement>(`#${id}`).disabled = !service;
-  find('#title').textContent = service ? `${service.name}${status?.loading ? ' (loading)' : ''}` : '';
+  find('#title').textContent = service ? status?.loading ? t('{name} (loading)', { name: service.name }) : service.name : '';
 
   const chip = find('#certificate');
   const { chip: text, tone } = explain(status?.certificate ?? null);
   chip.hidden = !status?.opened;
   chip.textContent = text;
-  chip.title = 'Certificate details';
+  chip.title = t('Certificate details');
   chip.className = tone;
 
   // The toolbar may be hidden: a problem with the connection must be seen anyway.
@@ -262,12 +263,12 @@ function drawToolbar(): void {
   find('#place').hidden = !url;
 
   const split = find('#split');
-  split.title = state.config.split ? 'Close split view' : 'Split view: another service beside this one';
-  split.setAttribute('aria-label', state.config.split ? 'Close split view' : 'Split view');
+  split.title = state.config.split ? t('Close split view') : t('Split view: another service beside this one');
+  split.setAttribute('aria-label', state.config.split ? t('Close split view') : t('Split view'));
   split.hidden = !service;
 
   const { matches = 0, current = 0 } = state.find ?? {};
-  find('#find-count').textContent = state.find ? `${current} of ${matches}` : '';
+  find('#find-count').textContent = state.find ? t('{current} of {matches}', { current, matches }) : '';
 }
 
 const panes = [...document.querySelectorAll<HTMLElement>('.pane')];
@@ -304,12 +305,12 @@ function drawMessage(pane: HTMLElement, service: Service | undefined): void {
   const isNew = services().length === 0;
   let [title, text] = ['', ''];
   // Without a service there is the Home page, drawn apart.
-  if (isNew) [title, text] = ['Welcome to WebAppDesk', 'Put your chats, mail and tools in one window. Start with the services that you use.'];
+  if (isNew) [title, text] = [t('Welcome to WebAppDesk'), t('Put your chats, mail and tools in one window. Start with the services that you use.')];
   else if (!service) title = '';
-  else if (error) [title, text] = [`${service.name} is not available`, error];
-  else if (status?.detached) [title, text] = [`${service.name} is in its own window`, ''];
-  else if (status?.hibernated) [title, text] = [`${service.name} is hibernated`, 'It uses no memory and receives no messages.'];
-  else if (status?.waking) [title, text] = ['Waking up. This is the last view.', ''];
+  else if (error) [title, text] = [t('{name} is not available', { name: service.name }), error];
+  else if (status?.detached) [title, text] = [t('{name} is in its own window', { name: service.name }), ''];
+  else if (status?.hibernated) [title, text] = [t('{name} is hibernated', { name: service.name }), t('It uses no memory and receives no messages.')];
+  else if (status?.waking) [title, text] = [t('Waking up. This is the last view.'), ''];
 
   const box = find('.message', pane);
   box.hidden = !title;
@@ -319,7 +320,7 @@ function drawMessage(pane: HTMLElement, service: Service | undefined): void {
   find('.choose', box).hidden = !isNew;
   const again = find('.retry', box);
   again.hidden = !error && !status?.hibernated;
-  again.textContent = error ? 'Try again' : 'Wake up';
+  again.textContent = error ? t('Try again') : t('Wake up');
   find('.bring-back', box).hidden = !status?.detached;
 
   // The last view is asked for only when it is needed: it is a whole picture.
@@ -366,15 +367,15 @@ function drawHome(): void {
   const go = find('#go-home');
   go.hidden = services().length === 0;
   go.setAttribute('aria-current', String(isHome));
-  go.title = `Home (${modifier()}+Shift+0)`;
+  go.title = `${t('Home')} (${modifier()}+Shift+0)`;
   // The bar shows only a house when it is narrow.
-  go.setAttribute('aria-label', 'Home');
+  go.setAttribute('aria-label', t('Home'));
   if (!isHome) return;
 
   const now = new Date();
   const hour = now.getHours();
-  find('#greeting').textContent = hour >= 5 && hour < 12 ? 'Good morning' : hour >= 12 && hour < 18 ? 'Good afternoon' : 'Good evening';
-  find('#today').textContent = now.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
+  find('#greeting').textContent = hour >= 5 && hour < 12 ? t('Good morning') : hour >= 12 && hour < 18 ? t('Good afternoon') : t('Good evening');
+  find('#today').textContent = now.toLocaleDateString(locale(), { weekday: 'long', day: 'numeric', month: 'long' });
   find('kbd', homePage).textContent = `${modifier()}+K`;
 
   const unread = services().map((service) => ({
@@ -385,12 +386,12 @@ function drawHome(): void {
   whenChanged('home-unread', unread, () => {
     find('#home-unread').replaceChildren(...unread.map((item) => {
       const line = button('', () => desk.select(item.id), 'read');
-      const when = item.at ? `, ${new Date(item.at).toLocaleTimeString('en-GB', { timeStyle: 'short' })}` : '';
+      const when = item.at ? `, ${new Date(item.at).toLocaleTimeString(locale(), { timeStyle: 'short' })}` : '';
       line.append(code(serviceById(item.id)!), make('span', '', make('strong', '', item.name), make('div', 'hint', `${item.place}${when}`)), make('span', 'unread', item.count > 99 ? '99+' : String(item.count)));
-      line.setAttribute('aria-label', `${item.name}, ${item.count} unread`);
+      line.setAttribute('aria-label', t('{name}, {count} unread', { name: item.name, count: item.count }));
       return line;
     }));
-    if (unread.length === 0) find('#home-unread').append(make('p', 'hint', 'Nothing to read.'));
+    if (unread.length === 0) find('#home-unread').append(make('p', 'hint', t('Nothing to read.')));
   });
 
   const looks = config.favorites.map(({ left, right }) => [left, right].map((id) => id && [serviceById(id)?.name, serviceById(id)?.code, status[id]?.icon]));
@@ -399,13 +400,13 @@ function drawHome(): void {
       const both = [favorite.left, favorite.right].flatMap((id) => serviceById(id) ?? []);
       const tile = button('', () => desk.openFavorite(index), 'favorite');
       tile.append(make('span', '', ...both.map(code)), make('span', '', both.map((item) => item.name).join(' + ')));
-      tile.title = `${both.map((item) => `${item.name} (${workspaceOf(item)?.name ?? ''})`).join(' + ')}. Right-click to move or remove`;
-      tile.setAttribute('aria-label', both.map((item) => item.name).join(' and '));
+      tile.title = t('{names}. Right-click to move or remove', { names: both.map((item) => `${item.name} (${workspaceOf(item)?.name ?? ''})`).join(' + ') });
+      tile.setAttribute('aria-label', new Intl.ListFormat(locale()).format(both.map((item) => item.name)));
       tile.addEventListener('contextmenu', () => void desk.favoriteMenu(index));
       return tile;
     }));
     const add = button('', () => openSwitch('favorite'), 'favorite add');
-    add.append(make('span', '', icon('add')), make('span', '', 'Add a favorite'));
+    add.append(make('span', '', icon('add')), make('span', '', t('Add a favorite')));
     find('#home-favorites').append(add);
   });
 
@@ -414,11 +415,11 @@ function drawHome(): void {
   const hours = config.workspaces.flatMap((workspace) => {
     const schedule = config.settings.schedules.find((item) => item.id === workspace.scheduleId);
     if (!schedule) return [];
-    if (state.resting.includes(workspace.id)) return `${workspace.name}: outside its hours`;
+    if (state.resting.includes(workspace.id)) return t('{name}: outside its hours', { name: workspace.name });
     const end = openUntil(schedule, now);
-    return end ? `${workspace.name} until ${end}` : [];
+    return end ? t('{name} until {time}', { name: workspace.name, time: end }) : [];
   });
-  const facts = [state.memory && `${size(state.memory.totalKb)} in use`, `${awake} open`, asleep > 0 && `${asleep} asleep`, state.quiet && 'Do not disturb is on', ...hours];
+  const facts = [state.memory && t('{size} in use', { size: size(state.memory.totalKb) }), t('{count} open', { count: awake }), asleep > 0 && t('{count} asleep', { count: asleep }), state.quiet && t('Do not disturb is on'), ...hours];
   find('#home-status').replaceChildren(...facts.filter((item): item is string => Boolean(item)).map((item) => make('span', '', item)));
 }
 
@@ -434,9 +435,10 @@ function drawCover(): void {
   }
   const appeared = covered && cover.hidden;
   cover.hidden = !covered;
-  find('h1', cover).textContent = state.locked ? 'WebAppDesk is locked' : 'Privacy mode is on';
-  find('p', cover).textContent = state.locked ? '' : state.heldBack === 0 ? 'Notifications and sound are off.'
-    : `${state.heldBack} ${state.heldBack === 1 ? 'notification' : 'notifications'} held back. You will find them in the list.`;
+  find('h1', cover).textContent = state.locked ? t('WebAppDesk is locked') : t('Privacy mode is on');
+  find('p', cover).textContent = state.locked ? '' : state.heldBack === 0 ? t('Notifications and sound are off.')
+    : state.heldBack === 1 ? t('1 notification held back. You will find it in the list.')
+      : t('{count} notifications held back. You will find them in the list.', { count: state.heldBack });
   find('#show').hidden = state.locked;
   find('#unlock').hidden = !state.locked;
   find('#touch-id').hidden = !state.touchId;
@@ -446,7 +448,7 @@ function drawCover(): void {
 // ---- Lists -----------------------------------------------------------------------
 
 const REASONS: Record<NotificationReason, string> = {
-  shown: 'Shown', privacy: 'Held back by Privacy mode', quiet: 'Held back by do not disturb', service: 'Off for this service', filter: 'Stopped by the filter', hours: 'Outside the hours', system: 'Refused by the system',
+  shown: mark('Shown'), privacy: mark('Held back by Privacy mode'), quiet: mark('Held back by do not disturb'), service: mark('Off for this service'), filter: mark('Stopped by the filter'), hours: mark('Outside the hours'), system: mark('Refused by the system'),
 };
 
 function drawLists(): void {
@@ -457,42 +459,42 @@ function drawLists(): void {
     find('#unread-list').replaceChildren(...unread.map(({ id, count }) => {
       const service = serviceById(id)!;
       return make('div', 'item', code(service), make('div', 'text', make('strong', '', service.name), make('div', 'hint', workspaceOf(service)?.name ?? '')),
-        make('span', 'unread', String(count)), button('Open', () => { find<HTMLDialogElement>('#notifications-dialog').close(); return desk.select(id); }));
+        make('span', 'unread', String(count)), button(t('Open'), () => { find<HTMLDialogElement>('#notifications-dialog').close(); return desk.select(id); }));
     }));
-    if (unread.length === 0) find('#unread-list').append(empty('Nothing to read. Services closed since the app was opened are not counted.'));
+    if (unread.length === 0) find('#unread-list').append(empty(t('Nothing to read. Services closed since the app was opened are not counted.')));
   });
   whenChanged('notifications', state.notifications, () => {
     find('#notifications-list').replaceChildren(...state.notifications.map((item) => {
       const service = serviceById(item.serviceId);
       const row = make('div', `item${item.highlight ? ' star' : ''}`, service ? code(service) : null,
         make('div', 'text', make('strong', '', item.title || service?.name || ''), make('div', '', item.body)),
-        make('div', 'side', time(item.at), make('div', '', REASONS[item.reason])));
-      if (service) row.append(button('Open', () => { find<HTMLDialogElement>('#notifications-dialog').close(); return desk.select(service.id); }));
+        make('div', 'side', time(item.at), make('div', '', t(REASONS[item.reason]))));
+      if (service) row.append(button(t('Open'), () => { find<HTMLDialogElement>('#notifications-dialog').close(); return desk.select(service.id); }));
       return row;
     }));
-    if (state.notifications.length === 0) find('#notifications-list').append(empty('None yet.'));
+    if (state.notifications.length === 0) find('#notifications-list').append(empty(t('None yet.')));
   });
   whenChanged('downloads', state.downloads, () => {
-    const words = { running: 'Downloading', done: 'Done', failed: 'Failed', cancelled: 'Cancelled' };
+    const words = { running: t('Downloading'), done: t('Done'), failed: t('Failed'), cancelled: t('Cancelled') };
     find('#downloads-list').replaceChildren(...state.downloads.map((item) => make('div', 'item',
       make('div', 'text', make('strong', '', item.name), make('div', 'hint', item.state === 'running' && item.total
-        ? `${Math.floor((item.received / item.total) * 100)}% of ${size(item.total / 1024)}` : `${words[item.state]}, ${size(item.received / 1024)}`)),
-      item.state === 'running' && button('Cancel', () => desk.download(item.id, 'cancel')),
-      item.canOpen && button('Open', () => desk.download(item.id, 'open')),
-      item.state === 'done' && button('Show in folder', () => desk.download(item.id, 'show')),
-      item.state !== 'running' && button('Remove from list', () => desk.download(item.id, 'forget')))));
-    if (state.downloads.length === 0) find('#downloads-list').append(empty('None yet. Files go to the Downloads folder.'));
+        ? t('{percent}% of {size}', { percent: Math.floor((item.received / item.total) * 100), size: size(item.total / 1024) }) : `${words[item.state]}, ${size(item.received / 1024)}`)),
+      item.state === 'running' && button(t('Cancel'), () => desk.download(item.id, 'cancel')),
+      item.canOpen && button(t('Open'), () => desk.download(item.id, 'open')),
+      item.state === 'done' && button(t('Show in folder'), () => desk.download(item.id, 'show')),
+      item.state !== 'running' && button(t('Remove from list'), () => desk.download(item.id, 'forget')))));
+    if (state.downloads.length === 0) find('#downloads-list').append(empty(t('None yet. Files go to the Downloads folder.')));
   });
   whenChanged('memory', state.memory, () => {
     const { memory } = state;
     if (!memory) return;
-    find('#memory-title').textContent = `Memory ${size(memory.totalKb)}, processor ${memory.cpu.toFixed(1)}%`;
+    find('#memory-title').textContent = t('Memory {size}, processor {percent}%', { size: size(memory.totalKb), percent: memory.cpu.toFixed(1) });
     find('#memory-list').replaceChildren(
       ...memory.rows.map((row) => make('div', 'item',
         make('div', 'text', row.serviceIds.map((id) => serviceById(id)?.name ?? '').join(', ')), make('div', '', size(row.kb)), make('div', 'side', `${row.cpu.toFixed(1)}%`),
-        button('Hibernate', async () => { for (const id of row.serviceIds) await desk.hibernate(id); }))),
-      make('div', 'item', make('div', 'text', 'WebAppDesk itself'), make('div', '', size(memory.appKb)), make('div', 'side', `${memory.appCpu.toFixed(1)}%`)));
-    find('#memory-gpu').textContent = memory.gpu ? 'Pages are drawn by the graphics card.' : 'The graphics card is not in use: the processor draws the pages and works more.';
+        button(t('Hibernate'), async () => { for (const id of row.serviceIds) await desk.hibernate(id); }))),
+      make('div', 'item', make('div', 'text', t('WebAppDesk itself')), make('div', '', size(memory.appKb)), make('div', 'side', `${memory.appCpu.toFixed(1)}%`)));
+    find('#memory-gpu').textContent = memory.gpu ? t('Pages are drawn by the graphics card.') : t('The graphics card is not in use: the processor draws the pages and works more.');
   });
 }
 
@@ -506,17 +508,58 @@ function drawCertificate(): void {
 
   // Filled only when a certificate has been read.
   const rows: Array<[string, string]> = info?.checkedAt ? [
-    ['Site', info.host], ['Issued to', info.subject], ['Issued by', info.issuer],
-    ['Chain', info.chain.join(' < ')], ['Valid', `${time(info.validFrom)} to ${time(info.validTo)}`],
-    ['Fingerprint', info.fingerprint], ['Checked', time(info.checkedAt)],
+    [t('Site'), info.host], [t('Issued to'), info.subject], [t('Issued by'), info.issuer],
+    [t('Chain'), info.chain.join(' < ')], [t('Valid'), t('{from} to {to}', { from: time(info.validFrom), to: time(info.validTo) })],
+    [t('Fingerprint'), info.fingerprint], [t('Checked'), time(info.checkedAt)],
   ] : [];
   find('#certificate-details').replaceChildren(...rows.flatMap(([name, value]) => [make('dt', '', name), make('dd', '', value)]));
 
   const others = status?.otherLocalHosts ?? [];
-  const shown = others.slice(0, 20).join(', ') + (others.length > 20 ? ` and ${others.length - 20} more` : '');
+  const list = others.slice(0, 20).join(', ');
+  const shown = others.length > 20 ? t('{names} and {count} more', { names: list, count: others.length - 20 }) : list;
   find('#certificate-others').textContent = others.length
-    ? `Other addresses contacted by this workspace with a certificate added to this computer: ${shown}` : '';
+    ? t('Other addresses contacted by this workspace with a certificate added to this computer: {names}', { names: shown }) : '';
   find<HTMLButtonElement>('#check').hidden = info?.verdict === 'none';
+}
+
+/** Texts of index.html in English, with their place: a text, or an attribute of an element. */
+const fixedTexts: Array<{ english: string; write: (text: string) => void }> = [];
+function readFixedTexts(): void {
+  const all = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  while (all.nextNode()) {
+    const node = all.currentNode as Text;
+    const english = node.data.trim();
+    // The spaces around it separate it from the field beside.
+    if (english) fixedTexts.push({ english, write: (text) => { node.data = node.data.replace(node.data.trim(), () => text); } });
+  }
+  for (const name of ['title', 'aria-label', 'placeholder']) {
+    for (const element of document.body.querySelectorAll(`[${name}]`)) {
+      fixedTexts.push({ english: element.getAttribute(name)!, write: (text) => element.setAttribute(name, text) });
+    }
+  }
+}
+// Now, while they are still those of the file.
+readFixedTexts();
+
+/** Changes the language of what is already on the page. */
+async function followLanguage(next: AppState['language']): Promise<void> {
+  await loadLanguage(next);
+  document.documentElement.lang = locale();
+  for (const { english, write } of fixedTexts) write(t(english));
+  // Everything else is written again, also what has not changed.
+  drawn.clear();
+}
+
+/** Draws a state, after reading its language when it is a new one. */
+async function receive(next: AppState): Promise<void> {
+  state = next;
+  if (next.language !== language()) {
+    await followLanguage(next.language);
+    // Drawn whole, because its fields have the old words.
+    if (find<HTMLDialogElement>('#settings-dialog').open) drawSettings(desk, () => state);
+  }
+  // Another state may have arrived while the language was read.
+  draw(state);
 }
 
 function draw(next: AppState): void {
@@ -590,8 +633,8 @@ function openServiceForm(service: Service | null): void {
   hasOwnCode = false;
   find<HTMLDetailsElement>('#service-advanced').open = false;
   edited = service?.id ?? null;
-  find('#service-title').textContent = service ? `Edit ${service.name}` : 'Add another site';
-  find('#service-save').textContent = service ? 'Save' : 'Add';
+  find('#service-title').textContent = service ? t('Edit {name}', { name: service.name }) : t('Add another site');
+  find('#service-save').textContent = service ? t('Save') : t('Add');
   find('#service-extra').hidden = service === null;
   field('workspaceId').replaceChildren(...state.config.workspaces.map((item) => new Option(item.name, item.id)));
   field('workspaceId').value = (service ?? activeService())?.workspaceId ?? state.config.workspaces[0]?.id ?? '';
@@ -605,11 +648,11 @@ function openServiceForm(service: Service | null): void {
     for (const name of ['name', 'code', 'startUrl'] as const) field(name).value = service[name];
     for (const name of ['keep', 'auth'] as const) field(name).value = service[name].join('\n');
     for (const name of ['messages', 'muted', 'forceDark', 'awakeOnBattery'] as const) field(name).checked = service[name];
-    fill('scheduleId', [['', 'Always'], ...state.config.settings.schedules.map((item): [string, string] => [item.id, item.name])], service.scheduleId ?? '');
-    fill('hibernateAfter', [['', 'As in the settings'], ...minutes(service.hibernateAfter ?? 0, 'Never')], service.hibernateAfter === null ? '' : String(service.hibernateAfter));
-    fill('checkEvery', [['', 'As in the settings'], ...minutes(service.checkEvery ?? 0, 'Never')], service.checkEvery === null ? '' : String(service.checkEvery));
+    fill('scheduleId', [['', t('Always')], ...state.config.settings.schedules.map((item): [string, string] => [item.id, item.name])], service.scheduleId ?? '');
+    fill('hibernateAfter', [['', t('As in the settings')], ...minutes(service.hibernateAfter ?? 0, t('Never'))], service.hibernateAfter === null ? '' : String(service.hibernateAfter));
+    fill('checkEvery', [['', t('As in the settings')], ...minutes(service.checkEvery ?? 0, t('Never'))], service.checkEvery === null ? '' : String(service.checkEvery));
     field('icon').value = service.icon;
-    fill('homeAfter', minutes(service.homeAfter, 'Never'), String(service.homeAfter));
+    fill('homeAfter', minutes(service.homeAfter, t('Never')), String(service.homeAfter));
   }
   openDialog('#service-dialog');
 }
@@ -631,7 +674,7 @@ serviceForm.addEventListener('submit', (event) => {
     startUrl: field('startUrl').value, keep: lines(field('keep').value), auth: lines(field('auth').value),
   };
   const sent = edited === null ? desk.addService({ ...common, workspaceId: field('workspaceId').value }) : desk.updateService(edited, {
-    ...common, messages: field('messages').checked, muted: field('muted').checked, forceDark: field('forceDark').checked, awakeOnBattery: field('awakeOnBattery').checked,
+    ...common, messages: field('messages').checked, muted: field(t('muted')).checked, forceDark: field('forceDark').checked, awakeOnBattery: field('awakeOnBattery').checked,
     scheduleId: field('scheduleId').value || null, homeAfter: Number(field('homeAfter').value),
     hibernateAfter: field('hibernateAfter').value === '' ? null : Number(field('hibernateAfter').value),
     checkEvery: field('checkEvery').value === '' ? null : Number(field('checkEvery').value),
@@ -676,7 +719,7 @@ function drawPicker(): void {
   const words = pickSearch.value.trim().toLowerCase();
   const taken = new Set(services().filter((item) => item.workspaceId === pickWorkspace.value).map((item) => hostOf(item.startUrl)));
   const found = CATALOG.filter((entry) => entry.name.toLowerCase().includes(words));
-  find('#catalog').replaceChildren(...[...new Set(found.map((entry) => entry.category))].map((category) => make('section', '', make('h3', '', category),
+  find('#catalog').replaceChildren(...[...new Set(found.map((entry) => entry.category))].map((category) => make('section', '', make('h3', '', t(category)),
     make('div', '', ...found.filter((entry) => entry.category === category).map((entry) => {
       const pick = button('', () => {
         if (!chosen.delete(entry)) chosen.add(entry);
@@ -687,17 +730,17 @@ function drawPicker(): void {
       pick.append(pickIcon(entry), make('span', '', entry.name));
       pick.dataset.name = entry.name;
       pick.disabled = taken.has(hostOf(entry.startUrl));
-      if (pick.disabled) pick.title = 'Already in this workspace';
+      if (pick.disabled) pick.title = t('Already in this workspace');
       pick.setAttribute('aria-pressed', String(chosen.has(entry)));
       return pick;
     })))));
-  if (found.length === 0) find('#catalog').append(make('p', 'hint', 'Not in the list. Use "Another site".'));
-  const notes = [...chosen].flatMap((entry) => entry.note ?? []);
+  if (found.length === 0) find('#catalog').append(make('p', 'hint', t('Not in the list. Use "Another site".')));
+  const notes = [...chosen].flatMap((entry) => (entry.note ? t(entry.note) : []));
   find('#catalog-note').textContent = notes.join(' ');
   find('#catalog-note').hidden = notes.length === 0;
   const total = [...picked.values()].reduce((sum, item) => sum + item.size, 0);
   find<HTMLButtonElement>('#pick-add').disabled = total === 0;
-  find('#pick-add').textContent = total > 1 ? `Add ${total}` : 'Add';
+  find('#pick-add').textContent = total > 1 ? t('Add {count}', { count: total }) : t('Add');
 }
 pickWorkspace.addEventListener('change', drawPicker);
 pickSearch.addEventListener('input', drawPicker);
@@ -748,7 +791,7 @@ function drawSwitch(): void {
 function openSwitch(wanted: Purpose = 'open'): void {
   purpose = wanted === 'beside' && !activeService() ? 'open' : wanted;
   switchText.value = '';
-  switchText.placeholder = { open: 'Service or workspace', beside: 'Service to open beside this one', favorite: 'Service to keep on Home' }[purpose];
+  switchText.placeholder = { open: t('Service or workspace'), beside: t('Service to open beside this one'), favorite: t('Service to keep on Home') }[purpose];
   choice = 0;
   openDialog('#switch-dialog');
   drawSwitch();
@@ -777,7 +820,7 @@ function drawLogin(): void {
   if (document.querySelector('dialog[open]')) return;
   loginId = login.id;
   loginForm.reset();
-  find('#login-title').textContent = login.isProxy ? 'The proxy asks for a password' : 'This site asks for a password';
+  find('#login-title').textContent = login.isProxy ? t('The proxy asks for a password') : t('This site asks for a password');
   find('#login-text').textContent = login.host;
   openDialog('#login-dialog');
 }
@@ -897,8 +940,8 @@ onClick('#copy', async () => {
   await desk.copyAddress();
   const button = find('#copy');
   button.replaceChildren('✓');
-  button.title = 'Copied';
-  setTimeout(() => { button.replaceChildren(icon('copy')); button.title = 'Copy address'; }, 1500);
+  button.title = t('Copied');
+  setTimeout(() => { button.replaceChildren(icon('copy')); button.title = t('Copy address'); }, 1500);
 });
 find<HTMLInputElement>('#address').addEventListener('focus', (event) => (event.target as HTMLInputElement).select());
 onClick('#home', () => desk.home());
@@ -944,11 +987,11 @@ onClick('#check', async () => {
   const check = find<HTMLButtonElement>('#check');
   const alert = find('[role=alert]', find('#certificate-dialog'));
   check.disabled = true;
-  check.textContent = 'Checking';
+  check.textContent = t('Checking');
   const result = await desk.checkCertificate();
   alert.textContent = result.ok ? '' : result.error;
   check.disabled = false;
-  check.textContent = 'Check now';
+  check.textContent = t('Check now');
 });
 
 const unlockForm = find<HTMLFormElement>('#unlock');
@@ -1032,7 +1075,7 @@ document.documentElement.style.setProperty('--toolbar', `${TOOLBAR_HEIGHT}px`);
 document.documentElement.style.setProperty('--gap', `${SPLIT_GAP}px`);
 document.documentElement.style.setProperty('--mark', `${PANE_MARK}px`);
 document.documentElement.style.setProperty('--topbar', `${TOP_BAR_HEIGHT}px`);
-desk.onState(draw);
+desk.onState((next) => void receive(next));
 desk.onCommand((command) => {
   if (command.name === 'edge' && pointer !== 'inside') movePointer(command.near ? 'edge' : 'away');
   if (command.name === 'find') openFind();
@@ -1045,7 +1088,7 @@ desk.onCommand((command) => {
   if (command.name === 'settings') openSettings();
   if (command.name === 'edit') openServiceForm(serviceById(command.serviceId) ?? null);
 });
-draw(await desk.getState());
+await receive(await desk.getState());
 
 // The charge is known only here, by the browser (see core/power.ts).
 type Battery = EventTarget & { charging: boolean; level: number };

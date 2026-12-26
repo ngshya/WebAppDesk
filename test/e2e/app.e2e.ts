@@ -144,7 +144,7 @@ before(async () => {
     checkEvery: null, icon: 'site', used: false, awakeOnBattery: false,
   });
   const config: Config = {
-    version: 1, activeServiceId: null, split: null, favorites: [], window: null, settings: { ...defaultSettings(), startWith: 'last' },
+    version: 1, activeServiceId: null, split: null, favorites: [], window: null, settings: { ...defaultSettings(), language: 'en', startWith: 'last' },
     workspaces: [{ id: 'w', name: 'Work', color: '#F4B942', proxy: { mode: 'direct', address: '', bypass: '' }, collapsed: false, scheduleId: null }, { id: 'p', name: 'Personal', color: '#7FD0BA', proxy: { mode: 'direct', address: '', bypass: '' }, collapsed: false, scheduleId: null }],
     services: [service('sw', 'Site work', 'w', site), service('sp', 'Site personal', 'p', site), service('bad', 'Broken certificate', 'w', secure)],
   };
@@ -677,9 +677,11 @@ test('the address bar opens with a button beside the service, and gives the page
 test('split view: two services side by side, and a click makes one the active', async () => {
   const visible = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.contentView.children.filter((view) => view.getVisible())
     .map((view) => view.getBounds()).sort((a, b) => a.x - b.x));
+  // A small screen makes the window smaller than asked.
+  const full = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.getContentSize()[0]!);
   await open('Site work');
   await call('openBeside', 'sp');
-  const [left, right] = await until(visible, (list) => list.length === 2 && list[0]!.x === 236 && list[1]!.x + list[1]!.width === 1280, 'two pages');
+  const [left, right] = await until(visible, (list) => list.length === 2 && list[0]!.x === 236 && list[1]!.x + list[1]!.width === full, 'two pages');
   assert.ok(left!.x + left!.width < right!.x && Math.abs(left!.width - right!.width) < 3, JSON.stringify([left, right]));
   assert.deepEqual([(await state()).config.split?.left, (await state()).config.activeServiceId], ['sw', 'sp']);
   // A click in the other page.
@@ -1033,6 +1035,25 @@ test('a new user is asked which services to use', async () => {
   const tops = await first.locator('.tool:not([hidden])').evaluateAll((list) => list.map((item) => item.getBoundingClientRect().top));
   assert.equal(new Set(tops).size, 1);
   await other.close();
+});
+
+test('the language changes at once, in the interface and in the menus, and names stay', async () => {
+  await ui.locator('#settings').click();
+  await ui.getByRole('combobox', { name: 'Language' }).selectOption('it');
+  await ui.getByRole('heading', { name: 'Impostazioni' }).waitFor();
+  assert.equal(await ui.getByRole('combobox', { name: 'Lingua' }).inputValue(), 'it');
+  assert.ok(await ui.getByRole('tab', { name: 'Memoria e batteria' }).isVisible());
+  assert.equal(await ui.locator('html').getAttribute('lang'), 'it');
+  assert.equal(await ui.locator('#reload').getAttribute('title'), 'Ricarica');
+  assert.ok(await ui.locator('nav').getByText('Site work', { exact: true }).count() > 0, 'a name of the user is not translated');
+  const labels = () => app.evaluate(({ Menu }) => Menu.getApplicationMenu()!.items.map((item) => item.label));
+  assert.ok((await labels()).includes('Servizio'));
+
+  await ui.getByRole('combobox', { name: 'Lingua' }).selectOption('en');
+  await ui.getByRole('heading', { name: 'Settings', exact: true }).waitFor();
+  assert.equal(await ui.locator('#reload').getAttribute('title'), 'Reload');
+  assert.ok((await labels()).includes('Service'));
+  await ui.locator('#settings-dialog [data-close]').click();
 });
 
 test('nothing went wrong behind the scenes', async () => {

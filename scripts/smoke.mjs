@@ -33,7 +33,8 @@ try {
   const errors = join(folder, 'errors.log');
   if (existsSync(errors)) throw new Error(`The app wrote errors:\n${readFileSync(errors, 'utf8')}`);
   spawnSync(program, [...args, '--quit'], { stdio: 'inherit', timeout: QUIT_MS });
-  const code = await Promise.race([end, wait(QUIT_MS, 'late')]);
+  // This wait alone must not keep the script running once the app has ended.
+  const code = await Promise.race([end, wait(QUIT_MS, 'late', { ref: false })]);
   if (code !== 0) throw new Error(code === 'late' ? 'The app did not quit when asked.' : `The app did not quit well: ${ended}`);
   console.log('The app opens and quits.');
 } catch (error) {

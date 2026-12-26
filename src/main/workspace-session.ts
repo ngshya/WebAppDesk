@@ -1,6 +1,7 @@
 /** One isolated browser session for each workspace. */
 import { desktopCapturer, dialog, session, systemPreferences, type BaseWindow, type DownloadItem, type Session, type WebContents } from 'electron';
 import { CertificateLog, describeCertificate } from '../core/certificates.js';
+import { mark, t } from '../core/i18n.js';
 import { isSiteOf } from '../core/links.js';
 import type { Service, Settings } from '../core/model.js';
 import { withoutPasskeys } from '../core/passkeys.js';
@@ -152,12 +153,13 @@ export function createWorkspaceSession(options: Options): WorkspaceSession {
 
 /** Asks the user, then macOS, for microphone or camera. */
 async function askForMedia(window: BaseWindow, host: string, kinds: string[]): Promise<boolean> {
-  const names = kinds.map((kind) => (kind === 'video' ? 'camera' : 'microphone')).join(' and ');
+  const [camera, microphone] = [kinds.includes('video'), kinds.some((kind) => kind !== 'video')];
   const { response } = await dialog.showMessageBox(window, {
     type: 'question',
-    message: `Let ${host} use the ${names}?`,
-    detail: 'The answer is valid until you quit WebAppDesk.',
-    buttons: ['Allow', "Don't allow"],
+    // Whole sentences: the words around the names change in some languages.
+    message: t(camera && microphone ? mark('Let {host} use the camera and the microphone?') : camera ? mark('Let {host} use the camera?') : mark('Let {host} use the microphone?'), { host }),
+    detail: t('The answer is valid until you quit WebAppDesk.'),
+    buttons: [t('Allow'), t('Do not allow')],
     // Enter and Esc both choose the safe answer.
     defaultId: 1,
     cancelId: 1,
@@ -174,8 +176,8 @@ async function askForMedia(window: BaseWindow, host: string, kinds: string[]): P
 async function askForScreen(window: BaseWindow, host: string): Promise<Electron.DesktopCapturerSource | null> {
   const sources = (await desktopCapturer.getSources({ types: ['screen', 'window'], thumbnailSize: { width: 0, height: 0 } })).slice(0, 12);
   const { response } = await dialog.showMessageBox(window, {
-    type: 'question', message: `What do you want to share with ${host}?`,
-    buttons: ['Cancel', ...sources.map((source) => source.name.slice(0, 60))], defaultId: 0, cancelId: 0,
+    type: 'question', message: t('What do you want to share with {host}?', { host }),
+    buttons: [t('Cancel'), ...sources.map((source) => source.name.slice(0, 60))], defaultId: 0, cancelId: 0,
   });
   return sources[response - 1] ?? null;
 }

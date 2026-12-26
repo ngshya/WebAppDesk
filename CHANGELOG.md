@@ -12,6 +12,7 @@ What changes for who uses the app. Versions are numbered as in
 - Disk images for macOS, for Apple chips and Intel processors.
 - `npm run update` works on Windows too.
 - Installation guide for each system.
+- The app speaks German, Spanish, French, Italian and Simplified Chinese too. It follows the language of the computer, or the one chosen in Settings, General.
 
 ## [0.8.5] - 2026-12-26
 

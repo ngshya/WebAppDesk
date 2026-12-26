@@ -98,3 +98,6 @@ Newest last. Do not rewrite an old one: add a new one that replaces it.
 | 92 | 2026-12-26 | `--quit` closes the open app | The Windows installer must replace files in use. Closing the window only hides the app, and ending it by force could lose data |
 | 93 | 2026-12-26 | Every package is opened before it is published | The app tests use the code before it is packed: a package that does not start would go unnoticed |
 | 94 | 2026-12-26 | On Windows the app completes its own shortcut in the Start menu | Without its identity there, Windows shows no notifications |
+| 95 | 2026-12-26 | The interface has several languages, and follows that of the computer unless the user chooses one | Asked by the user. English is used for the languages that are missing |
+| 96 | 2026-12-26 | The English text is the key of its translations, without a library | The code stays readable, nothing is added at run time, and a test finds what is missing or no longer used |
+| 97 | 2026-12-26 | Code, comments, documents and commits stay in English | Asked by the user |

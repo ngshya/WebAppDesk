@@ -6,6 +6,7 @@ import { dirname, extname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { app, BrowserWindow, dialog, globalShortcut, ipcMain, Menu, nativeImage, protocol, session, Tray, type IpcMainInvokeEvent } from 'electron';
 import { DEFAULT_WINDOW, MIN_WINDOW } from '../core/layout.js';
+import { loadLanguage, resolveLanguage, t } from '../core/i18n.js';
 import type { DeskActions } from '../core/model.js';
 import { loadConfig } from '../core/store.js';
 import { resolveUiFile, UI_PAGE, UI_SCHEME } from '../core/ui-files.js';
@@ -128,9 +129,11 @@ function createTray(desk: Desk): Tray | null {
   }
 }
 
-function createWindow(): Desk {
+async function createWindow(): Promise<Desk> {
   const configPath = join(app.getPath('userData'), 'config.json');
   const config = loadConfig(configPath, randomUUID);
+  // Before the menus, which are made with it.
+  await loadLanguage(resolveLanguage(config.settings.language, app.getPreferredSystemLanguages()));
   const window = new BrowserWindow({
     ...(config.window ?? DEFAULT_WINDOW),
     minWidth: MIN_WINDOW.width,
@@ -157,7 +160,7 @@ function createWindow(): Desk {
   const refreshMenus = (): void => {
     Menu.setApplicationMenu(buildMenu(desk));
     tray?.setContextMenu(buildTrayMenu(desk));
-    tray?.setToolTip(desk.privacy ? 'WebAppDesk, Privacy mode is on' : 'WebAppDesk');
+    tray?.setToolTip(desk.privacy ? t('WebAppDesk, Privacy mode is on') : 'WebAppDesk');
     // Registering fails quietly when another app already uses the shortcut.
     const wanted = desk.settings.globalShortcut;
     if (wanted && !globalShortcut.isRegistered(PRIVACY_SHORTCUT)) globalShortcut.register(PRIVACY_SHORTCUT, () => desk.setPrivacy(!desk.privacy));
@@ -235,14 +238,14 @@ if (!app.requestSingleInstanceLock() || process.argv.includes(QUIT)) {
     callback();
   });
 
-  app.whenReady().then(() => {
+  app.whenReady().then(async () => {
     let desk: Desk | null = null;
     serveInterface(() => desk);
     // Until there is a package, macOS would show the icon of Electron.
     if (!app.isPackaged) app.dock?.setIcon(join(ASSETS, 'icon.png'));
-    desk = createWindow();
+    desk = await createWindow();
   }).catch((error: unknown) => {
-    dialog.showErrorBox('WebAppDesk could not start', String(error));
+    dialog.showErrorBox(t('WebAppDesk could not start'), String(error));
     app.exit(1);
   });
 }

@@ -1,7 +1,8 @@
 # WebAppDesk
 
 One desktop window for your web apps, grouped in isolated workspaces.
-It runs on Windows, macOS and Linux.
+It runs on Windows, macOS and Linux, in English, German, Spanish, French,
+Italian and Simplified Chinese.
 
 ## Install it
 
@@ -70,6 +71,12 @@ from zero, quit the app and delete the folder: you will be signed out everywhere
 | `test` | Tests of the rules, and `test/e2e` for the real app |
 | `docs` | [Features](docs/FEATURES.md), [decisions](docs/DECISIONS.md), [security](docs/SECURITY.md), [installation](docs/INSTALL.md), [releases](docs/RELEASING.md) |
 | `.github` | Checks and releases on GitHub |
+
+## Add a language
+
+1. Copy `src/core/lang-it.ts` to `lang-xx.ts`, with the code of the language, and translate the texts on the right. Keep the words in `{braces}` as they are.
+2. Add the code and the name to `LANGUAGES` in `src/core/i18n.ts`.
+3. Run `npm test`: it lists what is missing.
 
 ## Shortcuts
 

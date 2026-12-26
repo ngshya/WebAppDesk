@@ -1,6 +1,7 @@
 /** Keeps the PIN in a file of its own, out of settings and backups. */
 import { randomInt } from 'node:crypto';
 import { readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { t } from '../core/i18n.js';
 import type { Result } from '../core/model.js';
 import { createPin, isValidPin, tryPin, waitFor, type PinLock } from '../core/pin.js';
 
@@ -18,10 +19,10 @@ export class PinStore {
   check(pin: string): Result {
     if (!this.#lock) return { ok: true };
     const wait = waitFor(this.#lock, Date.now());
-    if (wait > 0) return { ok: false, error: `Too many wrong tries. Wait ${Math.ceil(wait / 1000)} seconds.` };
+    if (wait > 0) return { ok: false, error: t('Too many wrong tries. Wait {count} seconds.', { count: Math.ceil(wait / 1000) }) };
     const { ok, lock } = tryPin(this.#lock, pin, Date.now());
     this.#write(lock);
-    return ok ? { ok } : { ok, error: 'Wrong PIN.' };
+    return ok ? { ok } : { ok, error: t('Wrong PIN.') };
   }
 
   /** Sets, changes or removes the PIN. The current one is always needed. */
@@ -30,7 +31,7 @@ export class PinStore {
     if (!known.ok) return known;
     if (next === null) this.remove();
     else if (isValidPin(next)) this.#write(createPin(next));
-    else return { ok: false, error: 'The PIN must have 4 to 12 digits.' };
+    else return { ok: false, error: t('The PIN must have 4 to 12 digits.') };
     return { ok: true };
   }
 

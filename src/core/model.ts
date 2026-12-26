@@ -1,4 +1,5 @@
 /** Data model shared by the main process, the interface and the tests. */
+import type { Language } from './i18n.js';
 import type { ToolbarPlace } from './layout.js';
 import type { ThemeLook } from './palettes.js';
 import type { PowerState, Saving } from './power.js';
@@ -97,6 +98,8 @@ export interface PowerSettings {
 
 /** Choices that are not about a single service. */
 export interface Settings {
+  /** Language of the interface. `system` is that of the computer, when the app knows it. */
+  language: Language | 'system';
   theme: 'system' | 'light' | 'dark' | 'black';
   /** Colors of each theme: the key of a palette or a color as `#rrggbb`. */
   palettes: Record<ThemeLook, string>;
@@ -254,6 +257,8 @@ export interface LoginRequest { id: number; host: string; isProxy: boolean }
 /** What the interface receives every time something changes. */
 export interface AppState {
   platform: string;
+  /** The language in use. */
+  language: Language;
   config: Config;
   status: Record<string, ServiceStatus>;
   privacy: boolean;

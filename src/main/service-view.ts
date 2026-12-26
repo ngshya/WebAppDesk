@@ -4,6 +4,7 @@ import {
   type BaseWindow, type Session, type WebContents, type WebPreferences,
 } from 'electron';
 import { crashDelay, describeLoadError, retryDelay } from '../core/errors.js';
+import { mark, t } from '../core/i18n.js';
 import { isComplete } from '../core/idle.js';
 import { decideNavigation, decidePopup, matchesAny } from '../core/links.js';
 import type { Service, ServiceStatus } from '../core/model.js';
@@ -18,7 +19,7 @@ const MAX_POPUPS = 5;
 const MAX_WAKE_MS = 10_000;
 /** Scripts of the app run apart from those of the page, which cannot see them. */
 const PRIVATE_WORLD = 999;
-const BY_ITSELF = 'The app tries again by itself.';
+const BY_ITSELF = mark('The app tries again by itself.');
 /** Inverts everything, then pictures and videos again. */
 const DARK_CSS = `html { filter: invert(1) hue-rotate(180deg) !important; background: #fff !important; }
   img, video, canvas, picture, [style*="background-image"] { filter: invert(1) hue-rotate(180deg) !important; }`;
@@ -256,7 +257,7 @@ export class ServiceView {
     this.#options.ready.then(
       // The failure is already reported by `did-fail-load`.
       () => this.contents.isDestroyed() ? undefined : this.contents.loadURL(url).catch(() => undefined),
-      () => this.#update({ error: 'The proxy of this workspace could not be set.', loading: false }),
+      () => this.#update({ error: t('The proxy of this workspace could not be set.'), loading: false }),
     );
   }
 
@@ -364,14 +365,14 @@ export class ServiceView {
       if (!error) return;
       const again = this.#retryLater(retryDelay(code, this.#tries));
       this.#tries += 1;
-      this.#update({ error: again ? `${error} ${BY_ITSELF}` : error, loading: false, url });
+      this.#update({ error: again ? `${error} ${t(BY_ITSELF)}` : error, loading: false, url });
       this.#options.onNavigate();
     });
     contents.on('render-process-gone', () => {
       this.#crashes = [...this.#crashes, Date.now()].slice(-10);
       // In the background nobody would notice, and its messages would be lost.
       const again = this.#retryLater(crashDelay(this.#crashes, Date.now()));
-      this.#update({ error: `The page stopped working. ${again ? BY_ITSELF : 'It happens too often: try again by hand.'}`, loading: false, unread: 0, audible: false });
+      this.#update({ error: `${t('The page stopped working.')} ${again ? t(BY_ITSELF) : t('It happens too often: try again by hand.')}`, loading: false, unread: 0, audible: false });
     });
     contents.on('focus', () => this.#options.onFocus(false));
   }
@@ -419,8 +420,8 @@ export class ServiceView {
     // Without this, a page with unsent text would silently refuse to move.
     contents.on('will-prevent-unload', (event) => {
       const choice = dialog.showMessageBoxSync(this.#options.window, {
-        type: 'question', message: `Leave this page of ${this.service.name}?`, detail: 'Unsent text may be lost.',
-        buttons: ['Leave', 'Stay'], defaultId: 1, cancelId: 1,
+        type: 'question', message: t('Leave this page of {name}?', { name: this.service.name }), detail: t('Unsent text may be lost.'),
+        buttons: [t('Leave'), t('Stay')], defaultId: 1, cancelId: 1,
       });
       // Here "prevent" means: ignore the refusal of the page.
       if (choice === 0) event.preventDefault();

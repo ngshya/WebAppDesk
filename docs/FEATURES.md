@@ -47,6 +47,7 @@ macOS and Windows are to be checked by hand.
 | Daily use | Quick switch, find in page, downloads, zoom, right-click menu | First three tested |
 | Daily use | Spell check | Not tested |
 | Daily use | Backup and restore | Tested |
+| Look | English, German, Spanish, French, Italian and Simplified Chinese: that of the computer, or one chosen in the settings | Tested; the translations are still to be read by native speakers |
 | Look | Toolbar that appears when needed, with the address to copy | Tested |
 | Look | Sound, mute and sleep shown as icons, also in the narrow bar | Tested |
 | Look | Light, dark and black; sites follow; dark colors forced on a service | Tested |

@@ -1,5 +1,6 @@
 /** Creation, checks and changes of the saved configuration. */
 import { catalogEntryFor } from './catalog.js';
+import { t } from './i18n.js';
 import type { Config, NewService, ProxySettings, Result, Service, Workspace } from './model.js';
 import { readFavorites } from './favorites.js';
 import { toProxyConfig } from './proxy.js';
@@ -161,14 +162,14 @@ const twinMessage = (twin: Service, workspace: Workspace): string =>
 /** Adds a service and makes it the open one. The input is never modified. */
 export function addService(config: Config, input: NewService, newId: Id): Outcome {
   const name = input.name.trim();
-  if (!isText(name, 60)) return fail(config, 'Enter a name of up to 60 characters.');
-  if (!isText(input.code.trim(), 3)) return fail(config, 'Enter 1 to 3 initials.');
+  if (!isText(name, 60)) return fail(config, t('Enter a name of up to 60 characters.'));
+  if (!isText(input.code.trim(), 3)) return fail(config, t('Enter 1 to 3 initials.'));
   const host = webHost(input.startUrl.trim());
-  if (!host) return fail(config, 'Enter an address that starts with https://');
+  if (!host) return fail(config, t('Enter an address that starts with https://'));
   const workspace = config.workspaces.find((item) => item.id === input.workspaceId);
-  if (!workspace) return fail(config, 'Choose a workspace.');
+  if (!workspace) return fail(config, t('Choose a workspace.'));
   if (!isPatternList(input.keep) || input.keep.length === 0 || !isPatternList(input.auth)) {
-    return fail(config, 'Enter at least one pattern for the links to keep here.');
+    return fail(config, t('Enter at least one pattern for the links to keep here.'));
   }
 
   const twin = findTwin(config, workspace.id, host);
@@ -229,10 +230,10 @@ export function removeService(config: Config, serviceId: string): Config {
 /** Adds a workspace with a free name and color. */
 export function addWorkspace(config: Config, name: string, color: string, newId: Id): Outcome {
   const clean = name.trim();
-  if (!isText(clean, 60)) return fail(config, 'Enter a name of up to 60 characters.');
-  if (!COLOR.test(color)) return fail(config, 'Choose a color.');
+  if (!isText(clean, 60)) return fail(config, t('Enter a name of up to 60 characters.'));
+  if (!COLOR.test(color)) return fail(config, t('Choose a color.'));
   if (config.workspaces.some((item) => item.name.toLowerCase() === clean.toLowerCase())) {
-    return fail(config, `A workspace named ${clean} already exists.`);
+    return fail(config, t('A workspace named {name} already exists.', { name: clean }));
   }
   return {
     config: { ...config, workspaces: [...config.workspaces, { id: newId(), name: clean, color, proxy: { ...SYSTEM_PROXY }, collapsed: false, scheduleId: null }] },
@@ -243,12 +244,12 @@ export function addWorkspace(config: Config, name: string, color: string, newId:
 /** Changes a service. Its id and its workspace cannot change: the sign-in would be lost. */
 export function updateService(config: Config, serviceId: string, change: unknown): Outcome {
   const old = config.services.find((item) => item.id === serviceId);
-  if (!old || !isRecord(change)) return fail(config, 'The service could not be read.');
+  if (!old || !isRecord(change)) return fail(config, t('The service could not be read.'));
   const merged: Record<string, unknown> = { ...old, ...change, id: old.id, workspaceId: old.workspaceId };
   if (typeof merged.name === 'string') merged.name = merged.name.trim();
   if (typeof merged.code === 'string') merged.code = merged.code.trim().toUpperCase();
   const next = readService(merged);
-  if (!next || next.keep.length === 0) return fail(config, 'Check the name, the initials, the address and the patterns.');
+  if (!next || next.keep.length === 0) return fail(config, t('Check the name, the initials, the address and the patterns.'));
   const workspace = config.workspaces.find((item) => item.id === old.workspaceId)!;
   const twin = findTwin(config, workspace.id, webHost(next.startUrl) ?? '', old.id);
   if (twin) return fail(config, twinMessage(twin, workspace));
@@ -258,18 +259,18 @@ export function updateService(config: Config, serviceId: string, change: unknown
 /** Changes a workspace: name, color, proxy, hours, or whether it is folded. */
 export function updateWorkspace(config: Config, workspaceId: string, change: unknown): Outcome {
   const old = config.workspaces.find((item) => item.id === workspaceId);
-  if (!old || !isRecord(change)) return fail(config, 'The workspace could not be read.');
+  if (!old || !isRecord(change)) return fail(config, t('The workspace could not be read.'));
   const next = readWorkspace({ ...old, ...change, id: old.id });
-  if (!next) return fail(config, 'Check the name, the color and the proxy address. Example: proxy.example.com:8080, without a password.');
+  if (!next) return fail(config, t('Check the name, the color and the proxy address. Example: proxy.example.com:8080, without a password.'));
   if (config.workspaces.some((item) => item !== old && item.name.toLowerCase() === next.name.trim().toLowerCase())) {
-    return fail(config, `A workspace named ${next.name} already exists.`);
+    return fail(config, t('A workspace named {name} already exists.', { name: next.name }));
   }
   return { config: { ...config, workspaces: config.workspaces.map((item) => (item === old ? next : item)) }, result: { ok: true } };
 }
 
 /** Removes a workspace with its services. One must always be left. */
 export function removeWorkspace(config: Config, workspaceId: string): Outcome {
-  if (config.workspaces.length < 2) return fail(config, 'At least one workspace is needed.');
+  if (config.workspaces.length < 2) return fail(config, t('At least one workspace is needed.'));
   const services = config.services.filter((item) => item.workspaceId !== workspaceId);
   return {
     config: withoutMissing({ ...config, services, workspaces: config.workspaces.filter((item) => item.id !== workspaceId) }),

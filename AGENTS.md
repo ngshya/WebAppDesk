@@ -55,7 +55,8 @@ compiler complains when one is missing.
 4. The interface, the code, the comments, the documents and the commits are in simple English.
 5. No dependency at run time. Think twice before one for development too.
 6. Settings saved by older versions must keep working: each new field needs a default when it is read, and a test with an old file.
-7. Add what the user will notice to `CHANGELOG.md`, under "Unreleased".
+7. Every text that people see goes through `t('...')` of `src/core/i18n.ts`, whole and with `{fields}`, never glued from parts. Add it to every `lang-xx.ts`: a test tells what is missing. Never translate a name or a text of the user.
+8. Add what the user will notice to `CHANGELOG.md`, under "Unreleased".
 
 ## Security
 

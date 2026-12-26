@@ -2,6 +2,7 @@
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { app } from 'electron';
+import { t } from '../core/i18n.js';
 import { autostartEntry } from '../core/login-item.js';
 import type { Result } from '../core/model.js';
 
@@ -14,7 +15,7 @@ export function readOpenAtLogin(): boolean | null {
 }
 
 export function setOpenAtLogin(on: boolean): Result {
-  if (!app.isPackaged) return { ok: false, error: 'Install the app first.' };
+  if (!app.isPackaged) return { ok: false, error: t('Install the app first.') };
   try {
     if (process.platform === 'linux') {
       const file = linuxFile();
@@ -25,9 +26,9 @@ export function setOpenAtLogin(on: boolean): Result {
       app.setLoginItemSettings({ openAtLogin: on });
     }
   } catch (error) {
-    return { ok: false, error: `This could not be changed. ${String(error)}` };
+    return { ok: false, error: `${t('This could not be changed.')} ${String(error)}` };
   }
   // Asked again: the system can refuse without an error.
   if (readOpenAtLogin() === on) return { ok: true };
-  return { ok: false, error: process.platform === 'darwin' ? 'macOS did not accept it. Add WebAppDesk in System Settings, General, Login Items.' : 'The system did not accept it.' };
+  return { ok: false, error: process.platform === 'darwin' ? t('macOS did not accept it. Add WebAppDesk in System Settings, General, Login Items.') : t('The system did not accept it.') };
 }
