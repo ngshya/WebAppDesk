@@ -4,7 +4,7 @@ import { makePalette, PALETTES, type ThemeLook } from '../core/palettes.js';
 import { button, check, choice, field, find, make, minutes } from './dom.js';
 
 const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
-type Tab = 'General' | 'Colors' | 'Workspaces' | 'Notifications' | 'Privacy' | 'Resources' | 'Energy' | 'Backup';
+type Tab = 'General' | 'Colors' | 'Workspaces' | 'Notifications' | 'Privacy' | 'Memory and battery' | 'Backup';
 let open: Tab = 'General';
 /** Chooses the tab shown the next time the panel is drawn. */
 export const showTab = (tab: Tab): void => { open = tab; };
@@ -72,62 +72,89 @@ export function drawSettings(desk: DeskApi, getState: () => AppState): void {
     Privacy: () => [
       make('p', 'hint', `Privacy mode hides everything, stops notifications and sound, and leaves calls alone. Use the crossed eye in the bar, the icon in the system bar, or ${state.platform === 'darwin' ? 'Cmd' : 'Ctrl'}+Shift+P.`),
       check(`Also from any other app, with ${state.platform === 'darwin' ? 'Cmd+Option' : 'Ctrl+Alt'}+Shift+P`, settings.globalShortcut, (globalShortcut) => save({ globalShortcut })),
+      check('Blur the last view while a service wakes up', settings.blurLastView, (blurLastView) => save({ blurLastView })),
       make('h3', '', 'Lock'), pinBox(),
       row('Lock when the computer is not used for', choice('Lock when the computer is not used for', minutes(settings.lockAfter, 'Never'), String(settings.lockAfter), (value) => save({ lockAfter: Number(value) }))),
       make('p', 'hint', 'With a PIN the app also starts locked. The PIN keeps curious eyes away. It does not encrypt the data on the disk.'),
     ],
-    Resources: () => [
-      row('Keep memory below', choice('Keep memory below', [...[...new Set([1024, 1536, 2048, 3072, 4096, 6144, 8192, ...(settings.memoryLimit ? [settings.memoryLimit] : [])])].sort((a, b) => a - b).map((mb): [string, string] => [String(mb), `${Number((mb / 1024).toFixed(1))} GB`]), ['0', 'No limit']],
-        String(settings.memoryLimit), (value) => save({ memoryLimit: Number(value) }, true))),
-      row('Leave a service alone after use for', choice('Leave a service alone after use for', minutes(settings.graceAfter, '').slice(1).filter(([value]) => Number(value) >= 5 && Number(value) <= 120), String(settings.graceAfter), (value) => save({ graceAfter: Number(value) }))),
-      make('p', 'hint', 'The limit can be passed for a while: a service used a short time ago stays open, and twice as long if you wrote in it.'),
-      make('p', 'hint', 'Above the limit the services used least go to sleep, one at a time and chats last. Sleeping chats are checked for news as chosen below. The one on the screen, calls, sound, unsent text and services with "Keep awake" are never touched.'),
-      row('Hibernate services not used for', choice('Hibernate services not used for', minutes(settings.hibernateAfter, 'Never'), String(settings.hibernateAfter), (value) => save({ hibernateAfter: Number(value) }))),
-      make('p', 'hint', 'Chats, mail and services that you added yourself stay awake, unless you choose otherwise in the service. Calls, sound and unsent text are never interrupted.'),
-      row('Look for news in sleeping services every', choice('Look for news in sleeping services every', minutes(settings.checkEvery, 'Never'), String(settings.checkEvery), (value) => save({ checkEvery: Number(value) }))),
-      make('p', 'hint', 'The service opens out of sight, one at a time, reads its unread count and goes back to sleep. Never outside its notification hours.'),
-      check('Blur the last view while a service wakes up', settings.blurLastView, (blurLastView) => save({ blurLastView })),
-      button('Hibernate all the others now', () => desk.hibernateOthers()),
-      make('p', 'hint', 'Services that play sound stay open, also when they are muted.'),
-    ],
-    Energy: energy,
+    'Memory and battery': resources,
     Backup: () => [
       make('p', '', 'The backup holds workspaces, services and settings. It never holds sign-ins, messages, the PIN or passwords.'),
       make('div', 'line', button('Save a backup', () => report(desk.exportBackup(), false)), button('Restore a backup', () => report(desk.importBackup()))),
     ],
   };
 
-  function energy(): HTMLElement[] {
-    const { power } = settings;
-    const change = (part: Partial<Settings['power']>, structure = false): Promise<void> => {
-      Object.assign(power, part);
-      return save({ power }, structure);
-    };
-    const pick = (text: string, key: 'sleepChatsAfter' | 'checkEvery' | 'lowCheckEvery'): HTMLElement =>
-      row(text, choice(text, minutes(power[key], 'Never'), String(power[key]), (value) => change({ [key]: Number(value) }, true)));
+  /**
+   * Memory and energy together: both decide when a service sleeps. One table
+   * shows every case, also those that cannot be changed, so that nobody has to
+   * guess which rule is in force.
+   */
+  function resources(): HTMLElement[] {
+    const { power, memoryLimit, graceAfter } = settings;
+    const { services } = state.config;
+    const changePower = (part: Partial<Settings['power']>): Promise<void> => save({ power: Object.assign(power, part) }, true);
     const { onBattery, level, saving } = state.power;
-    const charge = level === null ? 'charge unknown' : `charge ${level}%`;
-    const list = [
-      make('p', '', `${onBattery ? 'On battery' : 'Plugged in'}, ${charge}. The energy saver is ${{ normal: 'off', saving: 'on', low: 'on, with low battery' }[saving]}.`),
-      row('Energy saver', choice('Energy saver', [['auto', 'Automatic, on battery'], ['always', 'Always'], ['never', 'Never']], power.mode, (value) => change({ mode: value as Settings['power']['mode'] }, true))),
-    ];
-    if (power.mode === 'never') return list;
-    const levels = [...new Set([5, 10, 15, 20, 25, 30, 40, 50, ...(power.lowLevel ? [power.lowLevel] : [])])].sort((a, b) => a - b);
+    const count = (key: 'opened' | 'hibernated'): number => services.filter((service) => state.status[service.id]?.[key]).length;
+    const steps = (values: number[], present: number): number[] => [...new Set([...values, ...(present ? [present] : [])])].sort((a, b) => a - b);
+
+    const chats = 'Chats and mail sleep after';
+    const others = 'Other services sleep after';
+    const news = 'Then look for new messages every';
+    const pick = (what: string, when: string, value: number, change: (value: number) => Promise<void>): HTMLElement =>
+      choice(`${what}, ${when}`, minutes(value, 'Never'), String(value), (next) => change(Number(next)));
+    const columns: Array<{ title: string; cells: Array<HTMLElement | string> }> = [{
+      title: 'Normally',
+      cells: ['Never', pick(others, 'normally', settings.hibernateAfter, (hibernateAfter) => save({ hibernateAfter }, true)),
+        pick(news, 'normally', settings.checkEvery, (checkEvery) => save({ checkEvery }, true))],
+    }];
+    if (power.mode !== 'never') {
+      columns.push({
+        title: power.mode === 'always' ? 'Saving' : 'On battery',
+        cells: [pick(chats, 'saving', power.sleepChatsAfter, (sleepChatsAfter) => changePower({ sleepChatsAfter })), '5 minutes',
+          pick(news, 'saving', power.checkEvery, (checkEvery) => changePower({ checkEvery }))],
+      });
+      if (power.lowLevel > 0) {
+        columns.push({ title: `Below ${power.lowLevel}%`, cells: ['5 minutes', '5 minutes', pick(news, 'low battery', power.lowCheckEvery, (lowCheckEvery) => changePower({ lowCheckEvery }))] });
+      }
+    }
+    const table = make('table', 'cases',
+      make('thead', '', make('tr', '', make('td'), ...columns.map((column) => make('th', '', column.title)))),
+      make('tbody', '', ...[chats, others, news].map((what, index) => make('tr', '', make('th', '', what), ...columns.map((column) => make('td', '', column.cells[index]!))))));
+
     // A page that starts again costs more than one that waits.
-    const costly = [power.checkEvery, power.lowLevel ? power.lowCheckEvery : 0].some((value) => value > 0 && value < 15);
-    return [...list,
-      make('p', 'hint', 'Services without messages sleep after 5 minutes. Calls, sound and unsent text are never interrupted.'),
-      pick('Chats and mail sleep after', 'sleepChatsAfter'),
-      pick('Check their messages every', 'checkEvery'),
-      costly && make('p', 'hint', 'Below 15 minutes, checking can use more energy than leaving the service open.'),
-      make('h3', '', 'Keep awake'),
-      ...state.config.services.filter((service) => service.hibernateAfter === 0 || service.awakeOnBattery).map((service) =>
-        check(service.name, service.awakeOnBattery, (awakeOnBattery) => report(desk.updateService(service.id, { awakeOnBattery }), false))),
-      make('h3', '', 'Low battery'),
-      row('Everything sleeps below', choice('Everything sleeps below', [['0', 'Never'], ...levels.map((value): [string, string] => [String(value), `${value}%`])], String(power.lowLevel), (value) => change({ lowLevel: Number(value) }, true))),
-      power.lowLevel > 0 && pick('Then check messages every', 'lowCheckEvery'),
-      level === null && onBattery && make('p', 'hint', 'This computer does not say its charge, so this part cannot start.'),
-    ].filter((item): item is HTMLElement => Boolean(item));
+    const checks = [settings.checkEvery, ...(power.mode === 'never' ? [] : [power.checkEvery, power.lowLevel ? power.lowCheckEvery : 0])];
+    const isCostly = checks.some((value) => value > 0 && value < 15);
+    // Those that would otherwise sleep only follow the table: here are the ones where it matters.
+    const candidates = services.filter((service) => service.hibernateAfter === 0 || service.awakeOnBattery);
+
+    const parts: Array<HTMLElement | false> = [
+      make('div', 'line', make('span', '', [
+        state.memory && `${Math.round(state.memory.totalKb / 1024)} MB in use`, `${count('opened')} open`, `${count('hibernated')} asleep`,
+        `${onBattery ? 'on battery' : 'plugged in'}${level === null ? '' : `, ${level}%`}`, `energy saver ${{ normal: 'off', saving: 'on', low: 'on, low battery' }[saving]}`,
+      ].filter(Boolean).join(', ')), button('Hibernate all the others now', async () => { await desk.hibernateOthers(); await redraw(); })),
+
+      make('h3', '', 'When services sleep'),
+      make('div', 'pair',
+        row('Energy saver', choice('Energy saver', [['auto', 'On battery'], ['always', 'Always'], ['never', 'Never']], power.mode, (value) => changePower({ mode: value as Settings['power']['mode'] }))),
+        power.mode !== 'never' && row('Low battery', choice('Low battery', [['0', 'Not used'], ...steps([5, 10, 15, 20, 25, 30, 40, 50], power.lowLevel).map((value): [string, string] => [String(value), `Below ${value}%`])], String(power.lowLevel), (value) => changePower({ lowLevel: Number(value) })))),
+      table,
+      power.mode !== 'never' && power.lowLevel > 0 && level === null && onBattery && make('p', 'hint', 'This computer does not say its charge, so the part for low battery cannot start.'),
+      make('p', 'hint', 'What is on the screen, calls, sound and unsent text are never interrupted. A single service can have its own times: right-click it, then Edit.'),
+      isCostly && make('p', 'hint', 'Below 15 minutes, looking for messages can use more energy than leaving the service open.'),
+
+      make('h3', '', 'Memory limit'),
+      make('div', 'pair',
+        row('Keep memory below', choice('Keep memory below', [...steps([1024, 1536, 2048, 3072, 4096, 6144, 8192], memoryLimit).map((mb): [string, string] => [String(mb), `${Number((mb / 1024).toFixed(1))} GB`]), ['0', 'No limit']],
+          String(memoryLimit), (value) => save({ memoryLimit: Number(value) }, true))),
+        memoryLimit > 0 && row('But not a service used in the last', choice('But not a service used in the last', minutes(graceAfter, '').slice(1).filter(([value]) => Number(value) >= 5 && Number(value) <= 120), String(graceAfter), (value) => save({ graceAfter: Number(value) })))),
+      memoryLimit > 0 && make('p', 'hint', 'Above the memory limit, the services used least go to sleep before their time, one at a time and chats last. After writing in a service the wait is twice as long.'),
+
+      candidates.length > 0 && make('h3', '', 'Always awake'),
+      candidates.length > 0 && make('p', 'hint', 'For the messages that you want at once. These services ignore the table and the memory limit, and sleep only with low battery or outside the hours of their workspace.'),
+      candidates.length > 0 && make('div', 'pair', ...candidates.map((service) =>
+        check(service.name, service.awakeOnBattery, (awakeOnBattery) => report(desk.updateService(service.id, { awakeOnBattery }), false)))),
+    ];
+    return parts.filter((item) => item !== false);
   }
 
   /** Ready palettes and a free color for one theme. */

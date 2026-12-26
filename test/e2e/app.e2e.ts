@@ -543,10 +543,20 @@ test('energy saver: on battery chats sleep, favorites stay, low battery stops al
   await call('reportBattery', false, 0.6);
   assert.deepEqual((await state()).power, { onBattery: true, level: 60, saving: 'saving' });
   await ui.getByRole('button', { name: 'Energy saver is on' }).click();
-  await ui.getByText('On battery, charge 60%. The energy saver is on.').waitFor();
+  await ui.getByText('on battery, 60%, energy saver on').waitFor();
   await ui.getByRole('checkbox', { name: 'Site work' }).check();
-  await ui.getByLabel('Check their messages every').selectOption({ label: '10 minutes' });
-  await ui.getByText('Below 15 minutes, checking can use more energy').waitFor();
+  await ui.getByLabel('Then look for new messages every, saving').selectOption({ label: '10 minutes' });
+  await ui.getByText('Below 15 minutes, looking for messages can use more energy').waitFor();
+  // One table for every case: a column disappears with the choice that makes it.
+  const columns = () => ui.locator('.cases thead th').allTextContents();
+  assert.deepEqual(await columns(), ['Normally', 'On battery', 'Below 20%']);
+  await ui.getByLabel('Low battery', { exact: true }).selectOption('0');
+  await until(columns, (list) => list.join() === 'Normally,On battery', 'no low battery');
+  await ui.getByLabel('Energy saver', { exact: true }).selectOption('never');
+  await until(columns, (list) => list.join() === 'Normally', 'no energy saver');
+  await ui.getByLabel('Energy saver', { exact: true }).selectOption('auto');
+  await ui.getByLabel('Low battery', { exact: true }).selectOption('20');
+  await until(columns, (list) => list.length === 3, 'all again');
   await ui.locator('#settings-dialog [data-close]').click();
   assert.equal((await state()).config.settings.power.checkEvery, 10);
 

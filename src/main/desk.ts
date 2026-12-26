@@ -63,7 +63,7 @@ export class Desk {
   #resting: string[] = [];
   /** Last change of what is on the screen. */
   #shownAt = 0;
-  /** Services with "Keep awake" that are closed only because of the app: they must open again. */
+  /** Services with "Always awake" that are closed only because of the app: they must open again. */
   readonly #owed: Set<string>;
   #wasQuiet = false;
   #saveFailed = false;
@@ -606,7 +606,7 @@ export class Desk {
   /**
    * Closes the page and keeps its last view.
    *
-   * @param byApp Not asked by the user: a service with "Keep awake" opens again
+   * @param byApp Not asked by the user: a service with "Always awake" opens again
    *   as soon as the reason ends.
    */
   async hibernate(serviceId: string, byApp = false): Promise<void> {

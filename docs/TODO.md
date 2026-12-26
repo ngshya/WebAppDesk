@@ -1,6 +1,6 @@
 # To do
 
-Updated on 26 December 2026, after version 0.8.2.
+Updated on 26 December 2026, after version 0.8.3.
 
 - [ ] Updates without zip and Terminal. They need a place to download from, such as a private GitHub repository: to be decided by the user.
 - [ ] Signed packages for macOS (paid Apple account), installer for Windows, cookie encryption.

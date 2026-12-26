@@ -239,3 +239,10 @@ dd { margin: 0; overflow-wrap: anywhere; }
 .sample::after { content: ''; position: absolute; left: 48%; bottom: 9px; width: 36%; height: 10px; border-radius: 5px; background: var(--s-accent); }
 .sample i { position: absolute; left: 9%; top: 9px; width: 9px; height: 9px; border-radius: 50%; background: var(--s-pop); }
 .own-color { display: flex; align-items: center; gap: 8px; font-weight: 400; }
+
+/* When services sleep */
+.cases { width: 100%; border-collapse: collapse; }
+.cases :is(th, td) { padding: 7px 10px 7px 0; text-align: left; font-weight: 400; border-bottom: 1px solid var(--line); }
+.cases thead th { font-weight: 600; }
+.cases td { color: var(--muted); width: 21%; }
+.cases select { color: var(--ink); }

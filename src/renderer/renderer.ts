@@ -934,7 +934,7 @@ find('#quiet').addEventListener('contextmenu', () => void desk.quietMenu());
 onClick('#shield', () => openDialog('#certificate-dialog'));
 const openSettings = (): void => { openDialog('#settings-dialog'); drawSettings(desk, () => state); };
 onClick('#settings', openSettings);
-onClick('#energy', () => { showTab('Energy'); openSettings(); });
+onClick('#energy', () => { showTab('Memory and battery'); openSettings(); });
 onClick('#privacy', () => desk.setPrivacy(true));
 onClick('#show', () => desk.setPrivacy(false));
 onClick('#certificate', () => openDialog('#certificate-dialog'));
