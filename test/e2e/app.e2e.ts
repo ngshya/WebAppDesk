@@ -4,7 +4,7 @@
  */
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer, type RequestListener, type Server } from 'node:http';
 import { createServer as createSecureServer } from 'node:https';
 import type { AddressInfo } from 'node:net';
@@ -25,7 +25,15 @@ let site = '';
 let login = '';
 let secure = '';
 
+/** Title of every local page. The number is its unread count. */
+let title = '(4) Site';
+
 const page: RequestListener = (request, response) => {
+  if (request.url === '/icon.svg') {
+    response.setHeader('content-type', 'image/svg+xml');
+    return void response.end('<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><script>parent.hacked = 1</script><rect width="10" height="10" fill="red"/></svg>');
+  }
+  if (request.url === '/favicon.ico') return void response.writeHead(404).end();
   if (request.url === '/file') {
     response.setHeader('content-disposition', 'attachment; filename="report.pdf"');
     return void response.end('content');
@@ -36,7 +44,7 @@ const page: RequestListener = (request, response) => {
       .then(() => event.source.postMessage('shown'), () => event.source.postMessage('refused'));`);
   }
   response.setHeader('content-type', 'text/html');
-  response.end(`<title>(4) Site</title><h1>${request.url}</h1>`);
+  response.end(`<title>${title}</title><link rel="icon" href="/icon.svg"><h1>${request.url}</h1>`);
 };
 
 const listen = async (server: Server): Promise<number> => {
@@ -130,10 +138,11 @@ before(async () => {
     id, name, code: id.toUpperCase(), workspaceId, startUrl: `${base}/start`,
     keep: [`${new URL(base).host}/*`], auth: [`${new URL(login).host}/*`],
     notify: true, scheduleId: null, muted: false, hibernateAfter: null, homeAfter: 0, forceDark: false,
+    checkEvery: null, icon: 'site', used: false,
   });
   const config: Config = {
     version: 1, activeServiceId: null, window: null, settings: defaultSettings(),
-    workspaces: [{ id: 'w', name: 'Work', color: '#F4B942', proxy: { mode: 'direct', address: '', bypass: '' } }, { id: 'p', name: 'Personal', color: '#7FD0BA', proxy: { mode: 'direct', address: '', bypass: '' } }],
+    workspaces: [{ id: 'w', name: 'Work', color: '#F4B942', proxy: { mode: 'direct', address: '', bypass: '' }, collapsed: false }, { id: 'p', name: 'Personal', color: '#7FD0BA', proxy: { mode: 'direct', address: '', bypass: '' }, collapsed: false }],
     services: [service('sw', 'Site work', 'w', site), service('sp', 'Site personal', 'p', site), service('bad', 'Broken certificate', 'w', secure)],
   };
   mkdirSync(folder, { recursive: true });
@@ -344,6 +353,7 @@ test('hibernation: the page goes away, its last view stays, and it comes back wh
 });
 
 test('memory in use is shown for each open service', async () => {
+  await call('measure');
   const value = await until(state, (item) => Boolean(item.memory?.rows.length), 'memory');
   assert.ok(value.memory!.totalKb > 50_000);
   assert.ok(value.memory!.rows.some((row) => row.serviceIds.includes('sp') && row.kb > 1000));
@@ -357,6 +367,75 @@ test('a service moves to its own window and back without reloading', async () =>
   await ui.getByRole('button', { name: 'Bring back here' }).click();
   await until(state, (value) => value.status.sp?.detached === false, 'back');
   assert.equal(await inPage(site, 'window.kept'), 1);
+});
+
+test('a sleeping service is checked out of sight, and its unread count is kept', async () => {
+  await open('Site work');
+  await call('hibernate', 'sp');
+  assert.equal((await state()).status.sp?.unread, 4);
+  title = '(9) Site';
+  const before = (await state()).notifications[0]?.id ?? 0;
+  await app.evaluate(({ Menu }) => {
+    // The menu of the service is the way to ask for a check at once.
+    const popup = Menu.prototype.popup;
+    Menu.prototype.popup = function run(this: Electron.Menu) { Menu.prototype.popup = popup; this.items.find((item) => item.label === 'Check for news now')!.click(); };
+  });
+  await call('serviceMenu', 'sp');
+  await until(state, (value) => value.status.sp?.checking === true, 'checking');
+  assert.equal((await state()).config.activeServiceId, 'sw', 'the service in use does not change');
+  await new Promise((done) => setTimeout(done, 8000));
+  await until(async () => { await new Promise((done) => setTimeout(done, 900)); return state(); }, (value) => value.status.sp?.checking === false, 'asleep again');
+  const value = await state();
+  assert.equal(value.status.sp?.unread, 9);
+  assert.equal(value.status.sp?.hibernated, true);
+  assert.equal(value.notifications.find((item) => item.id > before)?.body, '9 unread');
+  title = '(4) Site';
+});
+
+test('a collapsed workspace shows the total of its unread messages', async () => {
+  const fold = ui.getByRole('button', { name: /^Personal, 9 unread$/ });
+  await fold.click();
+  await tile('Site personal').waitFor({ state: 'detached' });
+  await fold.and(ui.locator('[aria-expanded=false]')).waitFor();
+  await fold.click();
+  await open('Site personal');
+  await call('hibernate', 'sw');
+});
+
+test('icons: of the site, initials, or an image of the user', async () => {
+  // Pages with unread messages often draw a number on their icon.
+  assert.equal((await state()).status.sp?.icon, null);
+  title = 'Site';
+  await call('reload');
+  const value = await until(state, (item) => Boolean(item.status.sp?.icon), 'icon of the site');
+  const color = await ui.evaluate(async (address) => {
+    const image = new Image();
+    image.src = address;
+    await image.decode();
+    const context = new OffscreenCanvas(64, 64).getContext('2d')!;
+    context.drawImage(image, 0, 0);
+    return [image.width, ...context.getImageData(32, 32, 1, 1).data];
+  }, value.status.sp!.icon!);
+  assert.deepEqual(color, [64, 255, 0, 0, 255]);
+  await tile('Site personal').locator('img').waitFor();
+  await call('updateService', 'sp', { icon: 'initials' });
+  await tile('Site personal').getByText('SP').waitFor();
+  const path = join(folder, 'mine.png');
+  writeFileSync(path, readFileSync(join(folder, 'icons', 'sp.site.png')));
+  await app.evaluate(({ dialog }, file) => { dialog.showOpenDialog = (async () => ({ canceled: false, filePaths: [file] })) as unknown as typeof dialog.showOpenDialog; }, path);
+  assert.deepEqual(await call('chooseIcon', 'sp'), { ok: true });
+  assert.match((await state()).status.sp?.icon ?? '', /\/own\?/);
+  title = '(4) Site';
+  await call('reload');
+  await until(state, (item) => item.status.sp?.unread === 4 && !item.status.sp.loading, 'loaded again');
+});
+
+test('mute all is one click away', async () => {
+  await ui.getByRole('button', { name: 'Mute all' }).click();
+  const muted = () => app.evaluate(({ webContents }, address) => webContents.getAllWebContents().filter((item) => item.getURL().startsWith(address)).every((item) => item.isAudioMuted()), site);
+  await until(muted, Boolean, 'muted');
+  await ui.getByRole('button', { name: 'Mute all', pressed: true }).click();
+  await until(muted, (value) => !value, 'sound again');
 });
 
 test('find in page counts the matches', async () => {
@@ -395,7 +474,9 @@ test('theme reaches the pages, and dark colors can be forced', async () => {
   const dark = () => inPage(site, `matchMedia('(prefers-color-scheme: dark)').matches`);
   await call('updateSettings', { theme: 'black' });
   await until(dark, (value) => value === true, 'dark page');
-  assert.equal(await ui.evaluate(() => getComputedStyle(document.body).backgroundColor), 'rgb(0, 0, 0)');
+  await until(() => ui.evaluate(() => getComputedStyle(document.body).backgroundColor), (value) => value === 'rgb(0, 0, 0)', 'black app');
+  await call('updateSettings', { palettes: { light: 'forest', dark: 'forest', black: '#aa3366' } });
+  await until(() => ui.evaluate(() => document.documentElement.style.getPropertyValue('--accent')), (value) => value !== '' && value !== '#7fd0ba', 'color of the user');
   await call('updateService', 'sp', { forceDark: true });
   const inverted = () => inPage(site, `getComputedStyle(document.documentElement).filter`);
   await until(inverted, (value) => String(value).includes('invert'), 'forced dark');
@@ -447,7 +528,7 @@ test('a proxy is used by its workspace only, and asks for its password', async (
   // The other workspace goes straight to its site.
   const before = seen.length;
   await open('Site work');
-  assert.equal(seen.length, before);
+  assert.ok(seen.slice(before).every((line) => line.startsWith('http://service.example/')));
   await call('updateWorkspace', 'p', { proxy: { mode: 'direct', address: '', bypass: '' } });
   await call('updateService', 'sp', { startUrl: `${site}/start`, keep: [`${new URL(site).host}/*`] });
 });
@@ -534,4 +615,9 @@ test('forgot PIN: signs out everywhere and keeps the services', async () => {
   await until(state, (value) => !value.locked && !value.hasPin, 'open again');
   await open('Site work');
   assert.equal(await inPage(site, 'String(localStorage.account) + document.cookie'), 'undefined');
+});
+
+test('nothing went wrong behind the scenes', async () => {
+  const path = join(folder, 'errors.log');
+  assert.equal(existsSync(path) ? readFileSync(path, 'utf8') : '', '');
 });

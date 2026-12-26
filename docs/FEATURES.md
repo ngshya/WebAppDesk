@@ -1,20 +1,23 @@
 # Features
 
-Status on 26 December 2026, version 0.2.0. "Tested" means covered by automatic tests on Linux.
+Status on 26 December 2026, version 0.3.0. "Tested" means covered by automatic tests on Linux.
 macOS and Windows are to be checked by hand.
 
 | Area | Feature | Status |
 |---|---|---|
-| Services | 16 ready-made services, plus any other site | Tested; opened by hand without signing in: Telegram, WhatsApp, Slack, Teams, Claude, Gemini |
+| Services | 27 ready-made services, plus any other site | Tested; all the new ones opened by hand, without signing in |
 | Services | Edit name, initials, address and patterns; remove | Tested |
 | Services | Reorder inside a workspace by dragging | Rule tested, dragging not |
 | Services | Return to the start page after a time without use | Rule tested |
 | Workspaces | Any number, free names and colors, separate sign-ins, rename, delete with their data | Tested |
+| Services | Icon of the site, initials, or an image of the user | Tested |
+| Workspaces | Collapse, with the total of unread messages | Tested |
 | Workspaces | Proxy: of the computer, none, fixed, PAC file; password asked and never saved | Fixed proxy with password tested |
 | Links | Stay, sign-in, default browser, blocked | Tested |
 | Security | HTTPS certificate button | Tested; intercepted traffic seen live, public certificates seen on a Mac |
 | Resources | Page loaded only at the first click | Tested |
-| Resources | Memory in use, total and per service | Tested |
+| Resources | Real memory and processor use, total and per service, and whether the graphics card is used | Tested on Linux; on macOS only the reading of the numbers |
+| Resources | Sleeping services checked for news from time to time | Tested by hand from the menu; the timer only as a rule |
 | Resources | Hibernation by hand or after a time, last view until the page is complete | Tested; the timer only as a rule |
 | Notifications | On or off per service, hours per weekday | Tested |
 | Notifications | Filter by words, for all services or one | Tested |
@@ -28,12 +31,13 @@ macOS and Windows are to be checked by hand.
 | Daily use | Backup and restore | Tested |
 | Look | Light, dark and black; sites follow; dark colors forced on a service | Tested |
 | Look | Bar on the left, right or top, resizable, only initials when narrow | Tested |
-| Sound | Mute everything or one service | Mute tested through Privacy mode |
+| Look | 13 palettes and free colors, separate for light, dark and black | Tested |
+| Sound | Mute everything from the bar, or one service | Tested |
 | Calls | Microphone, camera and screen sharing on request | Refusals tested, real calls not |
 
 ## Known limits
 
-- Services not opened yet, or hibernated, receive no messages.
+- Services never opened receive no messages. Sleeping ones find them at the next check.
 - No passkeys, fingerprint or security keys to sign in to sites. An account that accepts nothing else cannot be used.
 - A copy of a page in a new window is not possible with WhatsApp: it allows one window per account.
 - Volume can only be on or off: the browser engine offers no level per page.
@@ -43,8 +47,13 @@ macOS and Windows are to be checked by hand.
 - Unread counts come from the page title: not every site has them.
 - No sites that need a personal certificate.
 
+- Spotify cannot play music inside the app: it needs a copy protection that standard Electron does not have.
+- WeChat does not allow the web version for every account.
+- After a restart, services other than the last one receive messages only at the periodic checks, or once opened.
+
 ## Next
 
+0. Energy saver on battery: proposed, to be approved.
 1. Signed packages with automatic updates for macOS, Windows and Linux.
 2. Split view, sync of the settings between computers.
 3. Mobile.

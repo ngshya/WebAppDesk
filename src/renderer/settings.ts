@@ -1,9 +1,10 @@
 /** The settings panel. Each change is applied at once: there is no Save button. */
 import type { AppState, DeskApi, Result, Rule, Schedule, Settings, Workspace } from '../core/model.js';
+import { makePalette, PALETTES, type ThemeLook } from '../core/palettes.js';
 import { button, check, choice, field, find, make, minutes } from './dom.js';
 
 const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
-type Tab = 'General' | 'Workspaces' | 'Notifications' | 'Privacy' | 'Resources' | 'Backup';
+type Tab = 'General' | 'Colors' | 'Workspaces' | 'Notifications' | 'Privacy' | 'Resources' | 'Backup';
 let open: Tab = 'General';
 
 /**
@@ -45,6 +46,10 @@ export function drawSettings(desk: DeskApi, getState: () => AppState): void {
       check('Ask where to save each download', settings.askDownload, (askDownload) => save({ askDownload })),
       ...spelling(),
     ],
+    Colors: () => [
+      make('p', 'hint', 'Each theme has its own colors. Whatever you choose, the text stays readable.'),
+      ...(['light', 'dark', 'black'] as const).flatMap(palettes),
+    ],
     Workspaces: () => [
       make('p', 'hint', 'Services in one workspace share their sign-ins. For a second account of the same service, use another workspace.'),
       ...state.config.workspaces.map(workspaceBox),
@@ -64,7 +69,9 @@ export function drawSettings(desk: DeskApi, getState: () => AppState): void {
     ],
     Resources: () => [
       row('Hibernate services not used for', choice('Hibernate services not used for', minutes(settings.hibernateAfter, 'Never'), String(settings.hibernateAfter), (value) => save({ hibernateAfter: Number(value) }))),
-      make('p', 'hint', 'A hibernated service uses no memory, but receives no messages and shows no notifications. Calls, sound and unsent text are never interrupted. Each service can have its own choice.'),
+      make('p', 'hint', 'Chats, mail and services that you added yourself stay awake, unless you choose otherwise in the service. Calls, sound and unsent text are never interrupted.'),
+      row('Look for news in sleeping services every', choice('Look for news in sleeping services every', minutes(settings.checkEvery, 'Never'), String(settings.checkEvery), (value) => save({ checkEvery: Number(value) }))),
+      make('p', 'hint', 'The service opens out of sight, one at a time, reads its unread count and goes back to sleep. Never outside its notification hours.'),
       check('Blur the last view while a service wakes up', settings.blurLastView, (blurLastView) => save({ blurLastView })),
       button('Hibernate all the others now', async () => {
         const now = await desk.getState();
@@ -76,6 +83,29 @@ export function drawSettings(desk: DeskApi, getState: () => AppState): void {
       make('div', 'line', button('Save a backup', () => report(desk.exportBackup(), false)), button('Restore a backup', () => report(desk.importBackup()))),
     ],
   };
+
+  /** Ready palettes and a free color for one theme. */
+  function palettes(look: ThemeLook): HTMLElement[] {
+    const present = settings.palettes[look];
+    const title = { light: 'Light', dark: 'Dark', black: 'Black' }[look];
+    const use = (value: string): Promise<void> => save({ palettes: { ...settings.palettes, [look]: value } }, true);
+    const grid = make('div', 'palettes', ...Object.entries(PALETTES).map(([key, palette]) => {
+      const colors = makePalette(look, key);
+      const sample = make('span', 'sample', make('i'));
+      for (const [name, color] of [['bg', colors.bg], ['from', colors.nav], ['to', colors['nav-end']], ['accent', colors.accent], ['pop', colors.pop]] as const) {
+        sample.style.setProperty(`--s-${name}`, color);
+      }
+      const item = button('', () => use(key), 'swatch');
+      item.append(sample, palette.name);
+      item.setAttribute('role', 'radio');
+      item.setAttribute('aria-checked', String(present === key));
+      return item;
+    }));
+    grid.setAttribute('role', 'radiogroup');
+    grid.setAttribute('aria-label', `Colors of ${title}`);
+    return [make('h3', '', title), grid,
+      make('label', 'own-color', field(`Own color for ${title}`, PALETTES[present]?.accent ?? present, use, 'color'), present in PALETTES ? 'Or start from a color of yours' : 'Your color, in use')];
+  }
 
   function spelling(): HTMLElement[] {
     const { spellcheck } = settings;

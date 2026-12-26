@@ -62,6 +62,7 @@ export function buildServiceMenu(desk: Desk, serviceId: string): Menu | null {
     { label: single ? 'Copy of this page (not possible with WhatsApp)' : 'Copy of this page in a new window', enabled: open && !single, click: () => desk.openCopy(serviceId) },
     { label: 'Open in browser', enabled: open, click: () => desk.openInBrowser(serviceId) },
     { type: 'separator' },
+    { label: 'Check for news now', enabled: !open && service.used, click: () => void desk.checkNow(serviceId) },
     { label: 'Hibernate', enabled: open, click: () => void desk.hibernate(serviceId) },
     { label: 'Remove', click: () => void desk.removeService(serviceId) },
   ]);

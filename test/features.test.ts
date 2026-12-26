@@ -7,7 +7,7 @@ import { isSafeToOpen, safeName, uniqueName } from '../src/core/downloads.js';
 import { matchesText } from '../src/core/filter.js';
 import { idleAction, type IdleFacts } from '../src/core/idle.js';
 import { barFrom, pageBounds } from '../src/core/layout.js';
-import { attributeMemory } from '../src/core/memory.js';
+import { attributeMemory, parsePss, parseTop } from '../src/core/memory.js';
 import type { Rule, Schedule, Settings } from '../src/core/model.js';
 import { decideNotification, type NotificationFacts } from '../src/core/notifications.js';
 import { createPin, tryPin, waitFor } from '../src/core/pin.js';
@@ -35,8 +35,8 @@ const week = (from: string, to: string, on = [0, 1, 2, 3, 4]): Schedule => ({
 test('an old file without the new fields keeps its services and gets the defaults', () => {
   const old = JSON.parse(JSON.stringify(defaultConfig(ids())));
   delete old.settings;
-  for (const item of old.services) for (const key of ['muted', 'notify', 'scheduleId', 'hibernateAfter', 'homeAfter', 'forceDark']) delete item[key];
-  for (const item of old.workspaces) delete item.proxy;
+  for (const item of old.services) for (const key of ['muted', 'notify', 'scheduleId', 'hibernateAfter', 'homeAfter', 'forceDark', 'checkEvery', 'icon', 'used']) delete item[key];
+  for (const item of old.workspaces) { delete item.proxy; delete item.collapsed; }
   assert.deepEqual(parseConfig(old), defaultConfig(ids()));
 });
 
@@ -146,12 +146,20 @@ test('idle services: hibernate or go back, never during a call, sound or writing
 
 test('memory: shared processes are counted once and listed together', () => {
   const report = attributeMemory(
-    [{ pid: 1, kb: 1000 }, { pid: 2, kb: 5000 }, { pid: 3, kb: 3000 }],
+    [{ pid: 1, kb: 1000, cpu: 1 }, { pid: 2, kb: 5000, cpu: 2 }, { pid: 3, kb: 3000, cpu: 4 }],
     [{ id: 'a', pids: [2] }, { id: 'b', pids: [2] }, { id: 'c', pids: [3, 99] }],
   );
   assert.equal(report.totalKb, 9000);
   assert.equal(report.appKb, 1000);
-  assert.deepEqual(report.rows, [{ serviceIds: ['a', 'b'], kb: 5000 }, { serviceIds: ['c'], kb: 3000 }]);
+  assert.deepEqual(report.rows, [{ serviceIds: ['a', 'b'], kb: 5000, cpu: 2 }, { serviceIds: ['c'], kb: 3000, cpu: 4 }]);
+  assert.deepEqual([report.cpu, report.appCpu], [7, 1]);
+});
+
+test('real memory is read from the system tools', () => {
+  const top = 'Processes: 512 total\nPID    MEM\n1234   215M+\n77     1.5G\n8      900K-\n9 N/A\n';
+  assert.deepEqual([...parseTop(top)], [[1234, 220160], [77, 1572864], [8, 900]]);
+  assert.equal(parsePss('Rss:  9 kB\nPss:      1234 kB\n'), 1234);
+  assert.equal(parsePss(''), null);
 });
 
 // ---- Lock --------------------------------------------------------------------

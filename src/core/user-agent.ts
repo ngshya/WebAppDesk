@@ -25,5 +25,5 @@ export function isGoogleSignIn(address: string): boolean {
 
 /** Tells whether a service keeps the full identity, without the cleaning above. */
 export function usesOwnIdentity(startUrl: string): boolean {
-  return matchesAny(startUrl, ['*.google.com/*']);
+  return matchesAny(startUrl, ['*.google.com/*', 'www.youtube.com/*']);
 }

@@ -14,6 +14,8 @@
     <symbol id="i-bell" viewBox="0 0 20 20"><path d="M5 14V9a5 5 0 0110 0v5l1.5 1.5h-13zM8.5 17.5h3"/></symbol>
     <symbol id="i-down" viewBox="0 0 20 20"><path d="M10 3v9M6 8.5l4 4 4-4M4 16.5h12"/></symbol>
     <symbol id="i-gear" viewBox="0 0 20 20"><path d="M3 6h7M14 6h3M3 14h3M10 14h7"/><circle cx="12" cy="6" r="2"/><circle cx="8" cy="14" r="2"/></symbol>
+    <symbol id="i-sound" viewBox="0 0 20 20"><path d="M3 8v4h3l4 3.5v-11L6 8zM13 7.5a3.5 3.5 0 010 5M15.5 5a7 7 0 010 10"/></symbol>
+    <symbol id="i-mute" viewBox="0 0 20 20"><path d="M3 8v4h3l4 3.5v-11L6 8zM13 8l4 4M17 8l-4 4"/></symbol>
     <symbol id="i-hide" viewBox="0 0 20 20"><path d="M2.5 10S5.5 5 10 5s7.5 5 7.5 5-3 5-7.5 5-7.5-5-7.5-5zM4 17L16 3"/></symbol>
   </svg>
 
@@ -24,6 +26,7 @@
       <button class="tool" id="add-service" aria-label="Add service" title="Add service"><svg><use href="#i-add"/></svg></button>
       <button class="tool" id="notifications" aria-label="Notifications" title="Notifications"><svg><use href="#i-bell"/></svg></button>
       <button class="tool" id="downloads" aria-label="Downloads" title="Downloads"><svg><use href="#i-down"/></svg></button>
+      <button class="tool" id="mute" aria-label="Mute all" title="Mute all"><svg><use href="#i-sound"/></svg></button>
       <button class="tool" id="settings" aria-label="Settings" title="Settings"><svg><use href="#i-gear"/></svg></button>
       <button class="tool" id="privacy" aria-label="Privacy mode" title="Privacy mode: hide everything"><svg><use href="#i-hide"/></svg></button>
       <button id="memory" title="Memory in use"></button>
@@ -70,6 +73,7 @@
     <form id="service-form">
       <h2 id="service-title">Add a service</h2>
       <div id="catalog"></div>
+      <p id="catalog-note" class="hint" hidden></p>
       <div class="row">
         <label class="wide">Name <input name="name" required maxlength="60"></label>
         <label>Initials <input name="code" required maxlength="3"></label>
@@ -84,7 +88,12 @@
           <label>Notifications <select name="scheduleId"></select></label>
           <label>Hibernate after <select name="hibernateAfter"></select></label>
         </div>
-        <label>Return to the start page after <select name="homeAfter"></select></label>
+        <div class="pair">
+          <label>While asleep, look for news every <select name="checkEvery"></select></label>
+          <label>Return to the start page after <select name="homeAfter"></select></label>
+        </div>
+        <label>Icon <select name="icon"><option value="site">From the site</option><option value="initials">Initials</option><option value="own">Image of this computer</option></select></label>
+        <p class="hint">The icon of the site appears after you have opened and signed in to the service.</p>
         <label class="check"><input type="checkbox" name="muted"> Mute</label>
         <label class="check"><input type="checkbox" name="forceDark"> Force dark colors, for sites without a dark theme</label>
       </fieldset>
@@ -117,7 +126,8 @@
 
   <dialog id="memory-dialog" aria-labelledby="memory-title">
     <h2 id="memory-title">Memory in use</h2>
-    <p class="hint">Estimates: memory shared between processes can be counted twice. Hibernating frees the memory of a service, which then receives no messages until you open it.</p>
+    <p class="hint">Hibernating frees the memory of a service. Processor use is a percentage of one core.</p>
+    <p id="memory-gpu"></p>
     <div id="memory-list" class="list"></div>
     <p class="error" role="alert"></p>
     <div class="actions"><button class="primary" data-close>Close</button></div>

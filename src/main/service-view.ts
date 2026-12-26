@@ -35,6 +35,8 @@ interface Options {
   openExternal: (url: string) => void;
   onChange: () => void;
   onNavigate: () => void;
+  /** The page has declared its icons. */
+  onIcons: (declared: string[]) => void;
 }
 
 type LiveStatus = Pick<ServiceStatus, 'loading' | 'unread' | 'url' | 'error' | 'audible' | 'waking'>;
@@ -43,6 +45,8 @@ export class ServiceView {
   /** Replaced when the user edits the service. */
   service: Service;
   readonly view: WebContentsView;
+  /** Kept here because the view forgets it when the page closes. */
+  readonly contents: WebContents;
   readonly status: LiveStatus;
   /** Last time the user did something in it. */
   lastUse = Date.now();
@@ -51,6 +55,8 @@ export class ServiceView {
   /** Windows hidden by Privacy mode or by the lock, to show again later. */
   #hidden: BrowserWindow[] | null = null;
   #usesMedia = false;
+  #declaredIcons: string[] = [];
+  #iconTimer: NodeJS.Timeout | undefined;
   #darkKey: string | null = null;
 
   constructor(options: Options) {
@@ -58,6 +64,7 @@ export class ServiceView {
     this.service = options.service;
     this.status = { loading: true, unread: 0, url: options.url, error: null, audible: false, waking: options.waking };
     this.view = new WebContentsView({ webPreferences: this.#preferences() });
+    this.contents = this.view.webContents;
     this.view.setBackgroundColor('#ffffff');
     // Set before the first load: changing it later would reload the page.
     if (usesOwnIdentity(options.service.startUrl)) this.contents.setUserAgent(options.ownUserAgent);
@@ -65,10 +72,6 @@ export class ServiceView {
     this.#follow();
     this.#load(options.url);
     if (options.waking) void this.#waitUntilComplete();
-  }
-
-  get contents(): WebContents {
-    return this.view.webContents;
   }
 
   /** Microphone or camera granted to this page, and sound playing: a call. */
@@ -93,6 +96,7 @@ export class ServiceView {
 
   /** Closes the page and its windows, and frees their memory. */
   close(): void {
+    clearTimeout(this.#iconTimer);
     for (const popup of this.#popups) popup.destroy();
     if (!this.contents.isDestroyed()) this.contents.close();
   }
@@ -136,7 +140,7 @@ export class ServiceView {
   /** Tells whether the user is writing something that has not been sent. */
   async hasUnsentText(): Promise<boolean> {
     // Only the field in use counts: many sites have others always filled in.
-    return Boolean(await this.#ask(`(() => {
+    return Boolean(await this.runBeside(`(() => {
       const field = document.activeElement;
       if (!field) return false;
       if (field.isContentEditable) return field.textContent.trim() !== '';
@@ -151,7 +155,8 @@ export class ServiceView {
     this.#darkKey = wanted ? await this.contents.insertCSS(DARK_CSS).catch(() => null) : null;
   }
 
-  #ask(code: string): Promise<unknown> {
+  /** Runs a script of the app beside the page. The site cannot see it. */
+  runBeside(code: string): Promise<unknown> {
     return this.contents.executeJavaScriptInIsolatedWorld(PRIVATE_WORLD, [{ code }]).catch(() => null);
   }
 
@@ -180,7 +185,7 @@ export class ServiceView {
       if (this.status.loading) continue;
       // Signed out: the sign-in page must be seen at once.
       if (!matchesAny(this.contents.getURL(), this.service.keep)) break;
-      const length = Number(await this.#ask('document.body ? document.body.innerText.length : 0'));
+      const length = Number(await this.runBeside('document.body ? document.body.innerText.length : 0'));
       same = length > 0 && length === last ? same + 1 : 0;
       last = length;
     }
@@ -212,8 +217,16 @@ export class ServiceView {
   #follow(): void {
     const { contents } = this;
     contents.on('did-start-loading', () => this.#update({ loading: true }));
-    contents.on('did-stop-loading', () => this.#update({ loading: false }));
+    contents.on('did-stop-loading', () => {
+      this.#update({ loading: false });
+      this.#offerIcons();
+    });
     contents.on('page-title-updated', (_event, title) => this.#update({ unread: unreadFromTitle(title) }));
+    contents.on('page-favicon-updated', (_event, declared) => {
+      // Not repeated when the next page has the same ones: they are kept.
+      this.#declaredIcons = declared;
+      this.#offerIcons();
+    });
     contents.on('audio-state-changed', (event) => this.#update({ audible: event.audible }));
     contents.on('input-event', () => { this.lastUse = Date.now(); });
     contents.on('dom-ready', () => {
@@ -235,6 +248,17 @@ export class ServiceView {
       this.#options.onNavigate();
     });
     contents.on('render-process-gone', () => this.#update({ error: 'The page stopped working.', loading: false, unread: 0, audible: false }));
+  }
+
+  /**
+   * Offers the icons of the page a moment after the last change. The title, with
+   * the unread count, and the icons arrive separately and in any order.
+   */
+  #offerIcons(): void {
+    clearTimeout(this.#iconTimer);
+    this.#iconTimer = setTimeout(() => {
+      if (!this.contents.isDestroyed() && !this.status.loading) this.#options.onIcons(this.#declaredIcons);
+    }, 1200);
   }
 
   /** Applies the link rules to the page and to every window it opens. */

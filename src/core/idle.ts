@@ -21,3 +21,20 @@ export function idleAction(facts: IdleFacts): 'hibernate' | 'home' | null {
   if (!facts.atStart && facts.homeAfter > 0 && minutes >= facts.homeAfter) return 'home';
   return null;
 }
+
+export interface CheckFacts {
+  now: number;
+  /** When it went to sleep, or when it was last checked. */
+  lastCheck: number;
+  /** Minutes; 0 is never. */
+  every: number;
+  notify: boolean;
+  /** Inside the hours in which it may notify. */
+  open: boolean;
+}
+
+/** Tells whether to wake a sleeping service for a moment, to look for news. */
+export function shouldCheck({ now, lastCheck, every, notify, open }: CheckFacts): boolean {
+  // When nobody would be told, waking it would only cost energy.
+  return every > 0 && notify && open && now - lastCheck >= every * 60_000;
+}

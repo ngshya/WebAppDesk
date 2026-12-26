@@ -1,6 +1,7 @@
 /** Defaults and checks of the general settings. */
 import { BAR_MAX, BAR_MIN } from './layout.js';
 import type { DayHours, Rule, Schedule, Settings } from './model.js';
+import { readPalette } from './palettes.js';
 import { isId, isRecord, isText, readBoolean, readChoice, readList, readMinutes, readNumber } from './read.js';
 
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -8,6 +9,7 @@ const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 export function defaultSettings(): Settings {
   return {
     theme: 'system',
+    palettes: { light: 'forest', dark: 'forest', black: 'graphite' },
     bar: { position: 'left', size: 236 },
     keepRunning: true,
     globalShortcut: true,
@@ -19,8 +21,9 @@ export function defaultSettings(): Settings {
     }],
     filter: { enabled: false, otherwise: 'hide', rules: [] },
     lockAfter: 0,
-    // Never by default: a hibernated service receives no messages.
-    hibernateAfter: 0,
+    // Only for services that follow the general choice: chats have "never".
+    hibernateAfter: 15,
+    checkEvery: 30,
     blurLastView: false,
     spellcheck: { enabled: false, languages: [] },
     askDownload: false,
@@ -53,8 +56,14 @@ export function parseSettings(value: unknown): Settings {
   const bar = isRecord(value.bar) ? value.bar : {};
   const filter = isRecord(value.filter) ? value.filter : {};
   const spellcheck = isRecord(value.spellcheck) ? value.spellcheck : {};
+  const palettes = isRecord(value.palettes) ? value.palettes : {};
   return {
     theme: readChoice(value.theme, ['system', 'light', 'dark', 'black'], base.theme),
+    palettes: {
+      light: readPalette(palettes.light, base.palettes.light),
+      dark: readPalette(palettes.dark, base.palettes.dark),
+      black: readPalette(palettes.black, base.palettes.black),
+    },
     bar: {
       position: readChoice(bar.position, ['left', 'right', 'top'], base.bar.position),
       size: readNumber(bar.size, BAR_MIN, BAR_MAX, base.bar.size),
@@ -71,6 +80,7 @@ export function parseSettings(value: unknown): Settings {
     },
     lockAfter: readMinutes(value.lockAfter, base.lockAfter),
     hibernateAfter: readMinutes(value.hibernateAfter, base.hibernateAfter),
+    checkEvery: readMinutes(value.checkEvery, base.checkEvery),
     blurLastView: readBoolean(value.blurLastView, base.blurLastView),
     spellcheck: {
       enabled: readBoolean(spellcheck.enabled, false),

@@ -1,4 +1,5 @@
 /** Data model shared by the main process, the interface and the tests. */
+import type { ThemeLook } from './palettes.js';
 
 /** An isolated group of services: same cookies, sign-ins and cache. */
 export interface Workspace {
@@ -7,6 +8,8 @@ export interface Workspace {
   /** Color shown in the bar, as `#RRGGBB`. */
   color: string;
   proxy: ProxySettings;
+  /** Its services are folded away in the bar. */
+  collapsed: boolean;
 }
 
 /** How a workspace reaches the internet. Passwords are asked, never saved. */
@@ -38,10 +41,16 @@ export interface Service {
   muted: boolean;
   /** Minutes without use before hibernation: 0 is never, null is the general choice. */
   hibernateAfter: number | null;
+  /** Minutes between two checks while it sleeps: 0 is never, null is the general choice. */
+  checkEvery: number | null;
   /** Minutes without use before going back to the start page: 0 is never. */
   homeAfter: number;
   /** Inverts the colors of a site that has no dark theme. */
   forceDark: boolean;
+  /** Picture of the site, the initials, or an image of the user. */
+  icon: 'site' | 'initials' | 'own';
+  /** Opened at least once: only then is it worth checking while it sleeps. */
+  used: boolean;
 }
 
 /** Hours of one day, as `HH:MM`. An end before the start passes midnight. */
@@ -67,6 +76,8 @@ export interface BarSettings { position: 'left' | 'right' | 'top'; size: number 
 /** Choices that are not about a single service. */
 export interface Settings {
   theme: 'system' | 'light' | 'dark' | 'black';
+  /** Colors of each theme: the key of a palette or a color as `#rrggbb`. */
+  palettes: Record<ThemeLook, string>;
   bar: BarSettings;
   /** Keep running, with notifications, after the window is closed. */
   keepRunning: boolean;
@@ -77,7 +88,10 @@ export interface Settings {
   filter: { enabled: boolean; otherwise: 'hide' | 'silent'; rules: Rule[] };
   /** Minutes of inactivity of the computer before locking. 0 is never. */
   lockAfter: number;
+  /** Minutes without use before a service sleeps, for those without a choice of their own. */
   hibernateAfter: number;
+  /** Minutes between two checks of a sleeping service. 0 is never. */
+  checkEvery: number;
   /** Blur the last view shown while a service wakes up. */
   blurLastView: boolean;
   spellcheck: { enabled: boolean; languages: string[] };
@@ -139,6 +153,10 @@ export interface ServiceStatus {
   waking: boolean;
   /** Shown in a window of its own. */
   detached: boolean;
+  /** Asleep, but open for a moment to look for news. */
+  checking: boolean;
+  /** Address of its icon inside the app, or null to show the initials. */
+  icon: string | null;
 }
 
 /** Why a notification was shown or not. */
@@ -167,10 +185,15 @@ export interface DownloadInfo {
 
 export interface MemoryReport {
   totalKb: number;
+  /** Processor use of the whole app, as a percentage of one core. */
+  cpu: number;
   /** Memory of the app itself, without the services. */
   appKb: number;
+  appCpu: number;
   /** Services that share a process are in the same row. */
-  rows: Array<{ serviceIds: string[]; kb: number }>;
+  rows: Array<{ serviceIds: string[]; kb: number; cpu: number }>;
+  /** Whether pages are drawn by the graphics card. */
+  gpu: boolean;
 }
 
 /** A site or a proxy that asks for a user name and a password. */
@@ -228,6 +251,10 @@ export interface DeskActions {
   /** Makes a new connection to the open site and reads its certificate. */
   checkCertificate(): Promise<Result>;
   hibernate(serviceId: string): Promise<void>;
+  /** Measures memory and processor now. */
+  measure(): Promise<void>;
+  /** Lets the user choose an image of the computer as icon. */
+  chooseIcon(serviceId: string): Promise<Result>;
   /** Last view of a service as a `data:` address, or null. */
   lastView(serviceId: string): Promise<string | null>;
   detach(serviceId: string): Promise<void>;

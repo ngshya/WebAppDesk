@@ -6,6 +6,7 @@
 import { CATALOG } from '../core/catalog.js';
 import { BAR_MAX, BAR_MIN, barFrom, TOOLBAR_HEIGHT, TOP_BAR_HEIGHT } from '../core/layout.js';
 import { suggestPattern } from '../core/links.js';
+import { makePalette } from '../core/palettes.js';
 import type { AppState, DeskApi, NotificationReason, Result, Service, Workspace } from '../core/model.js';
 import { explain } from './certificate-text.js';
 import { button, find, make, minutes } from './dom.js';
@@ -36,10 +37,19 @@ function whenChanged(name: string, data: unknown, draw: () => void): void {
 
 // ---- Bar -----------------------------------------------------------------------
 
-/** Initials of a service with the color of its workspace. */
+/** Icon of a service, or its initials with the color of the workspace. */
 function code(service: Service): HTMLElement {
   const element = make('span', 'code', service.code);
   element.style.setProperty('--color', workspaceOf(service)?.color ?? '#ccc');
+  const address = state.status[service.id]?.icon;
+  if (address) {
+    const image = make('img');
+    image.alt = '';
+    image.draggable = false;
+    // The initials stay until the picture is ready, and when it is missing.
+    image.addEventListener('load', () => { element.classList.add('picture'); element.replaceChildren(image); });
+    image.src = address;
+  }
   return element;
 }
 
@@ -54,7 +64,7 @@ function drawService(service: Service): HTMLElement {
   tile.setAttribute('aria-current', String(service.id === state.config.activeServiceId));
   tile.setAttribute('aria-label', status?.unread ? `${service.name}, ${status.unread} unread` : service.name);
   const muted = service.muted || state.config.settings.muted;
-  const note = status?.hibernated ? 'asleep' : muted ? 'muted' : status?.audible ? 'sound' : status?.detached ? 'window' : '';
+  const note = status?.checking ? 'checking' : status?.hibernated ? 'asleep' : muted ? 'muted' : status?.audible ? 'sound' : status?.detached ? 'window' : '';
   tile.append(code(service), make('span', 'name', service.name));
   if (note) tile.append(make('span', 'state', note));
   if (status?.unread) tile.append(make('span', 'unread', status.unread > 99 ? '99+' : String(status.unread)));
@@ -78,14 +88,22 @@ function drawService(service: Service): HTMLElement {
 }
 
 function drawGroup(workspace: Workspace): HTMLElement {
-  const title = make('h2', '', make('span', 'dot'), make('span', '', workspace.name));
-  title.title = workspace.name;
+  const own = services().filter((item) => item.workspaceId === workspace.id);
+  const unread = own.reduce((total, item) => total + (state.status[item.id]?.unread ?? 0), 0);
+  const fold = button('', () => desk.updateWorkspace(workspace.id, { collapsed: !workspace.collapsed }));
+  fold.append(make('span', 'arrow', '▼'), make('span', 'dot'), make('span', 'label', workspace.name));
+  if (unread > 0) fold.append(make('span', 'unread', unread > 99 ? '99+' : String(unread)));
+  fold.dataset.id = workspace.id;
+  fold.title = workspace.name;
+  fold.setAttribute('aria-expanded', String(!workspace.collapsed));
+  fold.setAttribute('aria-label', unread > 0 ? `${workspace.name}, ${unread} unread` : workspace.name);
+  const title = make('h2', '', fold);
   // Dropping on the title moves the service to the end of its workspace.
   title.addEventListener('dragover', (event) => {
     if (serviceById(dragged)?.workspaceId === workspace.id) event.preventDefault();
   });
   title.addEventListener('drop', () => { if (dragged) void desk.moveService(dragged, null); });
-  const group = make('section', 'group', title, ...services().filter((item) => item.workspaceId === workspace.id).map(drawService));
+  const group = make('section', 'group', title, ...(workspace.collapsed ? [] : own.map(drawService)));
   group.style.setProperty('--color', workspace.color);
   return group;
 }
@@ -96,14 +114,25 @@ function setBar(position: string, width: number): void {
   document.body.toggleAttribute('data-compact', position !== 'top' && width < 150);
 }
 
+const darkScheme = matchMedia('(prefers-color-scheme: dark)');
+/** Applies the colors chosen for the theme in use. */
+function drawColors(): void {
+  const { theme, palettes } = state.config.settings;
+  const look = !darkScheme.matches ? 'light' : theme === 'black' ? 'black' : 'dark';
+  whenChanged('colors', [look, palettes[look]], () => {
+    for (const [name, color] of Object.entries(makePalette(look, palettes[look]))) document.documentElement.style.setProperty(`--${name}`, color);
+  });
+}
+darkScheme.addEventListener('change', drawColors);
+
 function drawBar(): void {
   const { config, status } = state;
-  document.documentElement.dataset.theme = config.settings.theme;
+  drawColors();
   // Replacing the tiles during a drag would cancel it.
   if (dragged) return;
   const live = config.services.map((item) => {
     const own = status[item.id];
-    return [own?.opened, own?.unread, own?.hibernated, own?.audible, own?.detached];
+    return [own?.opened, own?.unread, own?.hibernated, own?.audible, own?.detached, own?.checking, own?.icon];
   });
   whenChanged('groups', [config.workspaces, config.services, config.activeServiceId, config.settings.muted, live], () => {
     const focused = (document.activeElement as HTMLElement | null)?.dataset.id;
@@ -119,6 +148,11 @@ function drawBar(): void {
   // Only those that were not shown: the others have already been seen.
   count('#notifications', state.notifications.filter((item) => item.id > seen && item.reason !== 'shown').length);
   count('#downloads', state.downloads.filter((item) => item.state === 'running').length);
+  const { muted } = config.settings;
+  const mute = find('#mute');
+  mute.setAttribute('aria-pressed', String(muted));
+  mute.title = muted ? 'All services are muted. Click for sound' : 'Mute all';
+  find('use', mute).setAttribute('href', muted ? '#i-mute' : '#i-sound');
   find('#memory').textContent = state.memory ? size(state.memory.totalKb) : '';
 }
 
@@ -233,12 +267,13 @@ function drawLists(): void {
   whenChanged('memory', state.memory, () => {
     const { memory } = state;
     if (!memory) return;
-    find('#memory-title').textContent = `Memory in use: ${size(memory.totalKb)}`;
+    find('#memory-title').textContent = `Memory ${size(memory.totalKb)}, processor ${memory.cpu.toFixed(1)}%`;
     find('#memory-list').replaceChildren(
       ...memory.rows.map((row) => make('div', 'item',
-        make('div', 'text', row.serviceIds.map((id) => serviceById(id)?.name ?? '').join(', ')), make('div', '', size(row.kb)),
+        make('div', 'text', row.serviceIds.map((id) => serviceById(id)?.name ?? '').join(', ')), make('div', '', size(row.kb)), make('div', 'side', `${row.cpu.toFixed(1)}%`),
         button('Hibernate', async () => { for (const id of row.serviceIds) await desk.hibernate(id); }))),
-      make('div', 'item', make('div', 'text', 'WebAppDesk itself'), make('div', '', size(memory.appKb))));
+      make('div', 'item', make('div', 'text', 'WebAppDesk itself'), make('div', '', size(memory.appKb)), make('div', 'side', `${memory.appCpu.toFixed(1)}%`)));
+    find('#memory-gpu').textContent = memory.gpu ? 'Pages are drawn by the graphics card.' : 'The graphics card is not in use: the processor draws the pages and works more.';
   });
 }
 
@@ -313,16 +348,16 @@ let suggested = '';
 /** Service being edited, or null for a new one. */
 let edited: string | null = null;
 
-for (const entry of CATALOG) {
-  const item = button(entry.name, () => {
+for (const category of new Set(CATALOG.map((entry) => entry.category))) {
+  find('#catalog').append(make('span', '', category), make('div', '', ...CATALOG.filter((entry) => entry.category === category).map((entry) => button(entry.name, () => {
     field('name').value = entry.name;
     field('code').value = entry.code;
     field('startUrl').value = entry.startUrl;
     field('keep').value = entry.keep.join('\n');
     field('auth').value = entry.auth.join('\n');
-  });
-  item.title = entry.category;
-  find('#catalog').append(item);
+    find('#catalog-note').textContent = entry.note ?? '';
+    find('#catalog-note').hidden = !entry.note;
+  }))));
 }
 
 field('startUrl').addEventListener('input', () => {
@@ -342,6 +377,7 @@ function openServiceForm(service: Service | null): void {
   find('#service-save').textContent = service ? 'Save' : 'Add';
   find('#catalog').hidden = service !== null;
   find('#service-extra').hidden = service === null;
+  find('#catalog-note').hidden = true;
   field('workspaceId').replaceChildren(...state.config.workspaces.map((item) => new Option(item.name, item.id)));
   field('workspaceId').value = (service ?? activeService())?.workspaceId ?? state.config.workspaces[0]?.id ?? '';
   // Another workspace has other sign-ins: moving would sign the user out.
@@ -356,11 +392,21 @@ function openServiceForm(service: Service | null): void {
     for (const name of ['muted', 'forceDark'] as const) field(name).checked = service[name];
     fill('scheduleId', [['', 'Always'], ...state.config.settings.schedules.map((item): [string, string] => [item.id, item.name])], service.scheduleId ?? '');
     fill('hibernateAfter', [['', 'Same as the others'], ...minutes(service.hibernateAfter ?? 0, 'Never')], service.hibernateAfter === null ? '' : String(service.hibernateAfter));
+    fill('checkEvery', [['', 'Same as the others'], ...minutes(service.checkEvery ?? 0, 'Never')], service.checkEvery === null ? '' : String(service.checkEvery));
+    field('icon').value = service.icon;
     fill('homeAfter', minutes(service.homeAfter, 'Never'), String(service.homeAfter));
   }
   openDialog('#service-dialog');
 }
 
+field('icon').addEventListener('change', () => {
+  if (field('icon').value !== 'own' || !edited) return;
+  void desk.chooseIcon(edited).then((result) => {
+    // Cancelled or refused: the choice goes back to what it was.
+    if (!result.ok) field('icon').value = serviceById(edited)?.icon ?? 'site';
+    find('[role=alert]', serviceForm).textContent = result.ok ? '' : result.error;
+  });
+});
 serviceForm.addEventListener('submit', (event) => {
   event.preventDefault();
   const common = {
@@ -371,6 +417,8 @@ serviceForm.addEventListener('submit', (event) => {
     ...common, muted: field('muted').checked, forceDark: field('forceDark').checked,
     scheduleId: field('scheduleId').value || null, homeAfter: Number(field('homeAfter').value),
     hibernateAfter: field('hibernateAfter').value === '' ? null : Number(field('hibernateAfter').value),
+    checkEvery: field('checkEvery').value === '' ? null : Number(field('checkEvery').value),
+    icon: field('icon').value as Service['icon'],
   });
   void sent.then((result) => finish(serviceForm, result));
 });
@@ -499,7 +547,14 @@ onClick('#notifications', () => {
 });
 onClick('#notifications-clear', () => desk.clearNotifications());
 onClick('#downloads', () => openDialog('#downloads-dialog'));
-onClick('#memory', () => openDialog('#memory-dialog'));
+onClick('#memory', () => {
+  const dialog = openDialog('#memory-dialog');
+  // Kept up to date only while somebody is looking.
+  void desk.measure();
+  const timer = setInterval(() => void desk.measure(), 3000);
+  dialog.addEventListener('close', () => clearInterval(timer), { once: true });
+});
+onClick('#mute', () => desk.updateSettings({ muted: !state.config.settings.muted }));
 const openSettings = (): void => { openDialog('#settings-dialog'); drawSettings(desk, () => state); };
 onClick('#settings', openSettings);
 onClick('#privacy', () => desk.setPrivacy(true));

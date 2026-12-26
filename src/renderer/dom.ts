@@ -53,6 +53,6 @@ export function check(text: string, value: boolean, onChange: (value: boolean) =
 
 /** Choices of minutes, with the present value even when it is not in the list. */
 export function minutes(present: number, never: string): Array<[string, string]> {
-  const values = [...new Set([5, 10, 15, 30, 60, 120, 240, ...(present > 0 ? [present] : [])])].sort((a, b) => a - b);
+  const values = [...new Set([2, 5, 10, 15, 30, 60, 120, 240, ...(present > 0 ? [present] : [])])].sort((a, b) => a - b);
   return [['0', never], ...values.map((value): [string, string] => [String(value), value < 60 || value % 60 ? `${value} minutes` : value === 60 ? '1 hour' : `${value / 60} hours`])];
 }

@@ -32,3 +32,13 @@ Newest last. Do not rewrite an old one: add a new one that replaces it.
 | 26 | 2026-12-26 | The filter uses words and `*`, not regular expressions | A regular expression can be made endless by a hostile message |
 | 27 | 2026-12-26 | Only common documents can be opened from the list of downloads | Programs and pages are shown in their folder, so that opening them is a choice |
 | 28 | 2026-12-26 | Closing the window keeps the app running on every system. Replaces 14 | Notifications continue. It can be turned off; without a system bar icon the app quits |
+| 29 | 2026-12-26 | Chats, mail and unknown services stay awake; the others sleep after 15 minutes. Replaces 22 | Least memory without losing messages |
+| 30 | 2026-12-26 | Sleeping services are checked one at a time, every 30 minutes, never outside their hours | News without keeping them open. Doing it more often would cost more energy than leaving them open |
+| 31 | 2026-12-26 | No spare Chromium process, and scripts optimized for size | Measured with three services: 803 MB before, 668 MB after. No loss of speed in a small test |
+| 32 | 2026-12-26 | Memory is read from the system, not from Electron | Electron counts shared memory once per process: it showed 1315 MB where 803 were in use |
+| 33 | 2026-12-26 | Leftover processes after hibernation are not killed by the app | They seemed to stay forever, but only because of the test driver. Without it they end in about 15 seconds |
+| 34 | 2026-12-26 | Icons of the sites are drawn again inside the sandbox of their page | A malformed picture never reaches the app itself |
+| 35 | 2026-12-26 | Palettes give only the character; lightness is corrected by the app | Any color of the user stays readable. Checked for 13 palettes and 39 free colors in the three themes |
+| 36 | 2026-12-26 | Standard Electron, without Widevine | The version with it (castLabs) is behind in security fixes and needs its own signature. Spotify cannot play music inside the app |
+| 37 | 2026-12-26 | The name stays WebAppDesk | The singular is the usual form in compound names |
+| 38 | 2026-12-26 | Unexpected errors go to `errors.log`, and tests fail if there is one | Electron's own dialog stops the whole app |

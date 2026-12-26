@@ -1,5 +1,5 @@
 /** Creation, checks and changes of the saved configuration. */
-import { CATALOG } from './catalog.js';
+import { CATALOG, catalogEntryFor } from './catalog.js';
 import type { Config, NewService, ProxySettings, Result, Service, Workspace } from './model.js';
 import { toProxyConfig } from './proxy.js';
 import { isId, isRecord, isText, readBoolean, readChoice, readMinutes } from './read.js';
@@ -13,7 +13,17 @@ const isPatternList = (value: unknown): value is string[] =>
   Array.isArray(value) && value.length <= 50 && value.every((item) => isText(item, 300));
 
 /** Values of a new service that the user can change later. */
-const SERVICE_DEFAULTS = { notify: true, scheduleId: null, muted: false, hibernateAfter: null, homeAfter: 0, forceDark: false } as const;
+const SERVICE_DEFAULTS = { notify: true, scheduleId: null, muted: false, homeAfter: 0, forceDark: false, icon: 'site', used: false } as const;
+
+/**
+ * Sleep of a service at the beginning. Those known not to receive messages
+ * follow the general choice. All the others stay awake, unknown ones included:
+ * losing a message costs more than some memory.
+ */
+function sleepDefaults(startUrl: string): Pick<Service, 'hibernateAfter' | 'checkEvery'> {
+  const quiet = catalogEntryFor(startUrl)?.messages === false;
+  return quiet ? { hibernateAfter: null, checkEvery: 0 } : { hibernateAfter: 0, checkEvery: null };
+}
 const SYSTEM_PROXY: ProxySettings = { mode: 'system', address: '', bypass: '' };
 
 function webHost(address: string): string | null {
@@ -27,14 +37,14 @@ function webHost(address: string): string | null {
 
 /** First-run setup: two workspaces, with WhatsApp in both. */
 export function defaultConfig(newId: Id): Config {
-  const work: Workspace = { id: newId(), name: 'Work', color: '#F4B942', proxy: { ...SYSTEM_PROXY } };
-  const personal: Workspace = { id: newId(), name: 'Personal', color: '#7FD0BA', proxy: { ...SYSTEM_PROXY } };
+  const work: Workspace = { id: newId(), name: 'Work', color: '#F4B942', proxy: { ...SYSTEM_PROXY }, collapsed: false };
+  const personal: Workspace = { id: newId(), name: 'Personal', color: '#7FD0BA', proxy: { ...SYSTEM_PROXY }, collapsed: false };
   const make = (catalogName: string, workspace: Workspace, name = catalogName): Service => {
     const entry = CATALOG.find((item) => item.name === catalogName);
     if (!entry) throw new Error(`Unknown catalog entry: ${catalogName}`);
     return {
       id: newId(), name, code: entry.code, workspaceId: workspace.id,
-      startUrl: entry.startUrl, keep: [...entry.keep], auth: [...entry.auth], ...SERVICE_DEFAULTS,
+      startUrl: entry.startUrl, keep: [...entry.keep], auth: [...entry.auth], ...SERVICE_DEFAULTS, ...sleepDefaults(entry.startUrl),
     };
   };
   return {
@@ -59,7 +69,7 @@ function readWorkspace(item: unknown): Workspace | null {
     mode: readChoice(item.proxy.mode, ['system', 'direct', 'fixed', 'pac'], 'system'),
     address: String(item.proxy.address ?? ''), bypass: String(item.proxy.bypass ?? ''),
   } : { ...SYSTEM_PROXY };
-  return toProxyConfig(proxy) ? { id: item.id, name: item.name, color: item.color, proxy } : null;
+  return toProxyConfig(proxy) ? { id: item.id, name: item.name, color: item.color, proxy, collapsed: readBoolean(item.collapsed, false) } : null;
 }
 
 /** Reads a service. What came with later versions has a default. */
@@ -67,16 +77,40 @@ function readService(item: unknown): Service | null {
   if (!isRecord(item) || !isId(item.id) || !isId(item.workspaceId) || !isText(item.name, 60) || !isText(item.code, 3)) return null;
   if (typeof item.startUrl !== 'string' || !webHost(item.startUrl)) return null;
   if (!isPatternList(item.keep) || !isPatternList(item.auth)) return null;
+  const { startUrl, keep } = withNewAddress(item.startUrl, item.keep);
   return {
     id: item.id, name: item.name, code: item.code, workspaceId: item.workspaceId,
-    startUrl: item.startUrl, keep: item.keep, auth: item.auth,
+    startUrl, keep, auth: item.auth,
     notify: readBoolean(item.notify, true),
     scheduleId: isId(item.scheduleId) ? item.scheduleId : null,
     muted: readBoolean(item.muted, false),
     // Null is a value here: "as chosen for all services".
     hibernateAfter: typeof item.hibernateAfter === 'number' ? readMinutes(item.hibernateAfter, 0) : null,
+    checkEvery: typeof item.checkEvery === 'number' ? readMinutes(item.checkEvery, 0) : item.checkEvery === null ? null : sleepDefaults(startUrl).checkEvery,
     homeAfter: readMinutes(item.homeAfter, 0),
     forceDark: readBoolean(item.forceDark, false),
+    icon: readChoice(item.icon, ['site', 'initials', 'own'], 'site'),
+    used: readBoolean(item.used, false),
+  };
+}
+
+/** Sites that moved. Only the address set by the app is changed, not one of the user. */
+function withNewAddress(startUrl: string, keep: string[]): { startUrl: string; keep: string[] } {
+  if (startUrl !== 'https://teams.microsoft.com/v2/') return { startUrl, keep };
+  return { startUrl: 'https://teams.cloud.microsoft/', keep: [...new Set(['teams.cloud.microsoft/*', ...keep])] };
+}
+
+/**
+ * Brings the sleep of a file of version 0.2 or older to the new defaults.
+ *
+ * There, "never" was the general default and every service followed it. It is
+ * changed only if the user had not chosen something else.
+ */
+function withSleep(settings: unknown, services: Service[]): { settings: unknown; services: Service[] } {
+  if (isRecord(settings) && ('checkEvery' in settings || settings.hibernateAfter !== 0)) return { settings, services };
+  return {
+    settings: isRecord(settings) ? { ...settings, hibernateAfter: undefined } : settings,
+    services: services.map((service) => (service.hibernateAfter === null ? { ...service, ...sleepDefaults(service.startUrl) } : service)),
   };
 }
 
@@ -92,11 +126,12 @@ export function parseConfig(data: unknown): Config | null {
   if (new Set(all).size !== all.length) return null;
   if (!services.every((service) => workspaces.some((item) => item.id === service.workspaceId))) return null;
 
+  const slept = withSleep(data.settings, services);
   return {
-    version: 1, workspaces, services,
+    version: 1, workspaces, services: slept.services,
     activeServiceId: services.find((service) => service.id === data.activeServiceId)?.id ?? null,
     window: parseWindow(data.window),
-    settings: parseSettings(data.settings),
+    settings: parseSettings(slept.settings),
   };
 }
 
@@ -145,7 +180,7 @@ export function addService(config: Config, input: NewService, newId: Id): Outcom
 
   const service: Service = {
     id: newId(), name, code: input.code.trim().toUpperCase(), workspaceId: workspace.id,
-    startUrl: input.startUrl.trim(), keep: [...input.keep], auth: [...input.auth], ...SERVICE_DEFAULTS,
+    startUrl: input.startUrl.trim(), keep: [...input.keep], auth: [...input.auth], ...SERVICE_DEFAULTS, ...sleepDefaults(input.startUrl.trim()),
   };
   return {
     config: { ...config, services: [...config.services, service], activeServiceId: service.id },
@@ -187,7 +222,7 @@ export function addWorkspace(config: Config, name: string, color: string, newId:
     return fail(config, `A workspace named ${clean} already exists.`);
   }
   return {
-    config: { ...config, workspaces: [...config.workspaces, { id: newId(), name: clean, color, proxy: { ...SYSTEM_PROXY } }] },
+    config: { ...config, workspaces: [...config.workspaces, { id: newId(), name: clean, color, proxy: { ...SYSTEM_PROXY }, collapsed: false }] },
     result: { ok: true },
   };
 }

@@ -120,9 +120,11 @@ export function createWorkspaceSession(options: Options): WorkspaceSession {
 
   // Screen sharing: the system shows its own list, or the app a simple one.
   own.setDisplayMediaRequestHandler((request, callback) => {
+    // An empty answer would be an error: null is how Electron says "refused".
+    const refuse = (): void => callback(null as unknown as Electron.Streams);
     const host = isSiteOf(request.securityOrigin, keep()) ? new URL(request.securityOrigin).host : null;
-    if (!host) return callback({});
-    askForScreen(options.window, host).then((video) => callback(video ? { video } : {}), () => callback({}));
+    if (!host) return refuse();
+    askForScreen(options.window, host).then((video) => (video ? callback({ video }) : refuse()), refuse);
   }, { useSystemPicker: true });
 
   return result;
