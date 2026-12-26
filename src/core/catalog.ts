@@ -18,6 +18,9 @@ const APPLE = ['appleid.apple.com/*', 'idmsa.apple.com/*', 'account.apple.com/*'
 const INFOMANIAK = ['login.infomaniak.com/*'];
 const MICROSOFT = ['login.microsoftonline.com/*', 'login.live.com/*', 'login.microsoft.com/*', '*.login.microsoft.com/*'];
 
+/** Microsoft moves its users from one of these to another. */
+const COPILOT = ['copilot.com/*', 'www.copilot.com/*', 'copilot.microsoft.com/*', 'copilot.cloud.microsoft/*', 'm365.cloud.microsoft/*'];
+
 const entry = (
   category: CatalogEntry['category'], code: string, name: string,
   startUrl: string, keep: string[], auth: string[] = [], more: { messages?: boolean; note?: string } = {},
@@ -29,6 +32,8 @@ export const CATALOG: readonly CatalogEntry[] = [
   entry('AI assistants', 'GE', 'Gemini', 'https://gemini.google.com/app', ['gemini.google.com/*'], GOOGLE),
   entry('AI assistants', 'CG', 'ChatGPT', 'https://chatgpt.com/', ['chatgpt.com/*'], ['auth.openai.com/*', ...GOOGLE, ...APPLE, ...MICROSOFT]),
   entry('AI assistants', 'PE', 'Perplexity', 'https://www.perplexity.ai/', ['www.perplexity.ai/*'], [...GOOGLE, ...APPLE]),
+  entry('AI assistants', 'CO', 'Copilot', 'https://copilot.com/', COPILOT, [...MICROSOFT, ...GOOGLE, ...APPLE]),
+  entry('AI assistants', 'CW', 'Copilot for work', 'https://copilot.cloud.microsoft/', COPILOT, MICROSOFT),
   entry('Chat', 'WA', 'WhatsApp', 'https://web.whatsapp.com/', ['web.whatsapp.com/*']),
   entry('Chat', 'TG', 'Telegram', 'https://web.telegram.org/', ['web.telegram.org/*']),
   entry('Chat', 'SL', 'Slack', 'https://app.slack.com/client', ['*.slack.com/*', 'slack.com/*'], [...GOOGLE, ...APPLE]),

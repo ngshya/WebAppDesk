@@ -7,6 +7,7 @@ import { sampleConfig } from './sample.js';
 import { iconCandidates } from '../src/core/icons.js';
 import { shouldCheck, type CheckFacts } from '../src/core/idle.js';
 import { contrast, makePalette, middle, over, PALETTES } from '../src/core/palettes.js';
+import { matchesAny } from '../src/core/links.js';
 import { defaultSettings, parseSettings } from '../src/core/settings.js';
 import { resolveUiFile } from '../src/core/ui-files.js';
 
@@ -20,6 +21,16 @@ test('the requested services are in the catalog', () => {
   // It cannot play music here: offering it would only disappoint.
   assert.ok(!names.includes('Spotify'));
   assert.equal(new Set(names).size, names.length);
+});
+
+test('Copilot: one for everybody and one for work, and moving between its addresses stays inside', () => {
+  const [all, work] = ['Copilot', 'Copilot for work'].map((name) => CATALOG.find((item) => item.name === name)!);
+  assert.notEqual(new URL(all!.startUrl).host, new URL(work!.startUrl).host);
+  for (const item of [all!, work!]) {
+    for (const url of ['https://copilot.com/chats/1', 'https://copilot.microsoft.com/', 'https://copilot.cloud.microsoft/x', 'https://m365.cloud.microsoft/chat']) assert.ok(matchesAny(url, item.keep), url);
+    assert.ok(matchesAny('https://login.microsoftonline.com/common/oauth2/v2.0/authorize', item.auth));
+    assert.ok(!matchesAny('https://evil.test/?copilot.com/', item.keep));
+  }
 });
 
 test('Teams moves to its new address, unless the user had chosen another one', () => {
