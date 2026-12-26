@@ -4,7 +4,7 @@
  * or sent by a site can never become code.
  */
 import { allowsOnePage, CATALOG, freeName, type CatalogEntry } from '../core/catalog.js';
-import { BAR_MAX, BAR_MIN, barFrom, TOOLBAR_HEIGHT, TOP_BAR_HEIGHT, type ToolbarPlace } from '../core/layout.js';
+import { BAR_MAX, BAR_MIN, barFrom, TITLE_BAR_HEIGHT, TOP_BAR_HEIGHT } from '../core/layout.js';
 import { hasFavorite } from '../core/favorites.js';
 import { language, loadLanguage, locale, mark, t } from '../core/i18n.js';
 import { suggestPattern } from '../core/links.js';
@@ -24,8 +24,6 @@ let dragged: string | null = null;
 let draggedGroup: string | null = null;
 /** Number of the last notification already seen in its panel. */
 let seen = 0;
-/** The address bar has been opened with its button, and stays. */
-let isPinned = false;
 
 const services = (): Service[] => state.config.services;
 const serviceById = (id: string | null): Service | undefined => services().find((item) => item.id === id);
@@ -152,25 +150,19 @@ function drawService(service: Service): HTMLElement {
   const line = make('div', 'tile', tile);
   line.classList.toggle('current', isActive);
   line.classList.toggle('seen', !isActive && isOnScreen(state.config, service.id));
-  if (isActive && state.config.settings.toolbar === 'auto') line.append(addressToggle());
   return line;
 }
 
-/** Shows the address bar without chasing the edge of the page with the pointer. */
-function addressToggle(): HTMLElement {
-  const toggle = button('', () => pinToolbar(!isPinned), 'toggle');
-  toggle.append(icon('address'));
-  toggle.title = isPinned ? t('Hide the address bar') : t('Show the address bar');
-  toggle.setAttribute('aria-label', t('Address bar'));
-  toggle.setAttribute('aria-pressed', String(isPinned));
-  return toggle;
-}
-
-function pinToolbar(on: boolean): void {
-  isPinned = on;
-  drawBar();
-  drawSplit();
-  placeToolbar();
+/** The button beside Home that shows or hides the address and what goes with it. */
+function drawToggle(): void {
+  const { showAddress } = state.config.settings;
+  document.body.toggleAttribute('data-address', showAddress);
+  const toggle = find<HTMLButtonElement>('#address-toggle');
+  toggle.hidden = services().length === 0;
+  // On Home there is no address. The button keeps its place, so that nothing moves.
+  toggle.disabled = !activeService();
+  toggle.title = showAddress ? t('Hide the address bar') : t('Show the address bar');
+  toggle.setAttribute('aria-pressed', String(showAddress && !toggle.disabled));
 }
 
 function drawGroup(workspace: Workspace): HTMLElement {
@@ -229,13 +221,14 @@ darkScheme.addEventListener('change', drawColors);
 function drawBar(): void {
   const { config, status } = state;
   drawColors();
+  drawToggle();
   // Replacing the tiles during a drag would cancel it.
   if (dragged || draggedGroup) return;
   const live = config.services.map((item) => {
     const own = status[item.id];
     return [own?.opened, own?.unread, own?.hibernated, own?.audible, own?.detached, own?.checking, own?.icon];
   });
-  whenChanged('groups', [config.workspaces, config.services, config.activeServiceId, config.split, config.settings.toolbar, state.resting, isPinned, live], () => {
+  whenChanged('groups', [config.workspaces, config.services, config.activeServiceId, config.split, state.resting, live], () => {
     const focused = (document.activeElement as HTMLElement | null)?.dataset.id;
     find('#groups').replaceChildren(...config.workspaces.map(drawGroup));
     if (focused) document.querySelector<HTMLElement>(`[data-id="${CSS.escape(focused)}"]`)?.focus();
@@ -288,11 +281,6 @@ function drawToolbar(): void {
   chip.title = t('Certificate details');
   chip.className = tone;
 
-  // The toolbar may be hidden: a problem with the connection must be seen anyway.
-  const shield = find('#shield');
-  shield.hidden = tone === '' || !status?.opened;
-  shield.title = text;
-
   const address = find<HTMLInputElement>('#address');
   const url = status?.opened ? status.url : '';
   // Writing it again would cancel what the user is selecting.
@@ -317,12 +305,9 @@ const onScreen = (): Array<Service | undefined> => {
 
 /** Places the two parts of the split view under their pages. */
 function drawSplit(): void {
-  const { split, settings, activeServiceId } = state.config;
-  const root = document.documentElement.style;
+  const { split, activeServiceId } = state.config;
   document.body.toggleAttribute('data-split', split !== null);
   find('#panes').hidden = panes[1]!.hidden = split === null;
-  document.body.dataset.toolbar = isPinned ? 'fixed' : settings.toolbar;
-  root.setProperty('--page-top', toolbarPlace() === 'hidden' ? '0px' : `${TOOLBAR_HEIGHT}px`);
   if (!split) return;
   // Not at every change of state: it would fight with a drag.
   whenChanged('ratio', split.ratio, () => setRatio(split.ratio));
@@ -610,7 +595,6 @@ function draw(next: AppState): void {
   drawCertificate();
   drawCover();
   drawLogin();
-  followToolbar();
 }
 
 // ---- Dialogs -----------------------------------------------------------------------
@@ -881,71 +865,6 @@ loginDialog.addEventListener('close', () => {
   delete loginDialog.dataset.answered;
 });
 
-// ---- Toolbar that hides ---------------------------------------------------------
-
-const header = find('header');
-/** How long the toolbar stays after a page has loaded, and after the pointer leaves. */
-const AFTER_LOAD_MS = 2000;
-const AFTER_POINTER_MS = 500;
-/** Some pages never say that they are complete. */
-const LONGEST_LOAD_MS = 8000;
-/** A pointer that only crosses the edge, going to the tabs or out, does not count. */
-const CROSSING_MS = 120;
-let pointer: 'away' | 'edge' | 'inside' = 'away';
-let pointerTimer: ReturnType<typeof setTimeout> | undefined;
-let loadTimer: ReturnType<typeof setTimeout> | undefined;
-const wanted = { pointer: false, load: false };
-let isEnding = false;
-/** Service and number of its loads when last looked at. */
-let followed: { id: string | null; loads: number } = { id: null, loads: 0 };
-
-let isBusy = false;
-
-/** Opened with the button, the toolbar gives the page less room: nothing of it may stay out of the window for long. */
-function toolbarPlace(): ToolbarPlace {
-  if (isPinned || state.config.settings.toolbar === 'fixed') return 'fixed';
-  return wanted.pointer || wanted.load || isBusy ? 'shown' : 'hidden';
-}
-
-function placeToolbar(): void {
-  // A button keeps the focus after a click: only the address, being selected, counts.
-  const busy = !findForm.hidden || (document.hasFocus() && document.activeElement?.id === 'address');
-  isBusy = busy;
-  document.documentElement.style.setProperty('--page-top', toolbarPlace() === 'hidden' ? '0px' : `${TOOLBAR_HEIGHT}px`);
-  void desk.setToolbar(toolbarPlace());
-}
-
-function movePointer(next: typeof pointer): void {
-  if (next === pointer) return;
-  pointer = next;
-  clearTimeout(pointerTimer);
-  pointerTimer = setTimeout(() => {
-    wanted.pointer = pointer !== 'away';
-    placeToolbar();
-  }, pointer === 'edge' ? CROSSING_MS : pointer === 'inside' ? 0 : AFTER_POINTER_MS);
-}
-header.addEventListener('pointerenter', () => movePointer('inside'));
-header.addEventListener('pointerleave', () => movePointer('away'));
-for (const name of ['focusin', 'focusout']) header.addEventListener(name, () => setTimeout(placeToolbar));
-// The page took the focus.
-addEventListener('blur', () => setTimeout(placeToolbar));
-
-/** Shows the toolbar while a new page loads, and a little longer. */
-function followToolbar(): void {
-  const id = state.config.activeServiceId;
-  const status = id ? state.status[id] : undefined;
-  const loads = status?.loads ?? 0;
-  const isNew = id === followed.id && loads > followed.loads;
-  followed = { id, loads };
-  const hasEnded = wanted.load && !isEnding && !status?.loading;
-  if (!isNew && !hasEnded) return;
-  wanted.load = true;
-  isEnding = !status?.loading;
-  clearTimeout(loadTimer);
-  loadTimer = setTimeout(() => { wanted.load = false; placeToolbar(); }, isEnding ? AFTER_LOAD_MS : LONGEST_LOAD_MS);
-  placeToolbar();
-}
-
 // ---- Find in page ----------------------------------------------------------------------------
 
 const findForm = find<HTMLFormElement>('#find');
@@ -955,7 +874,6 @@ function openFind(): void {
   if (!activeService()) return;
   findForm.hidden = false;
   find('header').classList.add('finding');
-  placeToolbar();
   findText.focus();
   findText.select();
 }
@@ -964,7 +882,6 @@ function closeFind(): void {
   findForm.hidden = true;
   find('header').classList.remove('finding');
   void desk.stopFind();
-  placeToolbar();
 }
 findText.addEventListener('input', () => void desk.find(findText.value, true));
 findForm.addEventListener('submit', (event) => { event.preventDefault(); void desk.find(findText.value, true); });
@@ -1015,7 +932,8 @@ onClick('#memory', () => {
 onClick('#mute', () => desk.updateSettings({ muted: false }));
 onClick('#quiet', () => desk.updateSettings({ quietUntil: state.quiet ? null : 0 }));
 find('#quiet').addEventListener('contextmenu', () => void desk.quietMenu());
-onClick('#shield', () => openDialog('#certificate-dialog'));
+onClick('#address-toggle', () => desk.updateSettings({ showAddress: !state.config.settings.showAddress }));
+onClick('#app-menu', () => desk.appMenu());
 const openSettings = (): void => { openDialog('#settings-dialog'); drawSettings(desk, () => state); };
 onClick('#settings', openSettings);
 onClick('#energy', () => { showTab('Memory and battery'); openSettings(); });
@@ -1110,19 +1028,22 @@ setInterval(() => { if (!homePage.hidden) drawHome(); }, 60_000);
 
 // ---- Start -----------------------------------------------------------------------------------------
 
-document.documentElement.style.setProperty('--toolbar', `${TOOLBAR_HEIGHT}px`);
+// On a Mac the menu is at the top of the screen, and the buttons of the window take its place.
+find('#app-menu').hidden = navigator.platform.startsWith('Mac');
+document.documentElement.style.setProperty('--toolbar', `${TITLE_BAR_HEIGHT}px`);
 document.documentElement.style.setProperty('--gap', `${SPLIT_GAP}px`);
 document.documentElement.style.setProperty('--mark', `${PANE_MARK}px`);
 document.documentElement.style.setProperty('--topbar', `${TOP_BAR_HEIGHT}px`);
 desk.onState((next) => void receive(next));
 desk.onCommand((command) => {
-  if (command.name === 'edge' && pointer !== 'inside') movePointer(command.near ? 'edge' : 'away');
   if (command.name === 'find') openFind();
   if (command.name === 'switch') openSwitch();
   if (command.name === 'beside') openSwitch('beside');
   if (command.name === 'address' && activeService()) {
-    pinToolbar(true);
+    // At once: a hidden field cannot take the focus.
+    document.body.setAttribute('data-address', '');
     find('#address').focus();
+    void desk.updateSettings({ showAddress: true });
   }
   if (command.name === 'settings') openSettings();
   if (command.name === 'edit') openServiceForm(serviceById(command.serviceId) ?? null);

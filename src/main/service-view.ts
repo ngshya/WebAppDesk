@@ -44,15 +44,13 @@ interface Options {
   openExternal: (url: string) => void;
   onChange: () => void;
   onNavigate: () => void;
-  /** The pointer reached the top edge of the page, or left it. */
-  onEdge: (near: boolean) => void;
   /** The page has the focus: surely by the user only when there was a click. */
   onFocus: (byClick: boolean) => void;
   /** The page has declared its icons. */
   onIcons: (declared: string[]) => void;
 }
 
-type LiveStatus = Pick<ServiceStatus, 'loading' | 'unread' | 'url' | 'error' | 'audible' | 'waking' | 'loads'>;
+type LiveStatus = Pick<ServiceStatus, 'loading' | 'unread' | 'url' | 'error' | 'audible' | 'waking'>;
 
 export class ServiceView {
   /** Replaced when the user edits the service. */
@@ -73,7 +71,6 @@ export class ServiceView {
   /** Unread count given by the site itself, or null. */
   #badge: number | null = null;
   #title = '';
-  #nearEdge = false;
   #trimmed = false;
   #declaredIcons: string[] = [];
   #iconTimer: NodeJS.Timeout | undefined;
@@ -91,7 +88,7 @@ export class ServiceView {
   constructor(options: Options) {
     this.#options = options;
     this.service = options.service;
-    this.status = { loading: true, unread: 0, url: options.url, error: null, audible: false, waking: options.waking, loads: 0 };
+    this.status = { loading: true, unread: 0, url: options.url, error: null, audible: false, waking: options.waking };
     this.view = new WebContentsView({ webPreferences: this.#preferences() });
     this.contents = this.view.webContents;
     this.view.setBackgroundColor('#ffffff');
@@ -338,16 +335,6 @@ export class ServiceView {
     contents.on('page-title-updated', (_event, title) => {
       this.#title = title;
       this.#update({ unread: unreadOf(this.#badge, title) });
-    });
-    contents.on('did-start-navigation', (event) => {
-      if (event.isMainFrame && !event.isSameDocument) this.#update({ loads: this.status.loads + 1 });
-    });
-    contents.on('before-mouse-event', (_event, mouse) => {
-      // Only a pointer that is not dragging or selecting something.
-      const near = mouse.type === 'mouseMove' && mouse.y <= 3;
-      if (near === this.#nearEdge) return;
-      this.#nearEdge = near;
-      this.#options.onEdge(near);
     });
     contents.on('page-favicon-updated', (_event, declared) => {
       // Not repeated when the next page has the same ones: they are kept.

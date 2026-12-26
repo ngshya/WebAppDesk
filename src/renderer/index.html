@@ -23,15 +23,18 @@
     <symbol id="i-start" viewBox="0 0 20 20"><path d="M4 4v12M17 10H8M12 6l-4 4 4 4"/></symbol>
     <symbol id="i-home" viewBox="0 0 20 20"><path d="M3 9.5L10 3l7 6.5M5 8.5V16.5h10V8.5"/></symbol>
     <symbol id="i-copy" viewBox="0 0 20 20"><path d="M7 7h9v9H7zM13 7V4H4v9h3"/></symbol>
-    <symbol id="i-shield" viewBox="0 0 20 20"><path d="M10 2.5l6 2v5c0 4-2.5 6.5-6 8-3.5-1.5-6-4-6-8v-5zM10 6.5v4M10 13v.2"/></symbol>
     <symbol id="i-leaf" viewBox="0 0 20 20"><path d="M4 16C3 8 8 4 16 4c0 8-4 12.5-10 10.5M4 17c1.5-4 4-6.5 7.5-8.5"/></symbol>
     <symbol id="i-address" viewBox="0 0 20 20"><path d="M3 4h14v12H3zM3 8h14M5.5 6h.1M8 6h6"/></symbol>
+    <symbol id="i-menu" viewBox="0 0 20 20"><path d="M3.5 5.5h13M3.5 10h13M3.5 14.5h13"/></symbol>
     <symbol id="i-split" viewBox="0 0 20 20"><path d="M3 4h14v12H3zM10 4v12"/></symbol>
     <symbol id="i-hide" viewBox="0 0 20 20"><path d="M2.5 10S5.5 5 10 5s7.5 5 7.5 5-3 5-7.5 5-7.5-5-7.5-5zM4 17L16 3"/></symbol>
   </svg>
 
   <nav aria-label="Services">
-    <button id="go-home" title="Home"><svg><use href="#i-home"/></svg><span>Home</span></button>
+    <div id="start">
+      <button id="go-home" title="Home"><svg><use href="#i-home"/></svg><span>Home</span></button>
+      <button id="address-toggle" aria-label="Address bar"><svg><use href="#i-address"/></svg></button>
+    </div>
     <div id="groups"></div>
     <div id="tools">
       <button class="tool" id="switch" aria-label="Switch to" title="Switch to"><svg><use href="#i-search"/></svg></button>
@@ -42,14 +45,15 @@
       <button class="tool" id="settings" aria-label="Settings" title="Settings"><svg><use href="#i-gear"/></svg></button>
       <button class="tool" id="privacy" aria-label="Privacy mode" title="Privacy mode: hide everything"><svg><use href="#i-hide"/></svg></button>
       <button class="tool" id="mute" aria-label="Sound is off for all" title="Sound is off for all. Click to turn it on" hidden><svg><use href="#i-mute"/></svg></button>
-      <button class="tool" id="shield" aria-label="Connection warning" hidden><svg><use href="#i-shield"/></svg></button>
       <button id="energy" hidden><svg><use href="#i-leaf"/></svg><span></span></button>
       <button id="memory" title="Memory in use"></button>
     </div>
     <div id="edge" role="separator" aria-orientation="vertical" aria-label="Width of the bar" tabindex="0"></div>
   </nav>
 
+  <!-- The bar of the window. What is empty in it moves the window. -->
   <header>
+    <div id="drag"><button class="icon" id="app-menu" aria-label="Menu" title="Menu" aria-haspopup="menu"><svg><use href="#i-menu"/></svg></button></div>
     <button class="icon" id="home" aria-label="Back to start" title="Back to start"><svg><use href="#i-start"/></svg></button>
     <button class="icon" id="reload" aria-label="Reload" title="Reload"><svg><use href="#i-check"/></svg></button>
     <div id="title"></div>
