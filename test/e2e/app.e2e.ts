@@ -779,7 +779,8 @@ test('outside its hours a workspace is silent and sleeps, then what must stay aw
 
 test('the address can be read and copied, not changed', async () => {
   const field = ui.getByLabel('Address', { exact: true });
-  assert.ok((await field.inputValue()).startsWith(site));
+  // The interface is told of a change a moment later.
+  await until(() => field.inputValue(), (value) => value.startsWith(site), 'address');
   assert.equal(await field.evaluate((input: HTMLInputElement) => input.readOnly), true);
   await ui.getByRole('button', { name: 'Copy address' }).click();
   await until(() => app.evaluate(({ clipboard }) => clipboard.readText()), (text) => text.startsWith(site), 'copied');
