@@ -58,9 +58,33 @@ export const CATALOG: readonly CatalogEntry[] = [
   entry('Media and reading', 'ML', 'MLOL', 'https://www.medialibrary.it/', ['www.medialibrary.it/*', '*.medialibrary.it/*']),
 ];
 
+/**
+ * Tells whether a site allows only one open page per account.
+ *
+ * WhatsApp stops the first page when a second one is opened.
+ */
+export function allowsOnePage(startUrl: string): boolean {
+  return URL.canParse(startUrl) && new URL(startUrl).host === 'web.whatsapp.com';
+}
+
 /** Finds the ready-made service of a site. */
 export function catalogEntryFor(startUrl: string): CatalogEntry | undefined {
   if (!URL.canParse(startUrl)) return undefined;
   const { host } = new URL(startUrl);
   return CATALOG.find((item) => new URL(item.startUrl).host === host);
+}
+
+/**
+ * Name of a ready-made service that is added again.
+ *
+ * @param isAgain Whether the site is already in the workspace: then the name
+ *   of the workspace would not tell the two apart.
+ */
+export function freeName(name: string, workspaceName: string, taken: ReadonlySet<string>, isAgain: boolean): string {
+  if (!taken.has(name)) return name;
+  const withWorkspace = `${name} ${workspaceName}`.slice(0, 60);
+  if (!isAgain && !taken.has(withWorkspace)) return withWorkspace;
+  let number = 2;
+  while (taken.has(`${name} ${number}`)) number += 1;
+  return `${name} ${number}`;
 }

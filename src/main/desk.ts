@@ -11,13 +11,13 @@ import { createBackup, readBackup } from '../core/backup.js';
 import { certificateForPage } from '../core/certificates.js';
 import { addService, addServices, addWorkspace, moveService, moveWorkspace, parseNewService, removeService, removeWorkspace, updateService, updateWorkspace } from '../core/config.js';
 import { hasFavorite, moveFavorite, removeFavorite, toggleFavorite } from '../core/favorites.js';
-import { idleAction, shouldCheck } from '../core/idle.js';
+import { checkForecast, idleAction, shouldCheck, sleepForecast, type CheckFacts, type IdleFacts } from '../core/idle.js';
 import { pageBounds, type Bounds, type ToolbarPlace } from '../core/layout.js';
 import { RateLimiter } from '../core/limiter.js';
 import { decideNavigation, isSiteOf, matchesAny } from '../core/links.js';
 import { attributeMemory, chooseToSleep } from '../core/memory.js';
 import { language, loadLanguage, resolveLanguage, t } from '../core/i18n.js';
-import type { AppState, Command, Config, Favorite, LoginRequest, MemoryReport, NotificationRecord, Result, Service } from '../core/model.js';
+import type { AppState, Command, Config, Favorite, Forecast, LoginRequest, MemoryReport, NotificationRecord, Result, Service } from '../core/model.js';
 import { allowsUnread, decideNotification, isQuiet } from '../core/notifications.js';
 import { readPower, savingFor, sleepTimes, type PowerState, type Saving } from '../core/power.js';
 import { toProxyConfig, type ProxyConfig } from '../core/proxy.js';
@@ -27,6 +27,7 @@ import { parseSettings } from '../core/settings.js';
 import { closeSplit, isOnScreen, openBeside, paneBounds, RATIO_MAX, RATIO_MIN, show, type Side } from '../core/split.js';
 import { saveConfig } from '../core/store.js';
 import { cleanUserAgent } from '../core/user-agent.js';
+import { within } from '../core/wait.js';
 import { checkCertificate } from './certificate-check.js';
 import { Downloads } from './downloads.js';
 import { Icons } from './icons.js';
@@ -79,8 +80,8 @@ export class Desk {
   readonly #onScreen = new Set<Notification>();
   #refused = false;
   #lastNotification = 0;
-  /** Page left a moment ago: it stays visible, under the new one, for its picture. */
-  #leaving: string | null = null;
+  /** Pages left a moment ago: they stay visible, under the new one, for their picture. */
+  readonly #leaving = new Set<string>();
   #logins: PendingLogin[] = [];
   #lastLogin = 0;
   readonly #credentials = new Map<string, { user: string; password: string }>();
@@ -216,9 +217,10 @@ export class Desk {
       if (this.window.isDestroyed()) return;
       this.#layout();
       this.#applySound();
-      this.window.webContents.send('state', this.state());
+      const state = this.state();
+      this.window.webContents.send('state', state);
       // The app icon shows the total, where the system supports it.
-      const unread = Object.values(this.state().status).reduce((total, item) => total + item.unread, 0);
+      const unread = Object.values(state.status).reduce((total, item) => total + item.unread, 0);
       app.setBadgeCount(this.covered ? 0 : unread);
     }, 40);
   };
@@ -366,9 +368,9 @@ export class Desk {
     if (!page || this.covered || this.#windows.has(serviceId)) return;
     // Reading is a use too, and leaves no other trace: the wait starts now.
     page.lastUse = Date.now();
-    this.#leaving = serviceId;
-    await Promise.race([this.#picture(serviceId, page), new Promise((done) => setTimeout(done, 400))]);
-    if (this.#leaving === serviceId) this.#leaving = null;
+    this.#leaving.add(serviceId);
+    await within(400, this.#picture(serviceId, page), undefined);
+    this.#leaving.delete(serviceId);
     this.#layout();
   }
 
@@ -450,7 +452,9 @@ export class Desk {
         onDownload: (item) => this.#downloads.add(item, this.#config.settings.askDownload),
         onMedia: (contents) => this.#owner(contents)?.noteMedia(),
         onWorker: (scope, channel, data, reply) => {
-          const service = services().find((item) => isSiteOf(scope, item.keep));
+          // Pages of the same site share the worker: the one that is open is the one to show.
+          const sharing = services().filter((item) => isSiteOf(scope, item.keep));
+          const service = sharing.find((item) => this.#views.has(item.id)) ?? sharing[0];
           if (!service) return;
           if (channel === 'page-badge') this.#views.get(service.id)?.setBadge(readCount(data));
           else this.#receive(service, data, reply);
@@ -509,7 +513,7 @@ export class Desk {
       const bounds = placeOf(id);
       const active = this.isOnScreen(id);
       const checking = id === this.#checking;
-      const visible = !covered && (checking || (!this.#panelOpen && ((active && page.status.error === null) || id === this.#leaving)));
+      const visible = !covered && (checking || (!this.#panelOpen && ((active && page.status.error === null) || this.#leaving.has(id))));
       // A page that wakes up leaves only one pixel in the corner of the window.
       // Completely outside, the browser would treat it as hidden and give it no
       // size, and many sites draw nothing until they are seen. Meanwhile the
@@ -518,7 +522,7 @@ export class Desk {
       page.view.setBounds(page.status.waking || checking ? aside : bounds);
       page.view.setVisible(visible);
       // Only while the old page is still there: each call redraws the window.
-      if (visible && id === activeServiceId && this.#leaving) this.window.contentView.addChildView(page.view);
+      if (visible && id === activeServiceId && this.#leaving.size > 0) this.window.contentView.addChildView(page.view);
     }
   }
 
@@ -615,7 +619,7 @@ export class Desk {
     const { url, unread } = page.status;
     if (this.isOnScreen(serviceId) && !this.covered && !this.#panelOpen && this.window.isVisible()) {
       // A page that does not answer must not stop the others from sleeping.
-      await Promise.race([this.#picture(serviceId, page), new Promise((done) => setTimeout(done, 1500))]);
+      await within(1500, this.#picture(serviceId, page), undefined);
     }
     // The address is always the latest, even when the picture is older.
     this.#lastViews.set(serviceId, { image: this.#lastViews.get(serviceId)?.image ?? null, url, length: await page.textLength() });
@@ -682,19 +686,46 @@ export class Desk {
     for (const page of this.#views.values()) page.retryNow();
   }
 
+  /** What decides the checks of a sleeping service. */
+  #checkFacts(service: Service, lastCheck: number): CheckFacts {
+    const { settings } = this.#config;
+    return {
+      now: Date.now(), lastCheck, every: sleepTimes(service, settings, this.#saving).checkEvery, notify: service.notify,
+      open: isInsideHours([service.scheduleId, this.#workspace(service).workspace?.scheduleId ?? null], settings.schedules, new Date()),
+    };
+  }
+
+  /** Sleeping services whose check is due, first the one that has waited the longest. */
+  #dueForCheck(): string[] {
+    return [...this.#hibernated].sort((a, b) => a[1].at - b[1].at).filter(([id, { at }]) => {
+      const service = this.#service(id);
+      // One that is only being prepared for a click still waits for its check.
+      return service && (!this.#views.has(id) || id === this.#checking) && shouldCheck(this.#checkFacts(service, at));
+    }).map(([id]) => id);
+  }
+
   /** Looks for news in the sleeping service that has waited the longest. */
   async #checkSleeping(): Promise<void> {
     if (this.#checking) return;
-    const { settings } = this.#config;
-    const now = new Date();
-    const due = [...this.#hibernated].sort((a, b) => a[1].at - b[1].at).find(([id, { at }]) => {
-      const service = this.#service(id);
-      return service && !this.#views.has(id) && shouldCheck({
-        now: now.getTime(), lastCheck: at, every: sleepTimes(service, settings, this.#saving).checkEvery,
-        notify: service.notify, open: isInsideHours([service.scheduleId, this.#workspace(service).workspace?.scheduleId ?? null], settings.schedules, now),
-      });
-    });
-    if (due) await this.checkNow(due[0]);
+    const [due] = this.#dueForCheck();
+    if (due) await this.checkNow(due);
+  }
+
+  /** Tells what happens next to a service, with the same facts that will decide it. */
+  async forecast(serviceId: string): Promise<Forecast | null> {
+    const service = this.#service(serviceId);
+    if (!service || this.covered) return null;
+    // The computer may have been plugged in, or unplugged, a moment ago.
+    this.updatePower();
+    const isChecking = this.#checking === serviceId;
+    const page = this.#views.get(serviceId);
+    if (page && !isChecking) {
+      const facts = this.#idleFacts(serviceId, page);
+      return sleepForecast({ ...facts, busy: facts.busy || (!facts.active && await page.hasUnsentText()) });
+    }
+    const asleep = this.#hibernated.get(serviceId);
+    if (!asleep || (isChecking && !this.#isPreparing)) return null;
+    return checkForecast(this.#checkFacts(service, asleep.at), Math.max(0, this.#dueForCheck().indexOf(serviceId)));
   }
 
   /** Opens a sleeping service out of sight, reads its news and closes it again. */
@@ -721,7 +752,7 @@ export class Desk {
     this.#hibernated.set(serviceId, { at: Date.now(), unread });
     // Many sites do not announce what arrived before they were opened.
     const announced = this.#notifications.some((item) => item.id > before && item.serviceId === serviceId);
-    if (unread > asleep.unread && !announced) this.#announce(service, '', `${unread} unread`, () => undefined);
+    if (unread > asleep.unread && !announced) this.#announce(service, '', t('{count} unread', { count: unread }), () => undefined);
     this.#publish();
   }
 
@@ -733,7 +764,9 @@ export class Desk {
     const service = this.#service(serviceId);
     if (!service?.used || this.covered || this.#views.has(serviceId)) return;
     // This costs nearly nothing, so it is done in any case.
-    this.#session(service.workspaceId).session.preconnect({ url: service.startUrl, numSockets: 2 });
+    const own = this.#session(service.workspaceId);
+    // Never before the proxy is set: the connection would go out without it.
+    void own.ready.then(() => own.session.preconnect({ url: service.startUrl, numSockets: 2 }), () => undefined);
     if (this.#checking || this.#saving !== 'normal' || !this.#hibernated.has(serviceId)) return;
     this.#checking = serviceId;
     this.#isPreparing = true;
@@ -828,23 +861,28 @@ export class Desk {
     return page.isPlaying || page.status.waking || page.status.loading;
   }
 
-  async #checkIdle(): Promise<void> {
+  /** What decides whether an open service sleeps or goes back to its start page. */
+  #idleFacts(id: string, page: ServiceView): IdleFacts {
     // While saving, a page that nobody can see is not in use, even if it is open.
     const seen = this.#saving === 'normal' || (this.window.isVisible() && !this.window.isMinimized());
+    const { service } = page;
+    const { hibernateAfter } = sleepTimes(service, this.#config.settings, this.#saving);
+    const resting = this.#resting.includes(service.workspaceId);
+    const { restAfter } = this.#config.settings;
+    return {
+      now: Date.now(), lastUse: page.lastUse,
+      active: (seen && this.isOnScreen(id)) || this.#windows.has(id),
+      busy: this.#isBusy(page),
+      hibernateAfter: resting && restAfter ? Math.min(hibernateAfter || restAfter, restAfter) : hibernateAfter,
+      homeAfter: service.homeAfter,
+      atStart: page.status.url === service.startUrl,
+    };
+  }
+
+  async #checkIdle(): Promise<void> {
     for (const [id, page] of [...this.#views]) {
       if (id === this.#checking) continue;
-      const { service } = page;
-      const { hibernateAfter } = sleepTimes(service, this.#config.settings, this.#saving);
-      const resting = this.#resting.includes(service.workspaceId);
-      const { restAfter } = this.#config.settings;
-      const facts = {
-        now: Date.now(), lastUse: page.lastUse,
-        active: (seen && this.isOnScreen(id)) || this.#windows.has(id),
-        busy: this.#isBusy(page),
-        hibernateAfter: resting && restAfter ? Math.min(hibernateAfter || restAfter, restAfter) : hibernateAfter,
-        homeAfter: service.homeAfter,
-        atStart: page.status.url === service.startUrl,
-      };
+      const facts = this.#idleFacts(id, page);
       if (!facts.active && !facts.busy && facts.now - page.lastUse > 60_000) await page.trim();
       const action = idleAction(facts);
       if (!action || await page.hasUnsentText()) continue;
@@ -1080,7 +1118,7 @@ export class Desk {
   }
 
   #afterCover(): void {
-    this.#leaving = null;
+    this.#leaving.clear();
     this.stopFind();
     // At once, without waiting for the next publication.
     this.#layout();

@@ -1,5 +1,5 @@
 /** Creation, checks and changes of the saved configuration. */
-import { catalogEntryFor } from './catalog.js';
+import { allowsOnePage, catalogEntryFor } from './catalog.js';
 import { t } from './i18n.js';
 import type { Config, NewService, ProxySettings, Result, Service, Workspace } from './model.js';
 import { readFavorites } from './favorites.js';
@@ -153,27 +153,27 @@ export function parseNewService(value: unknown): NewService | null {
 
 const fail = (config: Config, error: string): Outcome => ({ config, result: { ok: false, error } });
 
-/** Two copies in one workspace share cookies, so they would be the same account. */
-const findTwin = (config: Config, workspaceId: string, host: string, exceptId = ''): Service | undefined =>
-  config.services.find((item) => item.id !== exceptId && item.workspaceId === workspaceId && webHost(item.startUrl) === host);
-const twinMessage = (twin: Service, workspace: Workspace): string =>
-  `${twin.name} already uses this site in ${workspace.name}. For a second account, choose another workspace.`;
+/**
+ * Two copies in one workspace share the sign-in: two pages of one account.
+ * That is welcome, except where the site itself allows only one.
+ */
+const hasTwin = (config: Config, workspaceId: string, startUrl: string, exceptId = ''): boolean => allowsOnePage(startUrl)
+  && config.services.some((item) => item.id !== exceptId && item.workspaceId === workspaceId && allowsOnePage(item.startUrl));
+const twinMessage = (): string => t('WhatsApp allows only one page per account. For a second account, choose another workspace.');
 
 /** Adds a service and makes it the open one. The input is never modified. */
 export function addService(config: Config, input: NewService, newId: Id): Outcome {
   const name = input.name.trim();
   if (!isText(name, 60)) return fail(config, t('Enter a name of up to 60 characters.'));
   if (!isText(input.code.trim(), 3)) return fail(config, t('Enter 1 to 3 initials.'));
-  const host = webHost(input.startUrl.trim());
-  if (!host) return fail(config, t('Enter an address that starts with https://'));
+  if (!webHost(input.startUrl.trim())) return fail(config, t('Enter an address that starts with https://'));
   const workspace = config.workspaces.find((item) => item.id === input.workspaceId);
   if (!workspace) return fail(config, t('Choose a workspace.'));
   if (!isPatternList(input.keep) || input.keep.length === 0 || !isPatternList(input.auth)) {
     return fail(config, t('Enter at least one pattern for the links to keep here.'));
   }
 
-  const twin = findTwin(config, workspace.id, host);
-  if (twin) return fail(config, twinMessage(twin, workspace));
+  if (hasTwin(config, workspace.id, input.startUrl.trim())) return fail(config, twinMessage());
 
   const service: Service = {
     id: newId(), name, code: input.code.trim().toUpperCase(), workspaceId: workspace.id,
@@ -250,9 +250,7 @@ export function updateService(config: Config, serviceId: string, change: unknown
   if (typeof merged.code === 'string') merged.code = merged.code.trim().toUpperCase();
   const next = readService(merged);
   if (!next || next.keep.length === 0) return fail(config, t('Check the name, the initials, the address and the patterns.'));
-  const workspace = config.workspaces.find((item) => item.id === old.workspaceId)!;
-  const twin = findTwin(config, workspace.id, webHost(next.startUrl) ?? '', old.id);
-  if (twin) return fail(config, twinMessage(twin, workspace));
+  if (hasTwin(config, old.workspaceId, next.startUrl, old.id)) return fail(config, twinMessage());
   return { config: { ...config, services: config.services.map((item) => (item === old ? next : item)) }, result: { ok: true } };
 }
 

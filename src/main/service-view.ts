@@ -11,12 +11,15 @@ import type { Service, ServiceStatus } from '../core/model.js';
 import { unreadOf } from '../core/notifications.js';
 import { PASSKEY_FEATURE } from '../core/passkeys.js';
 import { usesOwnIdentity } from '../core/user-agent.js';
+import { within } from '../core/wait.js';
 import { addContextMenu } from './context-menu.js';
 
 /** Enough for any sign-in; stops a page that opens windows without end. */
 const MAX_POPUPS = 5;
 /** Longest time the last view covers a page that is waking up. */
 const MAX_WAKE_MS = 10_000;
+/** Longest wait for an answer of a page. Drawing an icon can take three seconds. */
+const ANSWER_MS = 5_000;
 /** Scripts of the app run apart from those of the page, which cannot see them. */
 const PRIVATE_WORLD = 999;
 const BY_ITSELF = mark('The app tries again by itself.');
@@ -80,6 +83,8 @@ export class ServiceView {
   /** Times of the crashes. */
   #crashes: number[] = [];
   #retryTimer: NodeJS.Timeout | undefined;
+  /** The page did not answer the last time that it was asked something. */
+  #isStuck = false;
   /** An error is shown, and a new try is waiting. */
   #isWaiting = false;
 
@@ -105,7 +110,12 @@ export class ServiceView {
 
   /** Some sound, even if muted, in the page or in one of its windows. */
   get isPlaying(): boolean {
-    return [this.contents, ...[...this.#popups].map((popup) => popup.webContents)].some((item) => !item.isDestroyed() && item.isCurrentlyAudible());
+    return this.#allContents().some((item) => item.isCurrentlyAudible());
+  }
+
+  /** The page and the windows that it opened. */
+  #allContents(): WebContents[] {
+    return [this.contents, ...[...this.#popups].map((popup) => popup.webContents)].filter((item) => !item.isDestroyed());
   }
 
   noteMedia(): void {
@@ -133,8 +143,8 @@ export class ServiceView {
     this.#trimmed = true;
     try {
       channel.attach();
-      await channel.sendCommand('Memory.simulatePressureNotification', { level: 'critical' });
-      await channel.sendCommand('HeapProfiler.collectGarbage');
+      await within(ANSWER_MS, channel.sendCommand('Memory.simulatePressureNotification', { level: 'critical' }), null);
+      await within(ANSWER_MS, channel.sendCommand('HeapProfiler.collectGarbage'), null);
     } catch {
       // The page closed in the meantime: its memory is already free.
     } finally {
@@ -161,9 +171,14 @@ export class ServiceView {
   /** Closes the page and its windows, and frees their memory. */
   close(): void {
     clearTimeout(this.#iconTimer);
-    this.#stopRetry();
     for (const popup of this.#popups) popup.destroy();
-    if (!this.contents.isDestroyed()) this.contents.close();
+    if (!this.contents.isDestroyed()) {
+      // A stuck page would leave its process running, and the next page of the
+      // same site would be put in it and be stuck too.
+      if (this.#isStuck) this.contents.forcefullyCrashRenderer();
+      this.contents.close();
+    }
+    this.#stopRetry();
   }
 
   owns(contents: WebContents): boolean {
@@ -172,8 +187,7 @@ export class ServiceView {
 
   /** Processes of the page, of its frames and of its windows. */
   processIds(): number[] {
-    const all = [this.contents, ...[...this.#popups].map((popup) => popup.webContents)].filter((item) => !item.isDestroyed());
-    return [...new Set(all.flatMap((item) => {
+    return [...new Set(this.#allContents().flatMap((item) => {
       try {
         return item.mainFrame.framesInSubtree.map((frame) => frame.osProcessId);
       } catch {
@@ -210,18 +224,20 @@ export class ServiceView {
 
   /** Amount of text in the page. */
   async textLength(): Promise<number> {
-    return Number(await this.runBeside('document.body ? document.body.innerText.length : 0'));
+    return Number(await this.runBeside('document.body ? document.body.innerText.length : 0') ?? 0);
   }
 
   /** Tells whether the user is writing something that has not been sent. */
   async hasUnsentText(): Promise<boolean> {
     // Only the field in use counts: many sites have others always filled in.
-    return Boolean(await this.runBeside(`(() => {
+    const answer = await this.runBeside(`(() => {
       const field = document.activeElement;
       if (!field) return false;
       if (field.isContentEditable) return field.textContent.trim() !== '';
       return ['INPUT', 'TEXTAREA'].includes(field.tagName) && String(field.value).trim() !== '';
-    })()`));
+    })()`);
+    // A page that does not answer may hold some: only the user can close it.
+    return answer === undefined || Boolean(answer);
   }
 
   /** Applies or removes the forced dark colors. */
@@ -231,9 +247,16 @@ export class ServiceView {
     this.#darkKey = wanted ? await this.contents.insertCSS(DARK_CSS).catch(() => null) : null;
   }
 
-  /** Runs a script of the app beside the page. The site cannot see it. */
-  runBeside(code: string): Promise<unknown> {
-    return this.contents.executeJavaScriptInIsolatedWorld(PRIVATE_WORLD, [{ code }]).catch(() => null);
+  /**
+   * Runs a script of the app beside the page. The site cannot see it.
+   *
+   * @returns Its result, null after an error, or undefined when the page does not answer.
+   */
+  async runBeside(code: string): Promise<unknown> {
+    const answer = await within(ANSWER_MS, this.contents.executeJavaScriptInIsolatedWorld(PRIVATE_WORLD, [{ code }]).catch(() => null), undefined);
+    // While it loads, the script only waits for its turn.
+    this.#isStuck = answer === undefined && !this.status.loading;
+    return answer;
   }
 
   #stopRetry(): void {

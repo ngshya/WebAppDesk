@@ -60,8 +60,8 @@ export class Icons {
         await answer?.body?.cancel().catch(() => undefined);
         continue;
       }
-      const bytes = Buffer.from(await answer.arrayBuffer().catch(() => new ArrayBuffer(0)));
-      if (bytes.length === 0 || bytes.length > MAX_BYTES) continue;
+      const bytes = await readAtMost(answer, MAX_BYTES).catch(() => null);
+      if (!bytes?.length) continue;
       const drawn = await run(redraw(bytes.toString('base64'), type));
       const png = typeof drawn === 'string' ? Buffer.from(drawn, 'base64') : null;
       if (!png?.subarray(0, 4).equals(PNG) || png.length > 100_000) continue;
@@ -92,6 +92,19 @@ export class Icons {
     const known = new Set(serviceIds);
     for (const name of readdirSync(this.folder)) if (!known.has(name.split('.')[0]!)) rmSync(join(this.folder, name), { force: true });
   }
+}
+
+/** Reads an answer, or gives null as soon as it is too long: a site can send without an end, and without saying how much. */
+async function readAtMost(answer: Response, max: number): Promise<Buffer | null> {
+  const parts: Uint8Array[] = [];
+  let size = 0;
+  for await (const part of answer.body ?? []) {
+    size += part.length;
+    // Leaving the loop also closes the connection.
+    if (size > max) return null;
+    parts.push(part);
+  }
+  return Buffer.concat(parts);
 }
 
 /** Script that draws a picture in a small square and returns it as PNG. */

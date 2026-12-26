@@ -73,6 +73,12 @@ const state = (): Promise<AppState> => call<AppState>('getState');
 const answerDialogs = (response: number): Promise<void> => app.evaluate(({ dialog }, value) => {
   dialog.showMessageBox = (async () => ({ response: value, checkboxChecked: false })) as unknown as typeof dialog.showMessageBox;
 }, response);
+/** Where the page on the screen is. One that is only being prepared waits in the corner, with one pixel inside. */
+const placeOfPage = () => app.evaluate(({ BrowserWindow }) => {
+  const window = BrowserWindow.getAllWindows()[0]!;
+  const [width] = window.getContentSize() as [number, number];
+  return window.contentView.children.filter((view) => view.getVisible()).map((view) => view.getBounds()).find((bounds) => bounds.x < width - 1);
+});
 /** Shows a notification from the page and returns what the app decided. */
 async function notifyFrom(title: string, body: string): Promise<string | undefined> {
   const before = (await state()).notifications[0]?.id ?? 0;
@@ -286,21 +292,33 @@ test('a page that found no network is opened when the network is back', { timeou
   await call('removeService', (await state()).config.activeServiceId);
 });
 
-test('a custom service is added from the dialog, a twin is refused', async () => {
-  const fill = async (name: string, workspace: string) => {
+test('a custom service is added from the dialog, also twice, and the two pages are apart', async () => {
+  const fill = async (name: string, workspace: string, path: string) => {
     await ui.getByRole('button', { name: 'Add service' }).click();
     await ui.getByRole('button', { name: 'Another site' }).click();
     await ui.getByRole('dialog').getByLabel('Name').fill(name);
-    await ui.getByLabel('Start address').fill(`${login}/home`);
+    await ui.getByLabel('Start address').fill(`${login}${path}`);
     await ui.locator('[name=workspaceId]').selectOption({ label: workspace });
     assert.equal(await ui.locator('[name=keep]').inputValue(), `${new URL(login).host}/*`);
     await ui.getByRole('button', { name: 'Add', exact: true }).click();
   };
-  await fill('Forum', 'Work');
-  await tile('Forum').waitFor();
-  await fill('Forum two', 'Work');
-  await ui.getByRole('alert').getByText(/already uses this site/).waitFor();
-  await ui.getByRole('button', { name: 'Cancel' }).click();
+  await fill('Forum', 'Work', '/home');
+  await open('Forum');
+  await fill('Forum two', 'Work', '/topic');
+  await open('Forum two');
+  await inPage(`${login}/topic`, `localStorage.shared = 'yes'; 1`);
+  assert.equal(await inPage(`${login}/home`, 'localStorage.shared'), 'yes', 'one sign-in for both');
+  // Side by side, each with its own page.
+  const { config } = await state();
+  const [first, second] = ['Forum', 'Forum two'].map((name) => config.services.find((item) => item.name === name)!.id) as [string, string];
+  await call('openBeside', first);
+  const value = await until(state, (item) => item.config.split !== null, 'split view');
+  assert.deepEqual([value.status[first]?.url, value.status[second]?.url], [`${login}/home`, `${login}/topic`]);
+  await call('closeSplit');
+  // Removing one leaves the other, with its sign-in.
+  await answerDialogs(0);
+  await call('removeService', second);
+  assert.equal(await inPage(`${login}/home`, 'localStorage.shared'), 'yes');
 });
 
 test('services are chosen from the list, for both workspaces in one go', async () => {
@@ -321,8 +339,11 @@ test('services are chosen from the list, for both workspaces in one go', async (
   assert.ok(added.every((item) => value.status[item.id]?.opened === false));
   await ui.getByRole('button', { name: 'Add service' }).click();
   await dialog.getByLabel('Workspace').selectOption({ label: 'Work' });
-  assert.equal(await dialog.getByRole('button', { name: 'WhatsApp' }).isDisabled(), true, 'already there');
-  await dialog.locator('[data-close]').click();
+  assert.equal(await dialog.getByRole('button', { name: 'WhatsApp' }).isDisabled(), true, 'one page per account');
+  await dialog.getByRole('button', { name: 'Google Keep' }).click();
+  await dialog.getByRole('button', { name: 'Add', exact: true }).click();
+  const twice = await until(state, (item) => item.config.services.some((service) => service.name === 'Google Keep 2'), 'a second one');
+  added.push(twice.config.services.find((item) => item.name === 'Google Keep 2')!);
   await answerDialogs(0);
   for (const item of added) await call('removeService', item.id);
 });
@@ -428,6 +449,30 @@ test('hibernation: the page goes away, its last view stays, and it comes back wh
   await until(state, (value) => value.status.sp?.waking === false, 'complete');
   assert.ok((await urls()).includes(`${site}/deep`));
   await ui.locator('.last-view:not([hidden])').waitFor({ state: 'detached' });
+});
+
+test('a page that is stuck does not keep the others awake, and can be closed', { timeout: 60_000 }, async () => {
+  await call('hibernate', 'sw');
+  await open('Site personal');
+  await inPage(site, `location.href = '/deep'`);
+  await until(urls, (list) => list.includes(`${site}/deep`), 'inner page');
+  // Opened now, so that it is asked after the one that is stuck.
+  await open('Site work');
+  await open('Broken certificate');
+  const others = (await urls()).filter((url) => url.startsWith(site)).length;
+  await inPage(`${site}/deep`, 'setTimeout(() => { for (;;); }, 50); 1');
+  await new Promise((done) => setTimeout(done, 200));
+  await call('hibernateOthers');
+  let value = await state();
+  assert.equal(value.status.sw?.hibernated, true, 'the other one sleeps');
+  assert.equal(value.status.sp?.opened, true, 'it may hold unsent text: only the user closes it');
+  await call('hibernate', 'sp');
+  value = await state();
+  assert.equal(value.status.sp?.hibernated, true);
+  await until(urls, (list) => list.filter((url) => url.startsWith(site)).length === others - 2, 'closed');
+  await open('Site work');
+  await open('Site personal');
+  await until(state, (next) => next.status.sp?.waking === false && next.status.sw?.waking === false, 'both awake');
 });
 
 test('memory in use is shown for each open service', async () => {
@@ -578,6 +623,43 @@ test('energy saver: on battery chats sleep, favorites stay, low battery stops al
   await ui.locator('#energy').waitFor({ state: 'hidden' });
 });
 
+test('the label under the pointer tells when a service sleeps or is checked, and follows the battery', { timeout: 60_000 }, async () => {
+  const battery = (value: boolean) => app.evaluate(({ powerMonitor }, on) => { powerMonitor.isOnBatteryPower = () => on; }, value);
+  const label = (name: string) => async () => await tile(name).getAttribute('title') ?? '';
+  const { config } = await state();
+  // Three different times, to see which one is used.
+  await call('updateSettings', { sleepChatsAfter: 61, checkEvery: 63, power: { ...config.settings.power, mode: 'auto', sleepChatsAfter: 41, lowLevel: 20, lowSleepChatsAfter: 21 } });
+  await call('updateService', 'sw', { awakeOnBattery: false });
+  await open('Site work');
+  await open('Site personal');
+  await call('measure');
+  await tile('Site personal').hover();
+  await until(label('Site personal'), (text) => /\nIn use/.test(text), 'on the screen');
+  await tile('Site work').hover();
+  const plugged = await until(label('Site work'), (text) => /sleep in 6[01] minutes/.test(text), 'plugged in');
+  assert.match(plugged, /^Site work\n.*\nMemory: \d+ MB/);
+  // The pointer does not move: the label changes with the battery.
+  await battery(true);
+  await call('reportBattery', false, 0.6);
+  await until(label('Site work'), (text) => /sleep in 4[01] minutes/.test(text), 'on battery');
+  await call('reportBattery', false, 0.1);
+  await until(label('Site work'), (text) => /sleep in 2[01] minutes/.test(text), 'low battery');
+  await battery(false);
+  await call('reportBattery', true, 0.6);
+  await call('hibernate', 'sw');
+  const asleep = await until(label('Site work'), (text) => /news in 6[23] minutes/.test(text), 'asleep');
+  assert.doesNotMatch(asleep, /Memory/);
+  await call('updateService', 'sw', { notify: false });
+  await until(label('Site work'), (text) => /does not look for news while/.test(text), 'nobody would be told');
+  await call('updateService', 'sw', { notify: true, awakeOnBattery: config.services.find((item) => item.id === 'sw')!.awakeOnBattery });
+  await call('updateSettings', { sleepChatsAfter: config.settings.sleepChatsAfter, checkEvery: config.settings.checkEvery, power: config.settings.power });
+  // A pointer that stays on a sleeping service makes it load: the next tests want it closed.
+  await open('Site work');
+  await open('Site personal');
+  await ui.mouse.move(600, 500);
+  await call('hibernate', 'sw');
+});
+
 test('music goes on: a service that plays sound is never put to sleep', { timeout: 90_000 }, async () => {
   await open('Site personal');
   await inPage(site, `window.audio = new AudioContext(); window.tone = audio.createOscillator(); tone.connect(audio.destination); tone.start(); audio.resume().then(() => 1)`);
@@ -635,7 +717,7 @@ test('workspaces are reordered by dragging their names', async () => {
 });
 
 test('the toolbar hides, comes back at the top edge, and does not resize the page', async () => {
-  const place = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.contentView.children.find((view) => view.getVisible())?.getBounds());
+  const place = placeOfPage;
   const move = (y: number) => app.evaluate(({ webContents }, [address, top]) => {
     webContents.getAllWebContents().find((item) => item.getURL().startsWith(address as string))!.sendInputEvent({ type: 'mouseMove', x: 300, y: top as number });
   }, [site, y] as const);
@@ -656,7 +738,7 @@ test('the toolbar hides, comes back at the top edge, and does not resize the pag
 });
 
 test('the address bar opens with a button beside the service, and gives the page less room', async () => {
-  const place = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.contentView.children.find((view) => view.getVisible())?.getBounds());
+  const place = placeOfPage;
   const before = await until(place, (bounds) => bounds?.y === 0, 'hidden');
   const toggle = ui.getByRole('button', { name: 'Address bar' });
   await toggle.click();
@@ -873,7 +955,7 @@ test('the theme is chosen beside its colors', async () => {
 });
 
 test('the bar moves to the top and to the right, and pages follow', async () => {
-  const place = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.contentView.children.find((view) => view.getVisible())?.getBounds());
+  const place = placeOfPage;
   await call('updateSettings', { bar: { position: 'top', size: 236 } });
   await until(place, (bounds) => bounds?.x === 0 && bounds.y === 52, 'top');
   await call('updateSettings', { bar: { position: 'right', size: 80 } });
@@ -1051,6 +1133,15 @@ test('the language changes at once, in the interface and in the menus, and names
   assert.ok(await ui.locator('nav').getByText('Site work', { exact: true }).count() > 0, 'a name of the user is not translated');
   const labels = () => app.evaluate(({ Menu }) => Menu.getApplicationMenu()!.items.map((item) => item.label));
   assert.ok((await labels()).includes('Servizio'));
+  await ui.locator('#settings-dialog [data-close]').click();
+
+  // A form must work in every language, not only be shown in it.
+  await app.evaluate(({ webContents }) => webContents.getAllWebContents().find((item) => item.getURL().includes('index.html'))!.send('command', { name: 'edit', serviceId: 'sw' }));
+  await ui.locator('#service-form [name=name]').fill('Sito');
+  await ui.getByRole('button', { name: 'Salva', exact: true }).click();
+  await until(state, (value) => value.config.services.some((item) => item.id === 'sw' && item.name === 'Sito'), 'saved in Italian');
+  await call('updateService', 'sw', { name: 'Site work' });
+  await ui.locator('#settings').click();
 
   await ui.getByRole('combobox', { name: 'Lingua' }).selectOption('en');
   await ui.getByRole('heading', { name: 'Settings', exact: true }).waitFor();

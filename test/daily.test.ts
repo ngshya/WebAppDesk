@@ -111,7 +111,7 @@ test('several services are added together, or none', () => {
   assert.equal(good.result.ok, true);
   assert.equal(good.config.services.length, start.services.length + 2);
   assert.equal(good.config.activeServiceId, start.activeServiceId, 'none is opened');
-  const bad = addServices(start, [catalogService('Gmail', work!.id), catalogService('Slack', work!.id)], ids());
+  const bad = addServices(start, [catalogService('Gmail', work!.id), catalogService('WhatsApp', work!.id)], ids());
   assert.equal(bad.result.ok, false);
   assert.equal(bad.config, start);
 });

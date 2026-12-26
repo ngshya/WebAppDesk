@@ -7,6 +7,7 @@ macOS and Windows are to be checked by hand.
 |---|---|---|
 | Services | 28 ready-made services, plus any other site | Tested; all the new ones opened by hand, without signing in |
 | Services | Chosen from a list, several at once and for more than one workspace; other sites with an "Advanced" part | Tested |
+| Services | The same site several times in a workspace, with one sign-in | Tested |
 | Services | Split view: two side by side, on the side chosen from the menu, with a line to drag | Tested |
 | Services | "Always awake" also after a restart | Tested |
 | Services | New try by itself without network or after a crash | Tested; wake-up of the computer to be checked by hand |
@@ -31,6 +32,8 @@ macOS and Windows are to be checked by hand.
 | Resources | Real memory and processor use, total and per service, and whether the graphics card is used | Tested on Linux; on macOS only the reading of the numbers |
 | Resources | Sleeping services checked for news from time to time | Tested by hand from the menu; the timer only as a rule |
 | Resources | Hibernation by hand or after a time, last view until the page is complete | Tested; the timer only as a rule |
+| Resources | A page that is stuck does not stop the others from sleeping, and closes when it is hibernated by hand | Tested |
+| Resources | Time left before a service sleeps or looks for news, and its memory, in the label under the pointer | Tested, with a simulated battery |
 | Resources | Memory limit of 1.5 GB: one service at a time sleeps, chats last, never those just used | Rule tested, seen working with seven real sites |
 | Resources | Fast wake-up: files and compiled code on disk, start when the pointer rests on a service | Tested; times measured with real sites, without signing in |
 | Energy | Energy saver on battery, times and lowest charge chosen by the user, favorites always awake | Tested with a simulated battery; to be checked on a laptop |
@@ -56,13 +59,15 @@ macOS and Windows are to be checked by hand.
 | Sound | A service that plays sound is never put to sleep by the app | Tested with real sound |
 | Sound | Mute everything from the settings, or one service | Tested through do not disturb |
 | Calls | Microphone, camera and screen sharing on request | Refusals tested, real calls not |
-| Installation | `npm run install:mac` puts a local build in Applications | Tested only with stand-ins |
+| Installation | `npm run install:mac` puts a local build in Applications, or in that of the home without administrator rights | Installed and opened by the checks on GitHub; a Mac with the rules of a company, only by hand |
 
 ## Known limits
 
 - Services never opened receive no messages. Sleeping ones find them at the next check.
 - No passkeys, fingerprint or security keys to sign in to sites. An account that accepts nothing else cannot be used.
-- A copy of a page in a new window is not possible with WhatsApp: it allows one window per account.
+- WhatsApp allows one page per account: no copy in a new window, and only once per workspace.
+- Pages of the same site in one workspace can share a process: then their memory is one number for all.
+- Pages of the same site in one workspace share the account, so each can show the same notification.
 - Volume can only be on or off: the browser engine offers no level per page.
 - "Black" is a look of the app. Sites only know light and dark.
 - After leaving a service through a redirect, links stay in the window until "Back to start".

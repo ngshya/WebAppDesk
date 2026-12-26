@@ -5,6 +5,22 @@ What changes for who uses the app. Versions are numbered as in
 
 ## [Unreleased]
 
+## [0.9.1] - 2026-12-26
+
+### Added
+- The same site can be added several times in one workspace, for example two Claude conversations. They share the sign-in. Only WhatsApp stays one per workspace: it allows one page per account.
+- With the pointer on a service, its label tells in how many minutes it goes to sleep or, if it sleeps, when it looks for news, and how much memory it uses. The times follow the charger, the battery and a low charge.
+- On a Mac without administrator rights, `npm run install:mac` and `npm run update` install in the Applications folder of your home. The steps are in the installation guide.
+
+### Fixed
+- In a language other than English, the changes made in "Edit" of a service were not saved.
+- A page that is stuck no longer keeps the other services awake, and "Hibernate" closes it. Before, only quitting the app did.
+- With a proxy, the connection prepared while the pointer rests on a service waits until the proxy is set.
+- The notification with the number of unread messages, after a check, is in the language of the app.
+
+### Changed
+- `errors.log` starts again when it reaches 1 MB, and the icon of a site is no longer read past its limit of size.
+
 ## [0.9.0] - 2026-12-26
 
 ### Added

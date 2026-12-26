@@ -1,4 +1,5 @@
 /** What to do with a service that is not being used. */
+import type { Forecast } from './model.js';
 
 export interface IdleFacts {
   now: number;
@@ -37,6 +38,31 @@ export interface CheckFacts {
 export function shouldCheck({ now, lastCheck, every, notify, open }: CheckFacts): boolean {
   // When nobody would be told, waking it would only cost energy.
   return every > 0 && notify && open && now - lastCheck >= every * 60_000;
+}
+
+/** Minutes from now, never less than one: the app looks only from time to time. */
+const minutesTo = (minutes: number): number => Math.max(1, Math.ceil(minutes));
+
+/** Tells when an open service goes to sleep, with the same facts that decide it. */
+export function sleepForecast(facts: IdleFacts): Forecast {
+  if (facts.active) return { kind: 'used' };
+  if (facts.hibernateAfter === 0) return { kind: 'awake' };
+  if (facts.busy) return { kind: 'busy' };
+  const unused = (facts.now - facts.lastUse) / 60_000;
+  // Going back to the start page counts as a use: the wait begins again.
+  const goesHome = !facts.atStart && facts.homeAfter > 0 && facts.homeAfter < facts.hibernateAfter;
+  return { kind: 'sleep', minutes: minutesTo((goesHome ? facts.homeAfter : 0) + facts.hibernateAfter - unused) };
+}
+
+/**
+ * Tells when a sleeping service is woken up to look for news.
+ *
+ * @param ahead Services that are checked before this one: one each minute.
+ */
+export function checkForecast({ now, lastCheck, every, notify, open }: CheckFacts, ahead: number): Forecast {
+  if (every === 0 || !notify) return { kind: 'unchecked' };
+  if (!open) return { kind: 'closed' };
+  return { kind: 'check', minutes: Math.max(ahead + 1, minutesTo(every - (now - lastCheck) / 60_000)) };
 }
 
 /**

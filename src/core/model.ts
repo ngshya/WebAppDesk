@@ -286,6 +286,16 @@ export interface AppState {
   dictionaries: string[];
 }
 
+/**
+ * What happens next to a service that is left alone.
+ *
+ * - `sleep`, `check`: it sleeps, or is checked for news, in these minutes.
+ * - `used`: on the screen. `busy`: loading, with sound or with unsent text.
+ * - `awake`: it never sleeps by itself. `unchecked`: it never looks for news.
+ * - `closed`: it does not look for news now, outside its hours.
+ */
+export type Forecast = { kind: 'sleep' | 'check'; minutes: number } | { kind: 'used' | 'busy' | 'awake' | 'unchecked' | 'closed' };
+
 /** Fields the user fills in to add a service. */
 export type NewService = Pick<Service, 'name' | 'code' | 'workspaceId' | 'startUrl' | 'keep' | 'auth'>;
 
@@ -345,6 +355,8 @@ export interface DeskActions {
   chooseIcon(serviceId: string): Promise<Result>;
   /** The pointer rests on a service: it can start to wake up. */
   prepare(serviceId: string): Promise<void>;
+  /** Tells what happens next to a service, or null when there is nothing to say. */
+  forecast(serviceId: string): Promise<Forecast | null>;
   /** Last view of a service as a `data:` address, or null. */
   lastView(serviceId: string): Promise<string | null>;
   detach(serviceId: string): Promise<void>;

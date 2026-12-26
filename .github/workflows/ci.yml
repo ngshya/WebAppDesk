@@ -119,6 +119,14 @@ jobs:
         run: npm run package:mac
       - name: Open the package
         run: npm run smoke -- release/WebAppDesk-darwin-arm64/WebAppDesk.app/Contents/MacOS/WebAppDesk
+      # As on a Mac of a company: nobody but an administrator writes in Applications.
+      - name: Install without administrator rights
+        run: |
+          sudo chmod 555 /Applications
+          sudo chown root /Applications
+          npm run install:mac
+          test ! -e /Applications/WebAppDesk.app
+          npm run smoke -- "$HOME/Applications/WebAppDesk.app/Contents/MacOS/WebAppDesk"
       # Built here too: machines with an Intel processor are being retired.
       - name: Package for Intel processors
         run: npm run package:mac -- --arch=x64

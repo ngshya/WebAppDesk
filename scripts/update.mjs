@@ -12,7 +12,7 @@ import { createHash } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { installMac, NAME } from './install-mac.mjs';
+import { applicationsFolder, installMac, NAME } from './install-mac.mjs';
 import { compareVersions, updateFile } from './release-rules.mjs';
 
 const isMac = process.platform === 'darwin';
@@ -28,7 +28,7 @@ function installedVersion() {
       // Written by the installer. A line is, for example, `DisplayVersion    REG_SZ    1.2.3`.
       return /REG_SZ\s+(\S+)/.exec(read('reg', ['query', `HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\${NAME}`, '/v', 'DisplayVersion']))?.[1] ?? null;
     }
-    return isMac ? read('defaults', ['read', `/Applications/${NAME}.app/Contents/Info`, 'CFBundleShortVersionString'])
+    return isMac ? read('defaults', ['read', join(applicationsFolder(), `${NAME}.app/Contents/Info`), 'CFBundleShortVersionString'])
       : read('dpkg-query', ['-W', '-f=${Version}', 'webappdesk']);
   } catch {
     return null; // Never installed.

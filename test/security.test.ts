@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import { CertificateLog } from '../src/core/certificates.js';
 import { describeLoadError } from '../src/core/errors.js';
 import { RateLimiter } from '../src/core/limiter.js';
+import { within } from '../src/core/wait.js';
 import { decidePopup } from '../src/core/links.js';
 import type { CertificateInfo } from '../src/core/model.js';
 import { decidePermission } from '../src/core/permissions.js';
@@ -54,6 +55,12 @@ test('interface files: only the allowed folders and types can be read', () => {
 test('the user agent names no app, only the real browser engine', () => {
   const raw = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) webappdesk/0.1.0 Chrome/150.0.0.0 Electron/45.8.2 Safari/537.36';
   assert.equal(cleanUserAgent(raw), 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/150.0.0.0 Safari/537.36');
+});
+
+test('a page that never answers does not stop who asks', async () => {
+  assert.equal(await within(1000, Promise.resolve('text'), 'late'), 'text');
+  assert.equal(await within(10, new Promise(() => undefined), 'late'), 'late');
+  await assert.rejects(within(1000, Promise.reject(new Error('closed')), 'late'), /closed/);
 });
 
 test('the limiter stops a burst and recovers', () => {

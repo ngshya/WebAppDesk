@@ -15,7 +15,7 @@ The sites are treated as untrusted: one of them could be attacked or show hostil
 | Dangerous downloads | Clean names, no overwriting, programs never opened from the app, at most 20 in a minute |
 | Guessing the PIN | Slow hash; after 5 mistakes a wait that doubles up to 1 hour, also after a restart |
 | Locked app | The interface receives no names, addresses or notifications, and every other action is refused |
-| Malformed icons | Opened only in the sandbox of the page they come from |
+| Malformed icons | Opened only in the sandbox of the page they come from, and read up to 500 KB |
 | Proxy | A wrong address is refused, never ignored; pages wait until the proxy is set |
 | Wrong certificates | Refused, with no way to continue |
 | Passkeys | Refused, never read or stored |

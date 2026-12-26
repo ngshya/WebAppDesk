@@ -11,6 +11,9 @@ updates:
       tools:
         patterns: ["*"]
         exclude-patterns: [electron]
+    ignore:
+      # With 1.66 the test of the background workers waits for ever: see docs/TODO.md.
+      - dependency-name: playwright-core
   - package-ecosystem: github-actions
     directory: /
     target-branch: develop
