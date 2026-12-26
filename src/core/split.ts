@@ -36,13 +36,24 @@ export function show(config: Config, id: string): Config {
   return { ...config, activeServiceId: id, split: split.left === activeServiceId ? { ...split, left: id } : { ...split, right: id } };
 }
 
-/** Puts a service beside the active one, which stays. */
-export function openBeside(config: Config, id: string): Config {
+export type Side = 'left' | 'right';
+
+/**
+ * Puts a service on one side, and makes it the active one.
+ *
+ * @param side Without it, the side not in use: the active service stays.
+ */
+export function openBeside(config: Config, id: string, side?: Side): Config {
   const { split, activeServiceId } = config;
-  if (id === activeServiceId) return config;
   if (!activeServiceId) return { ...config, activeServiceId: id };
-  if (!split) return { ...config, activeServiceId: id, split: { left: activeServiceId, right: id, ratio: 0.5 } };
-  return { ...config, activeServiceId: id, split: split.left === activeServiceId ? { ...split, right: id } : { ...split, left: id } };
+  // A service cannot be beside itself.
+  if (id === activeServiceId && (!split || !side)) return config;
+  const place = side ?? (split && split.right === activeServiceId ? 'left' : 'right');
+  const other = place === 'left' ? 'right' : 'left';
+  const base = split ?? { left: activeServiceId, right: activeServiceId, ratio: 0.5 };
+  // Already on the other side: the two change places.
+  const beside = base[other] === id ? base[place] : base[other];
+  return { ...config, activeServiceId: id, split: { ...base, [place]: id, [other]: beside } };
 }
 
 /** Goes back to one page: the one in use. */

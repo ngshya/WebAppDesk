@@ -81,3 +81,4 @@ Newest last. Do not rewrite an old one: add a new one that replaces it.
 | 75 | 2026-12-26 | A new user starts without services, and chooses them from the list. Replaces the seven chosen by the app | They were a guess. The list shows initials: the app does not contact the sites, or carry their logos |
 | 76 | 2026-12-26 | Start at login is off, and is kept by the system | It is a choice of the user. It can also be changed outside the app |
 | 77 | 2026-12-26 | Only clicks, keys and scrolling count as use, and the moment a page is left | The system sends mouse movements that nobody made to pages being hidden: they put off sleep |
+| 78 | 2026-12-26 | The menu of a service says "Open on the left" and "Open on the right" | Asked by the user: no second step to put it on the right side. On a service already there, they swap the two |

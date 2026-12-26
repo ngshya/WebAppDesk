@@ -22,7 +22,7 @@ import { toProxyConfig, type ProxyConfig } from '../core/proxy.js';
 import { isRecord, readChoice } from '../core/read.js';
 import { isInsideHours } from '../core/schedule.js';
 import { parseSettings } from '../core/settings.js';
-import { closeSplit, isOnScreen, openBeside, paneBounds, RATIO_MAX, RATIO_MIN, show } from '../core/split.js';
+import { closeSplit, isOnScreen, openBeside, paneBounds, RATIO_MAX, RATIO_MIN, show, type Side } from '../core/split.js';
 import { saveConfig } from '../core/store.js';
 import { cleanUserAgent } from '../core/user-agent.js';
 import { checkCertificate } from './certificate-check.js';
@@ -274,12 +274,19 @@ export class Desk {
   }
 
   isOnScreen(serviceId: string): boolean { return isOnScreen(this.#config, serviceId); }
+  /** Whether a service can be opened on this side: not alone, and not already there. */
+  canOpenAt(serviceId: string, side: Side): boolean {
+    const { split, activeServiceId } = this.#config;
+    return split ? split[side] !== serviceId : activeServiceId !== null && activeServiceId !== serviceId;
+  }
+
   get isSplit(): boolean { return this.#config.split !== null; }
 
-  /** Opens a service beside the one in use. */
-  openBeside(serviceId: string): void {
-    if (!this.#service(serviceId) || this.covered || serviceId === this.#config.activeServiceId) return;
-    this.#show(openBeside(this.#config, serviceId), serviceId);
+  /** Opens a service beside the one in use, on the side chosen by the user. */
+  openBeside(serviceId: string, side?: Side): void {
+    if (!this.#service(serviceId) || this.covered) return;
+    const next = openBeside(this.#config, serviceId, side);
+    if (next !== this.#config) this.#show(next, serviceId);
   }
 
   closeSplit(): void {

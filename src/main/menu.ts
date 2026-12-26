@@ -58,11 +58,14 @@ export function buildServiceMenu(desk: Desk, serviceId: string): Menu | null {
   // WhatsApp stops the first window when a second one is opened.
   const single = new URL(service.startUrl).host === 'web.whatsapp.com';
   return Menu.buildFromTemplate([
+    { label: 'Open on the left', enabled: desk.canOpenAt(serviceId, 'left'), click: () => desk.openBeside(serviceId, 'left') },
+    { label: 'Open on the right', enabled: desk.canOpenAt(serviceId, 'right'), click: () => desk.openBeside(serviceId, 'right') },
+    { label: 'Close split view', visible: desk.isSplit, click: () => desk.closeSplit() },
+    { type: 'separator' },
     { label: 'Edit', click: () => desk.command({ name: 'edit', serviceId }) },
     { label: 'Mute', type: 'checkbox', checked: service.muted, click: () => { desk.updateService(serviceId, { muted: !service.muted }); } },
     { label: 'Notifications', type: 'checkbox', checked: service.notify, click: () => { desk.updateService(serviceId, { notify: !service.notify }); } },
     { type: 'separator' },
-    { label: 'Open beside the one in use', enabled: !desk.isOnScreen(serviceId), click: () => desk.openBeside(serviceId) },
     { label: 'Move to its own window', click: () => desk.detach(serviceId) },
     { label: single ? 'Copy of this page (not possible with WhatsApp)' : 'Copy of this page in a new window', enabled: open && !single, click: () => desk.openCopy(serviceId) },
     { label: 'Copy address', enabled: open, click: () => desk.copyAddress(serviceId) },

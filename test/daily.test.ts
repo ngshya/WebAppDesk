@@ -46,6 +46,22 @@ test('split view: a new service takes the place of the one in use', () => {
   assert.deepEqual([closeSplit(both).split, closeSplit(both).activeServiceId], [null, claude]);
 });
 
+test('split view: the user chooses the side, and can swap the two', () => {
+  const start = sampleConfig(ids());
+  const [claude, telegram, slack] = ['Claude', 'Telegram', 'Slack'].map((name) => named(start, name)) as [string, string, string];
+  const sides = (config: typeof start) => [config.split?.left, config.split?.right, config.activeServiceId];
+  const one = show(start, telegram);
+  assert.deepEqual(sides(openBeside(one, claude, 'left')), [claude, telegram, claude]);
+  const both = openBeside(one, claude, 'right');
+  assert.deepEqual(sides(both), [telegram, claude, claude]);
+  // The chosen side is replaced, whichever page is in use.
+  assert.deepEqual(sides(openBeside(both, slack, 'right')), [telegram, slack, slack]);
+  assert.deepEqual(sides(openBeside(both, slack, 'left')), [slack, claude, slack]);
+  assert.deepEqual(sides(openBeside(both, claude, 'left')), [claude, telegram, claude], 'swapped');
+  assert.deepEqual(sides(openBeside(both, telegram, 'left')), [telegram, claude, telegram], 'already there');
+  assert.equal(openBeside(one, telegram, 'left'), one, 'alone, it has no side');
+});
+
 test('split view: removed or wrong services close it, and it is saved', () => {
   const start = sampleConfig(ids());
   const both = openBeside(show(start, named(start, 'Telegram')), named(start, 'Claude'));

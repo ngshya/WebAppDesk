@@ -688,7 +688,17 @@ test('split view: two services side by side, and a click makes one the active', 
   await call('select', 'bad');
   assert.deepEqual([(await state()).config.split?.left, (await state()).config.split?.right], ['bad', 'sp']);
   await call('select', 'sp');
-  await call('closeSplit');
+  // From the menu of the service: the side is chosen at once, and the two can be swapped.
+  const choose = async (label: string) => {
+    await app.evaluate(({ Menu }, wanted) => {
+      const popup = Menu.prototype.popup;
+      Menu.prototype.popup = function run(this: Electron.Menu) { Menu.prototype.popup = popup; this.items.find((item) => item.label === wanted)!.click(); };
+    }, label);
+    await call('serviceMenu', 'sp');
+  };
+  await choose('Open on the left');
+  assert.deepEqual([(await state()).config.split?.left, (await state()).config.split?.right], ['sp', 'bad'], 'swapped');
+  await choose('Close split view');
   await until(visible, (list) => list.length === 1 && list[0]!.x === 236, 'one page');
   assert.equal((await state()).config.activeServiceId, 'sp');
 });
