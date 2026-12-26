@@ -1,7 +1,7 @@
 {
   "name": "webappdesk",
   "productName": "WebAppDesk",
-  "version": "0.8.4",
+  "version": "0.8.5",
   "description": "One desktop window for your web apps, grouped in isolated workspaces.",
   "private": true,
   "type": "module",
@@ -9,13 +9,16 @@
   "scripts": {
     "build": "tsc -p . && node scripts/copy-assets.mjs",
     "start": "npm run build && node scripts/sign-dev.mjs && electron .",
-    "test": "npm run build && node --test \"dist/test/*.test.js\"",
+    "test": "npm run build && node --test \"dist/test/*.test.js\" \"scripts/*.test.mjs\"",
     "test:e2e": "npm run build && node --test \"dist/test/e2e/*.e2e.js\"",
     "prebuild": "node -e \"require(\\\"fs\\\").rmSync(\\\"dist\\\",{recursive:true,force:true})\"",
     "package": "npm run build && node scripts/package.mjs",
     "install:mac": "npm run build && node scripts/package.mjs --install",
     "package:dmg": "npm run build && node scripts/package.mjs --dmg",
-    "package:deb": "npm run build && node scripts/package.mjs --deb"
+    "package:deb": "npm run build && node scripts/package.mjs --deb",
+    "package:zip": "npm run build && node scripts/package.mjs --zip",
+    "release:check": "node scripts/release.mjs check",
+    "update": "node scripts/update.mjs"
   },
   "engines": {
     "node": ">=22"

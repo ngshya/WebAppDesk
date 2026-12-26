@@ -1,0 +1,75 @@
+# Publishes a release when a pull request is merged in `main`.
+#
+# The version is the one in package.json. When it has already been released,
+# nothing is published: that happens after a change of the documents alone.
+name: Release
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    name: Version
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      isNew: ${{ steps.version.outputs.isNew }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+      - id: version
+        run: |
+          version=$(node -p "require('./package.json').version")
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if git rev-parse --quiet --verify "refs/tags/v$version" > /dev/null; then
+            echo "isNew=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Version $version has already been released: nothing to publish."
+          else
+            npm run release:check
+            echo "isNew=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  build:
+    name: Check and build
+    needs: prepare
+    if: needs.prepare.outputs.isNew == 'true'
+    uses: ./.github/workflows/ci.yml
+
+  publish:
+    name: Publish
+    needs: [prepare, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write # Creates the tag and the release. No other job can.
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: package-*
+          path: files
+          merge-multiple: true
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          node scripts/release.mjs notes > notes.md
+          (cd files && sha256sum -- * > SHA256SUMS && cat SHA256SUMS)
+          gh release create "v$VERSION" files/* --target "$GITHUB_SHA" --title "WebAppDesk $VERSION" --notes-file notes.md

@@ -3,6 +3,7 @@
  *
  *   node scripts/package.mjs            the app for this computer, in release/
  *   node scripts/package.mjs --install  macOS: also puts it in Applications
+ *   node scripts/package.mjs --zip      macOS: also packs it for a release
  *   node scripts/package.mjs --dmg      macOS: also makes a disk image
  *   node scripts/package.mjs --deb      Linux: also makes a .deb package
  *
@@ -10,17 +11,16 @@
  * macOS, dpkg-deb on Linux.
  */
 import { execFileSync } from 'node:child_process';
-import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
-import { homedir } from 'node:os';
+import { chmodSync, cpSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { flipFuses, FuseV1Options, FuseVersion } from '@electron/fuses';
 import { packager } from '@electron/packager';
+import { installMac, NAME } from './install-mac.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const OUT = join(ROOT, 'release');
 const { version, description } = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));
-const NAME = 'WebAppDesk';
 const BUNDLE_ID = 'it.shuyi.webappdesk';
 
 const option = (name, fallback) => process.argv.find((item) => item.startsWith(`--${name}=`))?.split('=')[1] ?? fallback;
@@ -76,36 +76,11 @@ function signMac(app) {
   run('codesign', ['--verify', '--deep', '--strict', app]);
 }
 
-/** Closes the installed app, which would go on with files that no longer exist. */
-function quitMac() {
-  const isRunning = () => {
-    try {
-      execFileSync('pgrep', ['-x', NAME], { stdio: 'ignore' });
-      return true;
-    } catch {
-      return false; // pgrep fails when it finds nothing.
-    }
-  };
-  // Asked only when it runs: macOS does not know the app before the first time.
-  if (!isRunning()) return;
-  run('osascript', ['-e', `tell application "${NAME}" to quit`]);
-  for (let tries = 0; tries < 20 && isRunning(); tries += 1) run('sleep', ['0.5']);
-  if (isRunning()) throw new Error(`${NAME} is still open. Quit it with Cmd+Q and try again.`);
-}
-
-function installMac(app) {
-  const target = existsSync('/Applications') ? '/Applications' : join(homedir(), 'Applications');
-  const final = join(target, `${NAME}.app`);
-  const fresh = join(target, `.${NAME}.new.app`);
-  const old = join(target, `.${NAME}.old.app`);
-  quitMac();
-  for (const path of [fresh, old]) rmSync(path, { recursive: true, force: true });
-  // Copied aside first: if something fails, the present version is untouched.
-  run('ditto', [app, fresh]);
-  if (existsSync(final)) renameSync(final, old);
-  renameSync(fresh, final);
-  rmSync(old, { recursive: true, force: true });
-  return final;
+/** Packs the app for a release, keeping its signature. */
+function makeZip(app) {
+  const file = join(OUT, `${NAME}-${version}-mac-${arch}.zip`);
+  run('ditto', ['-c', '-k', '--sequesterRsrc', '--keepParent', app, file]);
+  return file;
 }
 
 function makeDmg(folder) {
@@ -164,6 +139,7 @@ const { folder, program } = await buildApp();
 const results = [program];
 if (platform === 'darwin' && process.platform === 'darwin') {
   signMac(program);
+  if (has('zip')) results.push(makeZip(program));
   if (has('dmg')) results.push(makeDmg(folder));
   if (has('install')) results.push(installMac(program));
 } else if (platform === 'darwin') {

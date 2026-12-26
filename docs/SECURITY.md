@@ -31,6 +31,12 @@ The sites are treated as untrusted: one of them could be attacked or show hostil
 - The certificate button uses a connection of its own, on the same network. It shows the common kinds of interception, not a program reading the screen or the memory.
 - Security fixes of Chromium arrive with Electron: update it often (`npm outdated`).
 
+## Releases
+
+- Only the last job of a release can write in the repository. All the others can only read.
+- Actions of GitHub are pinned to a commit, and libraries to the lock file. Dependabot proposes the updates.
+- `npm run update` compares each file with `SHA256SUMS`. This finds a broken download, not a stolen GitHub account: for that, signed packages are needed.
+
 ## Before giving the app to others
 
 Signed packages, automatic updates, cookie encryption (the other Electron fuses are already set), and a check of the terms of each service.

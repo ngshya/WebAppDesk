@@ -1,0 +1,100 @@
+# Changelog
+
+What changes for who uses the app. Versions are numbered as in
+[Semantic Versioning](https://semver.org).
+
+## [Unreleased]
+
+## [0.8.5] - 2026-12-26
+
+### Added
+- Releases on GitHub, and `npm run update` to install the last one.
+
+## [0.8.4] - 2026-12-26
+
+### Changed
+- Every sleep time can be chosen, also outside the hours of a workspace.
+- A service says by itself if it receives messages.
+
+## [0.8.3] - 2026-12-26
+
+### Changed
+- One settings panel, "Memory and battery", in place of Resources and Energy.
+- "Keep awake" is now "Always awake".
+
+## [0.8.2] - 2026-12-26
+
+### Added
+- Copilot and Copilot for work.
+
+### Changed
+- The theme is chosen in Colors.
+
+## [0.8.1] - 2026-12-26
+
+### Removed
+- Spotify from the list: it cannot play music in the app.
+
+## [0.8.0] - 2026-12-26
+
+### Added
+- Home page: what to read, favorites, also in pairs, and memory.
+
+## [0.7.1] - 2026-12-26
+
+### Added
+- The side of the split view is chosen from the menu of the service.
+
+## [0.7.0] - 2026-12-26
+
+### Added
+- Split view, hours for a whole workspace, list of unread services, start at login.
+- Button for the address bar beside the open service.
+- Services are chosen from a list, several at once.
+
+### Fixed
+- Services to keep awake open by themselves after a restart.
+- A page without network, or one that crashed, tries again by itself.
+
+## [0.6.2] - 2026-12-26
+
+### Fixed
+- A service that plays sound is never put to sleep by the app.
+
+## [0.6.1] - 2026-12-26
+
+### Added
+- Test button for notifications, and a warning when the system refuses them.
+
+## [0.6.0] - 2026-12-26
+
+### Changed
+- Soft memory limit, one service at a time. Services wake up much faster.
+
+## [0.5.0] - 2026-12-26
+
+### Added
+- Do not disturb, toolbar that hides, memory limit, order of the workspaces.
+
+### Fixed
+- Unread messages of Telegram are counted.
+
+## [0.4.0] - 2026-12-26
+
+### Added
+- Energy saver on battery.
+
+## [0.3.0] - 2026-12-26
+
+### Added
+- Periodic checks of sleeping services, icons of the sites, palettes, more services, packages for macOS and Linux.
+
+## [0.2.0] - 2026-12-26
+
+### Added
+- Notifications with filter and hours, hibernation, privacy mode, lock, proxy, themes, windows and backup.
+
+## [0.1.0] - 2026-12-26
+
+### Added
+- First version: workspaces with separate sign-ins, services, link rules, certificate check.

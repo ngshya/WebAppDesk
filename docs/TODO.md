@@ -1,8 +1,7 @@
 # To do
 
-Updated on 26 December 2026, after version 0.8.4.
-
-- [ ] Updates without zip and Terminal. They need a place to download from, such as a private GitHub repository: to be decided by the user.
+- [ ] Tell in the app when a new release is out.
+- [ ] Make the app tests on macOS compulsory, once they have passed there.
 - [ ] Signed packages for macOS (paid Apple account), installer for Windows, cookie encryption.
 
 ## Not now

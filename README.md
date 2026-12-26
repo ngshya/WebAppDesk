@@ -1,33 +1,37 @@
 # WebAppDesk
 
 One desktop window for your web apps, grouped in isolated workspaces.
-Version 0.8.4 has all the planned desktop features. It is not signed by Apple or Microsoft yet.
+It is not signed by Apple or Microsoft yet.
 
 ## Install it
 
-Quit any copy that is already open first. Services, settings and sign-ins stay when you update.
+Services, settings and sign-ins stay when you update.
 
-**macOS.** With Node.js 22 or later, in the Terminal, inside this folder:
+With Node.js 22, git and the [GitHub command line](https://cli.github.com),
+on macOS and on Linux Mint, Ubuntu or Debian:
 
 ```bash
-npm install
-npm start
+gh auth login                  # only the first time
+gh repo clone OWNER/webappdesk
+cd webappdesk
+npm run update
 ```
 
-macOS does not block it, because nothing is opened with a double click. To have
-the app in Applications with its icon, use `npm run install:mac` in place of
-`npm start`: from then on it opens like any other app.
-
-**Linux Mint, Ubuntu, Debian.** Double-click the `.deb` file.
-
-**Windows.** There is no installer yet.
+Use `npm run update` again for each new version. There is no installer for
+Windows yet, and the Mac version is for Apple chips. On other Macs, build it:
+`npm ci && npm run install:mac`.
 
 ## Work on it
 
 ```bash
-npm install
+git switch develop
+npm ci
 npm start
 ```
+
+All the work happens on `develop`. Merging it into `main` publishes a release:
+see [docs/RELEASING.md](docs/RELEASING.md). Rules for people and agents are in
+[AGENTS.md](AGENTS.md).
 
 ## Notifications do not appear
 
@@ -40,6 +44,7 @@ settings and allow WebAppDesk. With `npm start` on macOS its name is Electron.
 |---|---|
 | `npm start` | Builds and opens the app |
 | `npm run install:mac` | Builds the app and puts it in Applications |
+| `npm run update` | Installs the last release from GitHub |
 | `npm run package:dmg` | macOS: makes a disk image |
 | `npm run package:deb` | Linux: makes the package |
 | `npm test` | Tests the rules, in a few seconds |
@@ -64,7 +69,8 @@ from zero, quit the app and delete the folder: you will be signed out everywhere
 | `src/main` | Window, pages, sessions and the bridge |
 | `src/renderer` | The interface |
 | `test` | Tests of the rules, and `test/e2e` for the real app |
-| `docs` | [Features](docs/FEATURES.md), [decisions](docs/DECISIONS.md), [security](docs/SECURITY.md) |
+| `docs` | [Features](docs/FEATURES.md), [decisions](docs/DECISIONS.md), [security](docs/SECURITY.md), [releases](docs/RELEASING.md) |
+| `.github` | Checks and releases on GitHub |
 
 ## Shortcuts
 
