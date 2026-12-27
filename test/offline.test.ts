@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { defaultConfig, parseConfig, removeService, removeWorkspace } from '../src/core/config.js';
 import { withWidth } from '../src/core/layout.js';
-import { editionsToDelete, excerpt, isDue, isHumanCheck, isPageToSave, isSameSite, isTooMuch, mayUpdate, OfflineQueue, pageKey, progressOf, readOfflineRule, readOfflineSettings, restMs, UNUSED_MS, type OfflineRule } from '../src/core/offline.js';
+import { editionsToDelete, excerpt, isDue, isHumanCheck, isPageToSave, isSameSite, isTooMuch, mayUpdate, OfflineQueue, ownAddress, pageKey, progressOf, readOfflineRule, readOfflineSettings, restMs, UNUSED_MS, type OfflineRule } from '../src/core/offline.js';
 import { sampleConfig } from './sample.js';
 
 const START = 'https://www.news.example/economy';
@@ -37,6 +37,17 @@ test('the same page has one key, whatever brought the reader there', () => {
   assert.equal(pageKey('https://www.news.example/a/?utm_source=x&id=3#top'), pageKey('http://news.example/a?id=3'));
   assert.notEqual(pageKey('https://news.example/a?id=3'), pageKey('https://news.example/a?id=4'));
   assert.equal(pageKey('mailto:a@b.c'), null);
+});
+
+test('what the site calls the address of a page is believed only when it makes sense', () => {
+  const page = 'https://www.news.example/a/?place=3';
+  assert.equal(ownAddress(page, 'https://www.news.example/a'), 'https://www.news.example/a/');
+  assert.equal(ownAddress(page, 'https://www.news.example/'), page, 'the home for every page');
+  assert.equal(ownAddress(page, 'https://other.example/a'), page);
+  assert.equal(ownAddress(page, null), page);
+  assert.equal(ownAddress('https://news.example/a?page=2', 'https://news.example/a'), 'https://news.example/a?page=2');
+  assert.equal(ownAddress('https://news.example/a?id=2&x=1', 'https://news.example/a?id=2'), 'https://news.example/a?id=2');
+  assert.equal(pageKey('https://news.example/a?homepagePosition=3.1&referrerPost=5'), pageKey('https://news.example/a'));
 });
 
 test('the same domain, with its subdomains and nothing else', () => {

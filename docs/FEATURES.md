@@ -50,7 +50,7 @@ macOS and Windows are to be checked by hand.
 | Daily use | Quick switch, find in page, downloads, zoom, right-click menu | First three tested |
 | Daily use | Spell check | Not tested |
 | Daily use | Backup and restore | Tested |
-| Offline | A page and those that it links to saved as pictures with links, by hand, in the chosen width and theme (dark also for sites that have none), with a preview | Tested with a local site; no real news site tried |
+| Offline | A page and those that it links to saved as pictures with links, by hand, in the chosen width and theme (dark also for sites that have none), with a preview | Tested with a local site; one real news site opened by hand, without signing in |
 | Offline | Reader: links marked on request, pages already read, zoom, light and dark, pages to keep, search in all the copies | Tested, except the zoom |
 | Offline | Automatic updates only while the app is not used; they wait when the user is back and then go on | Tested, with the clock moved forward |
 | Offline | Pages that load while they are read, down to the end | Tested with a local site |

@@ -1093,6 +1093,9 @@ const newsPage: RequestListener = (request, response) => {
         }, 900);
       });</script>`);
   }
+  if (path === '/twins') {
+    return void response.writeHead(200, { 'content-type': 'text/html' }).end('<title>Twins</title><a href="/article-1?place=1">First</a> <a href="/article-1?place=2">Second</a>');
+  }
   const article = (n: number): string => `<p><a href="/article-${n}?utm_source=home"><img alt="" width="200" height="60" src="/picture.svg"></a>
     <a href="/article-${n}">A long title of the article number ${n} of today</a></p>`;
   if (path.endsWith('.svg')) {
@@ -1105,7 +1108,7 @@ const newsPage: RequestListener = (request, response) => {
     : `<h1>Article ${number}</h1><p>Text of article ${number}</p><a href="/deep-${number}">Another long title that goes deeper</a> <a href="/news">Front page</a>`;
   setTimeout(() => {
     response.setHeader('content-type', 'text/html');
-    response.end(`<title>${path === '/news' ? 'Daily news' : `Article ${number}`}</title><style>@media (prefers-color-scheme: dark) { body { background: #111; color: #eee } }</style>${body}`);
+    response.end(`<title>${path === '/news' ? 'Daily news' : `Article ${number}`}</title><link rel="canonical" href="${path.split('?')[0]}"><style>@media (prefers-color-scheme: dark) { body { background: #111; color: #eee } }</style>${body}`);
   }, news.slow);
 };
 const link = (name: string | RegExp) => ui.locator('#reader-sheet').getByRole('link', { name });
@@ -1260,8 +1263,16 @@ test('offline: what a page adds while it is read down to the end is saved too', 
   await call('updateOffline', 'lazy');
   const found = await call<Array<{ title: string }>>('searchOffline', 'late block 3');
   assert.deepEqual(found.map((item) => item.title), ['Lazy']);
+  // Two addresses of one article, as the site itself says: it is saved once.
+  await call('saveOfflineRule', { ...rule, id: 'twins', look: 'light', depth: 1, url: new URL('/twins', rule!.url).href });
+  await call('updateOffline', 'twins');
+  const [edition] = (await state()).offline.editions.twins!;
+  assert.deepEqual([edition!.pages, edition!.complete], [2, true]);
+  const twins = await call<{ shots: { light: { links: Array<{ page: { title: string } | null }> } } }>('offlinePage', 'twins', edition!.id, null);
+  assert.deepEqual(twins.shots.light.links.map((item) => item.page?.title), ['Article 1', 'Article 1']);
   await answerDialogs(0);
   await call('removeOfflineRule', 'lazy');
+  await call('removeOfflineRule', 'twins');
 });
 
 test('offline: the lock hides the copies, and they can all be deleted', async () => {

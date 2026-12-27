@@ -5,7 +5,7 @@
  * its permissions: no sound, no notifications, no downloads, no new windows.
  */
 import { BrowserWindow, nativeImage, type Session, type WebContents } from 'electron';
-import { isHumanCheck, isSameSite, isTooMuch, type Box, type FoundLink, type Look, type Shot } from '../core/offline.js';
+import { isHumanCheck, isSameSite, isTooMuch, ownAddress, type Box, type FoundLink, type Look, type Shot } from '../core/offline.js';
 import { within } from '../core/wait.js';
 import { DARK_CSS } from './service-view.js';
 
@@ -97,6 +97,7 @@ export class Camera {
       await this.#open(url, signal);
       signal.throwIfAborted();
       await this.#orStop(signal, this.#run(preview ? SETTLE : SCROLL, SCROLL_MS + STEP_MS));
+      if (!preview) await contents.insertCSS(STILL_CSS);
       const pictures: Capture['pictures'] = {};
       let first: Collected | null = null;
       for (const [index, look] of looks.entries()) {
@@ -123,7 +124,7 @@ export class Camera {
         }
         pictures[look] = { forced, strips, shot: { width, height: found.height, strips: heights, links: found.links.map(({ url: to, boxes }) => ({ url: to, boxes })), runs: found.runs } };
       }
-      return { url: contents.getURL(), title: contents.getTitle().slice(0, 300), links: first?.links ?? [], pictures };
+      return { url: ownAddress(contents.getURL(), first?.canonical ?? null), title: contents.getTitle().slice(0, 300), links: first?.links ?? [], pictures };
     } catch (error) {
       signal.throwIfAborted();
       if (error instanceof CameraError) throw error;
@@ -181,7 +182,7 @@ export class Camera {
   }
 }
 
-interface Collected { height: number; links: Array<FoundLink & { boxes: Box[] }>; runs: Shot['runs'] }
+interface Collected { height: number; canonical: string | null; links: Array<FoundLink & { boxes: Box[] }>; runs: Shot['runs'] }
 
 /** A page that is nearly empty but for the question of a protection service. */
 const HAS_CHALLENGE = `document.body !== null && document.body.innerText.length < 600
@@ -197,6 +198,8 @@ const PICTURES = `await Promise.race([
 const PAUSE = 'const pause = (ms) => new Promise((done) => setTimeout(done, ms));';
 const SETTLE = `(async () => { ${PAUSE} await pause(700); ${PICTURES} })()`;
 
+/** A carousel can turn while the strips are taken: without the passage, it shows one image or the other. */
+const STILL_CSS = '*, ::before, ::after { transition-duration: 0s !important; transition-delay: 0s !important; }';
 /** Longest time given to a page that goes on adding things. */
 const SCROLL_MS = 25_000;
 
@@ -230,6 +233,8 @@ const SCROLL = `(async () => {
     if (page.scrollHeight <= before) break;
   }
   scrollTo({ top: 0, behavior: 'instant' });
+  // Those of a carousel wait for a turn that may come during the picture.
+  for (const image of document.querySelectorAll('img[loading=lazy]')) image.loading = 'eager';
   await quiet(400, 2000);
   ${PICTURES}
 })()`;
@@ -240,6 +245,8 @@ const SCROLL = `(async () => {
  * and not what covers most of the page: a paywall must stay what it is.
  */
 const HIDE_BARS = `(() => {
+  // What is still moving goes to its place at once. Without an end it cannot.
+  for (const item of document.getAnimations()) { try { item.finish(); } catch { /* It never ends. */ } }
   for (const item of document.querySelectorAll('body *')) {
     if (getComputedStyle(item).position !== 'fixed') continue;
     const { top, width, height } = item.getBoundingClientRect();
@@ -294,5 +301,5 @@ const collect = (width: number, maxHeight: number): string => `(() => {
     }
     if (line) add(line, line.text);
   }
-  return { height, links, runs };
+  return { height, canonical: document.querySelector('link[rel=canonical]')?.href?.slice(0, 4000) || null, links, runs };
 })()`;

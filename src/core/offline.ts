@@ -199,7 +199,9 @@ export function readOfflineRules(value: unknown, serviceIds: readonly string[]):
 // ---- Which links ------------------------------------------------------------------
 
 /** Parts of an address that only tell where the reader comes from. */
-const TRACKING = /^(utm_\w+|fbclid|gclid|dclid|msclkid|mc_[ce]id|igshid|ref_src|cmpid|yclid)$/i;
+const TRACKING = /^(utm_\w+|fbclid|gclid|dclid|msclkid|mc_[ce]id|igshid|ref|ref_src|referr?er\w*|cmpid|yclid|\w*position)$/i;
+/** These choose another page of a list, also when the site says that it is the same. */
+const PAGING = /^(p|pg|page|paged|pagina|offset|start)$/i;
 /** Second level names under which anybody can have a site, as in `bbc.co.uk`. */
 const SHARED = new Set(['co', 'com', 'net', 'org', 'gov', 'edu', 'ac', 'or', 'ne', 'gob', 'gouv']);
 /**
@@ -217,6 +219,19 @@ export function pageKey(address: string): string | null {
   if (!url) return null;
   for (const name of [...url.searchParams.keys()]) if (TRACKING.test(name)) url.searchParams.delete(name);
   return `${url.host.replace(/^www\./, '')}${url.pathname.replace(/\/+$/, '')}${url.search}`;
+}
+
+/**
+ * The address without what does not matter, when the site itself tells it with
+ * a canonical link. That is often wrong, for example the home for every page:
+ * it is believed only about the part after `?`.
+ */
+export function ownAddress(address: string, canonical: string | null): string {
+  const [url, other] = [webUrl(address), webUrl(canonical)];
+  const path = (item: URL): string => item.pathname.replace(/\/+$/, '');
+  if (!url || !other || !isSameSite(address, canonical!) || path(url) !== path(other)) return address;
+  const isOtherPage = [...url.searchParams.keys()].some((name) => PAGING.test(name) && url.searchParams.get(name) !== other.searchParams.get(name));
+  return isOtherPage ? address : `${url.origin}${url.pathname}${other.search}`;
 }
 
 /** The domain, without its subdomains. Numbers and single names stay whole. */
