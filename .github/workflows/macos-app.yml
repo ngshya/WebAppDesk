@@ -1,0 +1,39 @@
+# The tests of the real app on macOS, for what is going to `main`.
+#
+# For information: they are not among the checks that protect `main`, and the
+# release does not wait for them. GitHub has few machines with macOS, and often
+# leaves a job in the queue for 15 minutes and then cancels it. So this is one
+# job, not three, and apart: a job that is cancelled here must not spoil the
+# result of ci.yml, from which the release takes its files.
+name: macOS app
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-app-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  app:
+    name: macOS app, for information
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - name: Real app
+        run: |
+          node node_modules/electron/install.js
+          npm run test:e2e

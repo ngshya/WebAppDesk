@@ -28,6 +28,9 @@ gh pr create --base main --head develop --title "Version X.Y.Z" --fill
 The pull request checks the version, the notes, all the tests, and builds the
 packages: they can be downloaded from the page of the checks and tried first.
 
+"macOS app, for information" is not needed to merge: it can wait long for a free Mac.
+When it has ended and is red, read it before the merge.
+
 Merge it with **"Create a merge commit"**. With "Squash" or "Rebase", `main` and
 `develop` would no longer share their history, and the next pull request would
 be full of false conflicts.
