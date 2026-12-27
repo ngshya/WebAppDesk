@@ -5,6 +5,8 @@ What changes for who uses the app. Versions are numbered as in
 
 ## [Unreleased]
 
+## [0.9.3] - 2026-12-27
+
 ### Added
 - Offline reading, for news and other sites to read. "Save for offline reading" in the menu of a service saves a page and those that it links to, up to 3 levels, always inside the same site. Pages are pictures with links that work: they look as they did, also without network.
 - Before saving you choose the width of the pages and the theme: light, dark or both, with a preview.
