@@ -187,12 +187,14 @@ export class Offline {
     } catch (error) {
       // A full disk, for example.
       this.#problems.set(ruleId, `${t('The copy was not saved.')} ${error instanceof Error ? error.message : ''}`.trim());
+    }
+    // It ends only when the old copies are gone and the space is counted.
+    try {
+      if (!this.#closed) await this.#clean();
     } finally {
       this.#run = null;
     }
-    if (this.#closed) return;
-    await this.#clean();
-    this.hooks.onChange();
+    if (!this.#closed) this.hooks.onChange();
   }
 
   /** @returns What went wrong, or null. */
