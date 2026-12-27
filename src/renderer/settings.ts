@@ -3,11 +3,12 @@ import type { AppState, DeskApi, Result, Rule, Schedule, Settings, Workspace } f
 import { LANGUAGES, locale, mark, t } from '../core/i18n.js';
 import { makePalette, PALETTES, type ThemeLook } from '../core/palettes.js';
 import { button, check, choice, field, find, make, minutes } from './dom.js';
+import { space } from './offline.js';
 
 /** From Monday, in the language in use. The first of January 2024 was a Monday. */
 const days = (): string[] => Array.from({ length: 7 }, (_, day) => new Intl.DateTimeFormat(locale(), { weekday: 'long', timeZone: 'UTC' }).format(Date.UTC(2024, 0, 1 + day)));
 /** They are translated where they are shown. */
-const TABS = [mark('General'), mark('Colors'), mark('Workspaces'), mark('Notifications'), mark('Privacy'), mark('Memory and battery'), mark('Backup')] as const;
+const TABS = [mark('General'), mark('Colors'), mark('Workspaces'), mark('Notifications'), mark('Privacy'), mark('Memory and battery'), mark('Offline reading'), mark('Backup')] as const;
 type Tab = (typeof TABS)[number];
 let open: Tab = 'General';
 /** Chooses the tab shown the next time the panel is drawn. */
@@ -48,6 +49,7 @@ export function drawSettings(desk: DeskApi, getState: () => AppState): void {
         (value) => save({ startWith: value as Settings['startWith'] }))),
       row(t('Position of the bar'), choice(t('Position of the bar'), [['left', t('Left')], ['right', t('Right')], ['top', t('Top')]], settings.bar.position,
         async (value) => save({ bar: { ...(await desk.getState()).config.settings.bar, position: value as Settings['bar']['position'] } }))),
+      check(t('Show the address of the page and its buttons, in the bar of the window'), settings.addressBar, (addressBar) => save({ addressBar })),
       check(t('Keep running when the window is closed, to receive notifications'), settings.keepRunning, (keepRunning) => save({ keepRunning })),
       state.openAtLogin !== null && check(t('Start when I log in to the computer'), state.openAtLogin, (on) => report(desk.setOpenAtLogin(on))),
       check(t('Mute all services'), settings.muted, (muted) => save({ muted })),
@@ -81,6 +83,20 @@ export function drawSettings(desk: DeskApi, getState: () => AppState): void {
       make('p', 'hint', t('With a PIN the app also starts locked. The PIN keeps curious eyes away. It does not encrypt the data on the disk.')),
     ],
     'Memory and battery': resources,
+    'Offline reading': () => {
+      const own = settings.offline;
+      const change = (part: Partial<Settings['offline']>): Promise<void> => save({ offline: Object.assign(own, part) });
+      const sizes = [...new Set([500, 1000, 2048, 5000, 10_000, 20_000, own.limitMb])].sort((a, b) => a - b);
+      return [
+        make('p', 'hint', t('Pages are saved as pictures, with links that work. To add a site, open it and choose "Save for offline reading" in its menu.')),
+        make('p', 'hint', t('Updates start by themselves only when you have not used the app for 5 minutes, and stop as soon as you come back.')),
+        row(t('Space for all the copies'), choice(t('Space for all the copies'), sizes.map((mb): [string, string] => [String(mb), space(mb * 1e6)]), String(own.limitMb), (value) => change({ limitMb: Number(value) }))),
+        check(t('Update also on battery'), own.onBattery, (onBattery) => change({ onBattery })),
+        check(t('Always mark the links in the copies'), own.showLinks, (showLinks) => change({ showLinks })),
+        make('p', 'hint', t('The copies can hold private pages, and are not encrypted: who can read the disk can read them.')),
+        make('div', 'line', button(t('Delete all the copies'), async () => { await desk.emptyOffline(); await redraw(); }), make('span', 'hint', t('{size} in use', { size: space(state.offline.bytes) }))),
+      ];
+    },
     Backup: () => [
       make('p', '', t('The backup holds workspaces, services and settings. It never holds sign-ins, messages, the PIN or passwords.')),
       make('div', 'line', button(t('Save a backup'), () => report(desk.exportBackup(), false)), button(t('Restore a backup'), () => report(desk.importBackup()))),

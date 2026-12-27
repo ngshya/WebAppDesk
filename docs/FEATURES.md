@@ -13,7 +13,7 @@ macOS and Windows are to be checked by hand.
 | Services | New try by itself without network or after a crash | Tested; wake-up of the computer to be checked by hand |
 | Workspaces | Hours: outside them, silent and asleep | Tested |
 | Notifications | "Unread" list in the panel of the bell | Tested |
-| Look | One button beside Home shows or hides the address, also Ctrl or Cmd+L to go to it | Button tested |
+| Look | The address is always shown, unless the settings hide it; Ctrl or Cmd+L goes to it | Tested |
 | Installation | Releases on GitHub, installed with `npm run update` | Tested with a simulated release on Linux; to be tried on GitHub and on macOS |
 | Installation | Installers for Windows, macOS (Apple and Intel) and Linux Mint, Ubuntu, Debian in each release | Installed, opened and removed by the checks on GitHub; the warnings of macOS and Windows, only by hand |
 | Installation | Start at login | Written and removed on Linux by hand; to be checked on macOS |
@@ -31,7 +31,7 @@ macOS and Windows are to be checked by hand.
 | Resources | Page loaded only at the first click | Tested |
 | Resources | Real memory and processor use, total and per service, and whether the graphics card is used | Tested on Linux; on macOS only the reading of the numbers |
 | Resources | Sleeping services checked for news from time to time | Tested by hand from the menu; the timer only as a rule |
-| Resources | Hibernation by hand or after a time, last view until the page is complete | Tested; the timer only as a rule |
+| Resources | Hibernation by hand or after a time, last view until the page is complete, also over the loading screen of the site | Tested with a local site; the timer only as a rule |
 | Resources | A page that is stuck does not stop the others from sleeping, and closes when it is hibernated by hand | Tested |
 | Resources | Time left before a service sleeps or looks for news, and its memory, in the label under the pointer | Tested, with a simulated battery |
 | Resources | Memory limit of 1.5 GB: one service at a time sleeps, chats last, never those just used | Rule tested, seen working with seven real sites |
@@ -50,6 +50,13 @@ macOS and Windows are to be checked by hand.
 | Daily use | Quick switch, find in page, downloads, zoom, right-click menu | First three tested |
 | Daily use | Spell check | Not tested |
 | Daily use | Backup and restore | Tested |
+| Offline | A page and those that it links to saved as pictures with links, by hand, in the chosen width and theme (dark also for sites that have none), with a preview | Tested with a local site; one real news site opened by hand, without signing in |
+| Offline | Reader: links marked on request, pages already read, zoom, light and dark, pages to keep, search in all the copies | Tested, except the zoom |
+| Offline | Automatic updates only while the app is not used; they wait when the user is back and then go on | Tested, with the clock moved forward |
+| Offline | Pages that load while they are read, down to the end | Tested with a local site |
+| Offline | Window as wide as the saved pages, on request | Tested on Linux, except from a maximized window or the whole screen |
+| Offline | Bar with the pages of each level, the time left, ring beside Home, stop when the site asks to slow down | Tested; the time left only as a rule |
+| Offline | Number of copies and space chosen by the user, all deleted with one button | Tested; the limit of the space only as a rule |
 | Look | English, German, Spanish, French, Italian and Simplified Chinese: that of the computer, or one chosen in the settings | Tested; the translations are still to be read by native speakers |
 | Look | Toolbar in the bar of the window, with empty space on the left to move it | Tested on Linux, except moving the window with the mouse; on macOS and Windows, only by hand |
 | Look | Sound, mute and sleep shown as icons, also in the narrow bar | Tested |
@@ -73,6 +80,9 @@ macOS and Windows are to be checked by hand.
 - After leaving a service through a redirect, links stay in the window until "Back to start".
 - Unread counts exist only for sites that give them, on their icon or in their title.
 - No sites that need a personal certificate.
+- Offline copies are pictures: videos, menus, comments that open and the search of the site do not work in them. Pages longer than 20,000 points are cut, and what waits behind a "Load more" button is missing.
+- Offline updates need the app open and the computer awake: with the lid closed nothing is saved.
+- Some sites forbid automatic reading, or stop it. The app does not go around it.
 
 - Spotify cannot play music inside the app: it needs a copy protection that standard Electron does not have.
 - WeChat does not allow the web version for every account.

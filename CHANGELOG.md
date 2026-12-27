@@ -5,6 +5,27 @@ What changes for who uses the app. Versions are numbered as in
 
 ## [Unreleased]
 
+## [0.9.3] - 2026-12-27
+
+### Added
+- Offline reading, for news and other sites to read. "Save for offline reading" in the menu of a service saves a page and those that it links to, up to 3 levels, always inside the same site. Pages are pictures with links that work: they look as they did, also without network.
+- Before saving you choose the width of the pages and the theme: light, dark or both, with a preview.
+- Copies can be updated by hand or by themselves every 2, 6 or 24 hours. By themselves they start only when you have not used the app for 5 minutes, and stop as soon as you come back.
+- You choose how many copies to keep (1, 3, 7 or 14) and the space for all of them. "Keep" saves a single page from the cleaning, and one button deletes all the copies.
+- "Saved width" in the reader makes the window as wide as the pages were when they were saved. When you close the reader, the window goes back.
+- The number of pages is told also for each level of links, while saving and in the list of the copies.
+- A bar shows how far a copy is and about how long it takes. For those that you start, a small ring beside Home shows it also while you use other services.
+- Each page is read down to its end before the picture, also when the site adds text and photos little by little.
+- Pages are read one at a time, with a rest of 2 to 6 seconds. If the site asks to slow down, the app stops at once and does not try again by itself for 6 hours.
+- A site that does not open offers its last copy. A search looks in the text of all the copies.
+
+### Changed
+- The address is always shown, with the color of the bar. You can hide it in Settings, General. The button beside Home is gone.
+- A sleeping service with unread messages shows its count in gray, in place of the sleep icon.
+
+### Fixed
+- When a service wakes up, its last view stays until the page is really back. Before, WhatsApp and others showed their own loading screen first.
+
 ## [0.9.2] - 2026-12-26
 
 ### Changed

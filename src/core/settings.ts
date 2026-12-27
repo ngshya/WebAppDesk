@@ -1,6 +1,7 @@
 /** Defaults and checks of the general settings. */
 import { isLanguage } from './i18n.js';
 import { BAR_MAX, BAR_MIN } from './layout.js';
+import { defaultOfflineSettings, readOfflineSettings } from './offline.js';
 import type { DayHours, Rule, Schedule, Settings } from './model.js';
 import { readPalette } from './palettes.js';
 import { isId, isRecord, isText, readBoolean, readChoice, readList, readMinutes, readNumber } from './read.js';
@@ -13,7 +14,7 @@ export function defaultSettings(): Settings {
     theme: 'system',
     palettes: { light: 'forest', dark: 'forest', black: 'graphite' },
     bar: { position: 'left', size: 236 },
-    showAddress: false,
+    addressBar: true,
     keepRunning: true,
     globalShortcut: true,
     muted: false,
@@ -35,6 +36,7 @@ export function defaultSettings(): Settings {
     quietUntil: null,
     memoryLimit: 1536,
     graceAfter: 10,
+    offline: defaultOfflineSettings(),
     power: { mode: 'auto', sleepChatsAfter: 15, sleepOthersAfter: 5, checkEvery: 30, lowLevel: 20, lowSleepChatsAfter: 5, lowSleepOthersAfter: 5, lowCheckEvery: 60 },
   };
 }
@@ -80,7 +82,8 @@ export function parseSettings(value: unknown): Settings {
       size: readNumber(bar.size, BAR_MIN, BAR_MAX, base.bar.size),
     },
     // Up to 0.9.1 the toolbar could be always visible.
-    showAddress: readBoolean(value.showAddress, value.toolbar === 'fixed'),
+    // Up to 0.9.2 it was `showAddress`, off unless a button was pressed: that is not a choice to keep.
+    addressBar: readBoolean(value.addressBar, base.addressBar),
     keepRunning: readBoolean(value.keepRunning, base.keepRunning),
     globalShortcut: readBoolean(value.globalShortcut, base.globalShortcut),
     muted: readBoolean(value.muted, base.muted),
@@ -107,6 +110,7 @@ export function parseSettings(value: unknown): Settings {
     // Below 512 MB not even one service would stay open.
     memoryLimit: value.memoryLimit === 0 ? 0 : readNumber(value.memoryLimit, 512, 1_000_000, base.memoryLimit),
     graceAfter: readNumber(value.graceAfter, 5, 120, base.graceAfter),
+    offline: readOfflineSettings(value.offline),
     power: {
       mode: readChoice(power.mode, ['auto', 'always', 'never'], base.power.mode),
       sleepChatsAfter: readMinutes(power.sleepChatsAfter, base.power.sleepChatsAfter),

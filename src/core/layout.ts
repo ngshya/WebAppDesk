@@ -13,6 +13,12 @@ export const MIN_WINDOW = { width: 760, height: 480 } as const;
 
 export interface Bounds { x: number; y: number; width: number; height: number }
 
+/** Gives a window another width. It stays on its screen, and no wider than it. */
+export function withWidth(window: Bounds, width: number, screen: Bounds): Bounds {
+  const next = Math.min(Math.round(width), screen.width);
+  return { ...window, width: next, x: Math.max(screen.x, Math.min(window.x, screen.x + screen.width - next)) };
+}
+
 /** Place of the page inside the window, under the bar of the window. */
 export function pageBounds(width: number, height: number, bar: BarSettings): Bounds {
   const top = TITLE_BAR_HEIGHT + (bar.position === 'top' ? TOP_BAR_HEIGHT : 0);

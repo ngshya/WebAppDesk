@@ -56,6 +56,7 @@ h2.drop { box-shadow: 0 -2px var(--pop); }
 .code.picture { background: #fff; }
 .code img { width: 22px; height: 22px; object-fit: contain; }
 .unread { background: var(--pop); color: var(--on-pop); border-radius: 10px; padding: 0 7px; font-size: 12px; font-weight: 700; }
+.unread.asleep { background: var(--nav-muted); color: var(--nav); }
 #tools { display: flex; flex-wrap: wrap; gap: 2px; padding: 8px 10px; border-top: 1px solid var(--nav-hover); align-items: center; }
 #tools button { background: none; border-color: transparent; }
 #tools button:hover { background: var(--nav-hover); }
@@ -111,7 +112,7 @@ header :is(button, input, form) { app-region: no-drag; }
 header > button:not(.icon), #find button { background: none; border-color: transparent; padding: 4px 10px; }
 header > button:not(.icon):hover:not(:disabled), #find button:hover { background: var(--nav-hover); border-color: transparent; }
 .icon svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
-#place { flex: 1; min-width: 60px; display: flex; align-items: center; gap: 2px; background: var(--nav-hover); border-radius: 8px; padding-left: 4px; }
+#place { flex: 1; min-width: 60px; display: flex; align-items: center; gap: 2px; }
 #address { flex: 1; min-width: 0; border-color: transparent; background: none; color: var(--nav-ink); padding: 3px 6px; text-overflow: ellipsis; }
 #certificate { max-width: 230px; overflow: hidden; text-overflow: ellipsis; flex-shrink: 1; }
 header #certificate.warn { background: var(--warn-bg); border-color: var(--warn); color: var(--warn); font-weight: 600; }
@@ -157,20 +158,20 @@ main { grid-area: main; display: grid; grid-template-columns: minmax(0, 1fr); mi
 
 /* Home */
 #start { flex: none; display: flex; align-items: center; gap: 4px; margin: 12px 10px 0; }
-#address-toggle { flex: none; display: grid; place-items: center; width: 30px; height: 30px; padding: 0; background: none; border-color: transparent; }
-#address-toggle:hover:not(:disabled) { background: var(--nav-hover); }
-#address-toggle[aria-pressed=true]:not(:disabled) { background: var(--pop); color: var(--on-pop); }
+#offline-ring { flex: none; display: grid; place-items: center; width: 30px; height: 30px; padding: 0; background: none; border-color: transparent; }
+#offline-ring:hover { background: var(--nav-hover); }
 #go-home { flex: 1; display: flex; align-items: center; gap: 10px; padding: 7px 13px; background: none; border-color: transparent; text-align: left; }
 #go-home:hover { background: var(--nav-hover); border-color: transparent; }
 #go-home[aria-current=true] { background: var(--nav-on); box-shadow: inset 4px 0 var(--pop); }
 :is(#start, #home-page) svg { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 [data-compact] #start { flex-direction: column; align-items: stretch; }
-[data-compact] #address-toggle { align-self: center; }
+[data-compact] #offline-ring { align-self: center; }
 [data-compact] #go-home { justify-content: center; padding-inline: 0; }
 :is([data-compact], [data-bar=top]) #go-home span { display: none; }
 [data-bar=top] #start { margin: 0 0 0 10px; }
 /* Empty, they would still take the clicks. */
-[data-home] :is(main, header > :not(#drag)) { display: none; }
+:is([data-home], [data-reading]) :is(main, header > :not(#drag)) { display: none; }
+[data-reading] :is(#home-page, #panes) { display: none; }
 #home-page { grid-area: main; overflow-y: auto; padding: 48px 32px; }
 #home-page > div { max-width: 640px; margin: 0 auto; }
 #home-page h1 { font-size: 26px; }
@@ -256,3 +257,52 @@ dd { margin: 0; overflow-wrap: anywhere; }
 .cases :is(th, td) { padding: 7px 10px 7px 0; text-align: left; font-weight: 400; border-bottom: 1px solid var(--line); }
 .cases thead th { font-weight: 600; }
 .cases td { width: 21%; }
+
+/* Offline reading */
+#home-offline-list .line { flex-wrap: nowrap; margin-bottom: 6px; }
+#home-offline-list .read { flex: 1; min-width: 0; margin: 0; white-space: normal; }
+#reader { grid-area: main; position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--bg); }
+#reader-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 7px 10px; background: var(--card); border-bottom: 1px solid var(--line); }
+#reader-bar .text { flex: 1; min-width: 140px; overflow: hidden; }
+#reader-bar .text > * { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#reader-bar .hint { font-size: 12px; }
+#reader-bar button { padding: 5px 9px; }
+#reader-bar [aria-pressed=true] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+#reader-bar svg { display: block; width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
+#reader-page { flex: 1; overflow: auto; outline-offset: -2px; }
+#reader-sheet { position: relative; margin: 0 auto; background: #fff; }
+#reader-sheet img { display: block; width: 100%; }
+#reader-sheet svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+#reader-sheet text { fill: transparent; white-space: pre; user-select: text; cursor: text; }
+#reader-sheet text::selection { background: #4a90e266; }
+#reader-sheet .match { fill: #ffd400; opacity: .45; }
+/* Saved links have a full line and the others a dashed one: not only the color tells them apart. */
+.link { cursor: pointer; outline: none; }
+#reader-sheet { --mark: #0b7a5c; }
+#reader-sheet.dark { --mark: #4fd6ae; background: #111; }
+.link rect { fill: transparent; stroke: transparent; stroke-width: 2; }
+.all .link rect { stroke: var(--mark); fill: color-mix(in srgb, var(--mark) 8%, transparent); }
+.link:is(:hover, :focus-visible) rect { stroke: var(--mark); fill: color-mix(in srgb, var(--mark) 22%, transparent); }
+.link.missing { cursor: help; }
+.all .link.missing rect { stroke: #888; fill: transparent; stroke-dasharray: 5 4; }
+.link.missing:is(:hover, :focus-visible) rect { stroke: #777; fill: #8883; stroke-dasharray: 5 4; }
+:is(#reader-target, #reader-missing) { position: absolute; left: 12px; max-width: calc(100% - 40px); background: var(--card); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 6px 20px #0004; }
+#reader-target { bottom: 10px; padding: 4px 10px; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; pointer-events: none; }
+#reader-missing { bottom: 46px; padding: 10px 12px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+:is(#copies-dialog, #offline-dialog) { width: min(720px, 94vw); }
+#copies-list { display: grid; gap: 12px; margin: 12px 0; }
+#copies-dialog :is(.line .text) { flex: 1; min-width: 120px; }
+#copies-search { margin-top: 10px; }
+#copies-found { margin-top: 10px; display: grid; }
+#copies-found .read { white-space: normal; }
+#copies-dialog .actions { align-items: center; }
+#offline-previews { display: flex; gap: 10px; }
+#offline-previews img { flex: 1; min-width: 0; max-width: 100%; height: 170px; object-fit: cover; object-position: top; border: 1px solid var(--line); border-radius: 8px; }
+progress { appearance: none; display: block; width: 100%; height: 6px; margin-top: 6px; border: 0; border-radius: 3px; overflow: hidden; background: var(--line); }
+progress::-webkit-progress-bar { background: var(--line); }
+progress::-webkit-progress-value { background: var(--accent); transition: width .3s; }
+.levels { margin-top: 4px; font-size: 12px; }
+#home-offline-list .read > span { flex: 1; min-width: 0; }
+/* It fills from the top, like a clock. */
+#offline-ring circle { stroke-width: 3; opacity: .3; }
+#offline-ring .done { stroke: var(--pop); opacity: 1; stroke-linecap: butt; transform: rotate(-90deg); transform-origin: center; transition: stroke-dasharray .3s; }
