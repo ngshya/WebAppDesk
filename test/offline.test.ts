@@ -15,7 +15,7 @@ test('a rule has sensible values, and wrong ones take the default', () => {
   assert.equal(readOfflineRule({ ...rule(), id: '../x' }), null);
   const odd = readOfflineRule({ ...rule(), depth: 9, keep: 5, every: 1, width: 10, look: 'x', extra: ['javascript:1', 'https://a.b/c'] })!;
   assert.deepEqual([odd.depth, odd.keep, odd.every, odd.width, odd.look, odd.extra], [1, 3, 0, 1200, 'light', ['https://a.b/c']]);
-  assert.deepEqual(readOfflineSettings({ limitMb: 1 }), { limitMb: 2048, onBattery: false, showLinks: false });
+  assert.deepEqual(readOfflineSettings({ limitMb: 1 }), { limitMb: 2048, onBattery: false, showLinks: false, folded: false });
 });
 
 test('older files have no rules, and rules go away with their service', () => {
@@ -26,10 +26,12 @@ test('older files have no rules, and rules go away with their service', () => {
   assert.deepEqual(parseConfig(old), config);
   const [first] = config.services;
   const own = rule({ serviceId: first!.id });
-  const full = parseConfig({ ...old, offline: [own, own, rule({ id: 'lost', serviceId: 'nobody' })] })!;
-  assert.deepEqual(full.offline, [own]);
-  assert.deepEqual(removeService(full, first!.id).offline, []);
-  assert.deepEqual(removeWorkspace(full, first!.workspaceId).config.offline, []);
+  // Without a service it is read as a visitor, and stays when services go away.
+  const visitor = rule({ id: 'visitor', serviceId: '' });
+  const full = parseConfig({ ...old, offline: [own, own, rule({ id: 'lost', serviceId: 'nobody' }), visitor] })!;
+  assert.deepEqual(full.offline, [own, visitor]);
+  assert.deepEqual(removeService(full, first!.id).offline, [visitor]);
+  assert.deepEqual(removeWorkspace(full, first!.workspaceId).config.offline, [visitor]);
   assert.deepEqual(defaultConfig(() => 'x').offline, []);
 });
 

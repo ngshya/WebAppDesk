@@ -237,7 +237,7 @@ export class Offline {
           if (error.kind === 'busy' || error.kind === 'human') this.#notBefore.set(rule.id, Date.now() + REFUSED_MS);
           const isFirst = edition.pages.length === 0 && next.depth === 0;
           if (isFirst || error.kind === 'busy' || failures >= MAX_FAILURES || (error.kind === 'network' && !net.isOnline())) {
-            problem = { busy: t('The site asks to slow down. The app stopped and leaves it in peace for some hours.'), skip: t('The first page could not be opened. Open the service and check that you are signed in.'), network: t('The network did not answer.'), human: t('The site asks to check that you are a person. Open it, answer, then try again.') }[error.kind];
+            problem = { busy: t('The site asks to slow down. The app stopped and leaves it in peace for some hours.'), skip: (rule.serviceId ? t('The first page could not be opened. Open the service and check that you are signed in.') : t('The first page could not be opened. Check its address.')), network: t('The network did not answer.'), human: t('The site asks to check that you are a person. Open it, answer, then try again.') }[error.kind];
             break;
           }
           queue.drop(next);

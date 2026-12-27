@@ -74,12 +74,29 @@ h2.drop { box-shadow: 0 -2px var(--pop); }
 [data-bar=right] #edge { left: 0; }
 [data-bar=top] #edge { display: none; }
 
+/* Offline pages: a group of their own, after the workspaces. */
+.offline { --color: var(--nav-muted); padding-top: 12px; border-top: 1px solid var(--nav-hover); }
+.offline h2 { display: flex; align-items: center; }
+.offline h2 button { width: auto; padding: 4px; }
+.offline h2 .fold { padding-left: 8px; }
+.offline h2 .copies { flex: 1; min-width: 0; }
+.offline.folded :is(.tile, .empty) { display: none; }
+.offline .empty { width: 100%; padding: 6px 8px; background: none; border-color: transparent; color: var(--nav-muted); font-size: 12px; text-align: left; }
+.offline .empty:hover { background: var(--nav-hover); }
+.offline .i-warn { color: var(--pop); }
+/* While a copy is read, only its tile is the one in use. */
+[data-reading] :is(.tile.current:has([data-id]), #go-home[aria-current=true]) { background: none; box-shadow: none; }
+
 /* Only initials, when the bar is narrow. */
 [data-compact] :is(.service .name, .group h2 .label, .group h2 .arrow) { display: none; }
 [data-compact] .service { flex: none; width: 100%; justify-content: center; padding: 5px 0; }
 [data-compact] .tile { flex-direction: column; }
 [data-compact] .group h2 button { position: relative; justify-content: center; padding-inline: 0; min-height: 22px; }
 [data-compact] .group h2 button:has(svg) .dot { display: none; }
+[data-compact] .offline h2 { flex-direction: column; }
+[data-compact] .offline h2 button { width: 100%; }
+[data-compact] .offline :is(.fold, .empty) { display: none; }
+[data-compact] .offline.folded .tile { display: flex; }
 [data-compact] nav .unread { position: absolute; top: 0; right: 0; padding: 0 5px; font-size: 11px; }
 /* Narrow: the states sit on the corner of the icon. */
 [data-compact] .service .state { position: absolute; bottom: 0; right: 2px; gap: 1px; }
@@ -91,6 +108,8 @@ h2.drop { box-shadow: 0 -2px var(--pop); }
 [data-bar=top] #groups { display: flex; gap: 14px; overflow: auto hidden; padding: 4px 10px; scrollbar-width: none; }
 [data-bar=top] .group { display: flex; align-items: center; margin: 0; }
 [data-bar=top] .group h2 { margin: 0; }
+[data-bar=top] .offline { padding: 0 0 0 10px; border: 0; border-left: 1px solid var(--nav-hover); }
+[data-bar=top] .offline .empty { display: none; }
 [data-bar=top] .group h2 button { padding: 8px 6px; }
 [data-bar=top] .group h2 .label { max-width: 90px; }
 [data-bar=top] .service { max-width: 190px; padding: 4px 8px; }
@@ -158,14 +177,11 @@ main { grid-area: main; display: grid; grid-template-columns: minmax(0, 1fr); mi
 
 /* Home */
 #start { flex: none; display: flex; align-items: center; gap: 4px; margin: 12px 10px 0; }
-#offline-ring { flex: none; display: grid; place-items: center; width: 30px; height: 30px; padding: 0; background: none; border-color: transparent; }
-#offline-ring:hover { background: var(--nav-hover); }
 #go-home { flex: 1; display: flex; align-items: center; gap: 10px; padding: 7px 13px; background: none; border-color: transparent; text-align: left; }
 #go-home:hover { background: var(--nav-hover); border-color: transparent; }
 #go-home[aria-current=true] { background: var(--nav-on); box-shadow: inset 4px 0 var(--pop); }
 :is(#start, #home-page) svg { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 [data-compact] #start { flex-direction: column; align-items: stretch; }
-[data-compact] #offline-ring { align-self: center; }
 [data-compact] #go-home { justify-content: center; padding-inline: 0; }
 :is([data-compact], [data-bar=top]) #go-home span { display: none; }
 [data-bar=top] #start { margin: 0 0 0 10px; }
@@ -304,5 +320,5 @@ progress::-webkit-progress-value { background: var(--accent); transition: width 
 .levels { margin-top: 4px; font-size: 12px; }
 #home-offline-list .read > span { flex: 1; min-width: 0; }
 /* It fills from the top, like a clock. */
-#offline-ring circle { stroke-width: 3; opacity: .3; }
-#offline-ring .done { stroke: var(--pop); opacity: 1; stroke-linecap: butt; transform: rotate(-90deg); transform-origin: center; transition: stroke-dasharray .3s; }
+.ring circle { stroke-width: 3; opacity: .3; }
+.ring .done { stroke: var(--pop); opacity: 1; stroke-linecap: butt; transform: rotate(-90deg); transform-origin: center; transition: stroke-dasharray .3s; }

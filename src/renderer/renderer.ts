@@ -231,7 +231,7 @@ function drawBar(): void {
   });
   whenChanged('groups', [config.workspaces, config.services, config.activeServiceId, config.split, state.resting, live], () => {
     const focused = (document.activeElement as HTMLElement | null)?.dataset.id;
-    find('#groups').replaceChildren(...config.workspaces.map(drawGroup));
+    find('#groups').replaceChildren(...config.workspaces.map(drawGroup), offline.section);
     if (focused) document.querySelector<HTMLElement>(`[data-id="${CSS.escape(focused)}"]`)?.focus();
   });
   // The state may have changed the times, for example when the charger is unplugged.
@@ -627,7 +627,7 @@ for (const dialog of document.querySelectorAll('dialog')) {
   find('[data-close]', dialog).addEventListener('click', () => dialog.close());
 }
 
-const offline = setUpOffline({ desk, state: () => state, openDialog, finish, release: () => releasePanel(), icon });
+const offline = setUpOffline({ desk, state: () => state, openDialog, finish, release: () => releasePanel(), icon, code, isPressing: () => isPressing });
 
 /** Shows the reason in the dialog, or closes it when all went well. */
 function finish(form: HTMLElement, result: Result): void {
@@ -1062,6 +1062,7 @@ desk.onCommand((command) => {
   if (command.name === 'find') { if (offline.isReading) offline.openCopies(); else openFind(); }
   if (command.name === 'offline') offline.openForm({ serviceId: command.serviceId, url: command.url, name: command.title });
   if (command.name === 'copies') offline.openCopies();
+  if (command.name === 'offline-rule') offline.run(command.ruleId, command.action);
   if (command.name === 'switch') openSwitch();
   if (command.name === 'beside') openSwitch('beside');
   if (command.name === 'address' && activeService()) {

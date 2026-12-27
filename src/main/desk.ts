@@ -57,6 +57,9 @@ const readCount = (value: unknown): number =>
 
 interface PendingLogin { request: LoginRequest; key: string; answer: (user?: string, password?: string) => void }
 
+/** Session of the offline pages that use no sign-in. No workspace has this name: theirs are random. */
+const VISITOR = 'offline-visitor';
+
 export class Desk {
   #config: Config;
   #panelOpen = false;
@@ -135,10 +138,10 @@ export class Desk {
       settings: () => this.#config.settings.offline,
       open: async (rule) => {
         const service = this.#service(rule.serviceId);
-        if (!service) throw new Error('Unknown service');
-        const own = this.#session(service.workspaceId);
+        if (!service && rule.serviceId !== '') throw new Error('Unknown service');
+        const own = this.#session(service?.workspaceId ?? VISITOR);
         await own.ready;
-        return { session: own.session, userAgent: usesOwnIdentity(service.startUrl) ? this.#ownUserAgent : null };
+        return { session: own.session, userAgent: service && usesOwnIdentity(service.startUrl) ? this.#ownUserAgent : null };
       },
       mayUpdate: () => mayUpdate({
         now: Date.now(), lastInput: this.#lastInput, isPlaying: [...this.#views.values()].some((page) => page.isPlaying),
@@ -332,9 +335,18 @@ export class Desk {
     this.#apply({ ...this.#config, offline: this.#config.offline.map((rule) => (rule.id === ruleId ? change(rule) : rule)) });
   }
 
+  offlineRule(ruleId: string): Config['offline'][number] | undefined {
+    return this.#config.offline.find((rule) => rule.id === ruleId);
+  }
+
+  /** The sign-in of a service that exists, or none at all. */
+  #mayOpen(rule: Config['offline'][number]): boolean {
+    return rule.serviceId === '' || this.#service(rule.serviceId) !== undefined;
+  }
+
   saveOfflineRule(value: unknown): Result {
     const rule = readOfflineRule(value);
-    if (!rule || !this.#service(rule.serviceId)) return { ok: false, error: t('Check the name and the address of the first page.') };
+    if (!rule || !this.#mayOpen(rule)) return { ok: false, error: t('Check the name and the address of the first page.') };
     const { offline } = this.#config;
     if (offline.some((item) => item.id === rule.id)) this.#changeRule(rule.id, (old) => ({ ...rule, serviceId: old.serviceId, extra: old.extra }));
     else if (offline.length >= 100) return { ok: false, error: t('There are too many. Remove one first.') };
@@ -366,7 +378,7 @@ export class Desk {
 
   async previewOffline(value: unknown): Promise<OfflinePreview> {
     const rule = readOfflineRule(value);
-    if (!rule || !this.#service(rule.serviceId)) return { error: t('Check the name and the address of the first page.'), links: 0, pictures: [] };
+    if (!rule || !this.#mayOpen(rule)) return { error: t('Check the name and the address of the first page.'), links: 0, pictures: [] };
     return this.offline.preview(rule);
   }
 
@@ -376,9 +388,10 @@ export class Desk {
   }
 
   openOnline(ruleId: unknown, url: unknown): void {
-    const service = this.#service(this.#config.offline.find((rule) => rule.id === ruleId)?.serviceId);
-    if (!service || typeof url !== 'string' || this.covered) return;
-    if (!matchesAny(url, service.keep)) return this.#openExternal(url);
+    const rule = typeof ruleId === 'string' ? this.offlineRule(ruleId) : undefined;
+    if (!rule || typeof url !== 'string' || this.covered) return;
+    const service = this.#service(rule.serviceId);
+    if (!service || !matchesAny(url, service.keep)) return this.#openExternal(url);
     this.select(service.id);
     this.#views.get(service.id)?.open(url);
   }
@@ -608,6 +621,8 @@ export class Desk {
   }
 
   #proxy(workspaceId: string): ProxyConfig {
+    // It belongs to no workspace: it goes out as the other programs of the computer do.
+    if (workspaceId === VISITOR) return { mode: 'system' };
     const workspace = this.#config.workspaces.find((item) => item.id === workspaceId);
     // The settings have been checked: null here is a mistake of the app, and
     // going out without the chosen proxy would be the worst answer.
@@ -1235,7 +1250,7 @@ export class Desk {
     if (response !== 0) return;
     for (const id of [...this.#views.keys()]) this.#closePage(id);
     // First the sign-ins, then the PIN: if something fails, the app stays locked.
-    for (const workspace of this.#config.workspaces) await this.#clearWorkspace(workspace.id);
+    for (const { id } of [...this.#config.workspaces, { id: VISITOR }]) await this.#clearWorkspace(id);
     this.#lastViews.clear();
     // They were made with those sign-ins.
     await this.offline.empty();

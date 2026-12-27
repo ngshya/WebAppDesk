@@ -5,6 +5,13 @@ What changes for who uses the app. Versions are numbered as in
 
 ## [Unreleased]
 
+### Added
+- Offline pages have their own section in the bar. A click opens the copy at once, and "Open online" goes to the site. A ring shows the progress of an update, a sign tells of a problem, and the right button opens a menu.
+- `+` in that section adds a page to read offline, also of a site that is not one of your services. The title opens the list with copies, downloads and search, from anywhere.
+
+### Changed
+- The ring of the progress is on the page that is being saved, no longer beside Home.
+
 ### Fixed
 - A click on a service is no longer lost when its count changes in that very moment.
 

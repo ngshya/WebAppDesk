@@ -51,11 +51,12 @@ macOS and Windows are to be checked by hand.
 | Daily use | Spell check | Not tested |
 | Daily use | Backup and restore | Tested |
 | Offline | A page and those that it links to saved as pictures with links, by hand, in the chosen width and theme (dark also for sites that have none), with a preview | Tested with a local site; one real news site opened by hand, without signing in |
+| Offline | Section in the bar: a page opens with one click, its menu updates, changes or removes it, `+` adds one, also of a site that is not a service | Tested |
 | Offline | Reader: links marked on request, pages already read, zoom, light and dark, pages to keep, search in all the copies | Tested, except the zoom |
 | Offline | Automatic updates only while the app is not used; they wait when the user is back and then go on | Tested, with the clock moved forward |
 | Offline | Pages that load while they are read, down to the end | Tested with a local site |
 | Offline | Window as wide as the saved pages, on request | Tested on Linux, except from a maximized window or the whole screen |
-| Offline | Bar with the pages of each level, the time left, ring beside Home, stop when the site asks to slow down | Tested; the time left only as a rule |
+| Offline | Bar with the pages of each level, the time left, ring on the page in the bar, stop when the site asks to slow down | Tested; the time left only as a rule |
 | Offline | Number of copies and space chosen by the user, all deleted with one button | Tested; the limit of the space only as a rule |
 | Look | English, German, Spanish, French, Italian and Simplified Chinese: that of the computer, or one chosen in the settings | Tested; the translations are still to be read by native speakers |
 | Look | Toolbar in the bar of the window, with empty space on the left to move it | Tested on Linux, except moving the window with the mouse; on macOS and Windows, only by hand |

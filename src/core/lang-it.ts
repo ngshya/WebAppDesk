@@ -559,5 +559,14 @@ const words: Dictionary = {
   'Level {level}: not known yet': 'Livello {level}: ancora da scoprire',
   'Level {level}: {count}': 'Livello {level}: {count}',
   'Show the address of the page and its buttons, in the bar of the window': 'Mostra l\'indirizzo della pagina e i suoi pulsanti nella barra della finestra',
+  'Offline': 'Offline',
+  'Offline pages: copies, downloads and search': 'Pagine offline: copie, download e ricerca',
+  'Add an offline page': 'Aggiungi una pagina offline',
+  'Show the offline pages': 'Mostra le pagine offline',
+  'Sign-in to use': 'Accesso da usare',
+  'None, as a visitor': 'Nessuno, come visitatore',
+  '1 page': '1 pagina',
+  '1 page, saved on {date}': '1 pagina, salvata il {date}',
+  'The first page could not be opened. Check its address.': 'Non è stato possibile aprire la prima pagina. Controlla l\'indirizzo.',
 };
 export default words;

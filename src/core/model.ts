@@ -309,7 +309,9 @@ export type Command = { name: 'find' | 'switch' | 'settings' | 'beside' | 'addre
   | { name: 'edit'; serviceId: string }
   /** Opens the choices to save the page of a service. */
   | { name: 'offline'; serviceId: string; url: string; title: string }
-  | { name: 'copies' };
+  | { name: 'copies' }
+  /** Reads the newest copy of a rule, or opens its choices. */
+  | { name: 'offline-rule'; ruleId: string; action: 'read' | 'edit' };
 
 /** Actions of the interface. The preload script offers exactly these. */
 export interface DeskActions {
@@ -392,6 +394,8 @@ export interface DeskActions {
   answerLogin(id: number, user: string | null, password: string): Promise<void>;
   /** Adds or changes what to save for offline reading. */
   saveOfflineRule(rule: OfflineRule): Promise<Result>;
+  /** Menu of an offline page, from its place in the bar. */
+  offlineMenu(ruleId: string): Promise<void>;
   /** Asks, then deletes a rule with its copies. */
   removeOfflineRule(ruleId: string): Promise<void>;
   /** Shows how the first page would be saved. */

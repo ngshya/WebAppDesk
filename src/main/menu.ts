@@ -112,6 +112,23 @@ export function buildFavoriteMenu(desk: Desk, index: unknown): Menu | null {
   ]);
 }
 
+/** Menu of an offline page, opened from its place in the bar. */
+export function buildOfflineMenu(desk: Desk, ruleId: string): Menu | null {
+  const rule = desk.offlineRule(ruleId);
+  if (!rule || desk.covered) return null;
+  const { run, editions } = desk.offline.state();
+  const isRunning = run?.ruleId === ruleId && !run.waiting;
+  return Menu.buildFromTemplate([
+    { label: t('Read'), enabled: (editions[ruleId]?.length ?? 0) > 0, click: () => desk.command({ name: 'offline-rule', ruleId, action: 'read' }) },
+    { label: t('Open online'), click: () => desk.openOnline(ruleId, rule.url) },
+    { type: 'separator' },
+    { label: t('Update now'), visible: !isRunning, click: () => void desk.offline.update(ruleId, true) },
+    { label: t('Stop'), visible: isRunning, click: () => desk.offline.stop() },
+    { label: t('Change'), click: () => desk.command({ name: 'offline-rule', ruleId, action: 'edit' }) },
+    { label: t('Remove'), click: () => void desk.removeOfflineRule(ruleId) },
+  ]);
+}
+
 /** Menu of a workspace: the way to move it without dragging. */
 export function buildWorkspaceMenu(desk: Desk, workspaceId: string): Menu | null {
   const ids = desk.workspaces.map((item) => item.id);

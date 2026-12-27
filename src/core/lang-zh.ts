@@ -559,5 +559,14 @@ const words: Dictionary = {
   'Level {level}: not known yet': '第 {level} 层：尚未确定',
   'Level {level}: {count}': '第 {level} 层：{count}',
   'Show the address of the page and its buttons, in the bar of the window': '在窗口栏中显示页面地址及其按钮',
+  'Offline': '离线',
+  'Offline pages: copies, downloads and search': '离线页面：副本、下载和搜索',
+  'Add an offline page': '添加离线页面',
+  'Show the offline pages': '显示离线页面',
+  'Sign-in to use': '使用的登录',
+  'None, as a visitor': '不登录，作为访客',
+  '1 page': '1 页',
+  '1 page, saved on {date}': '1 页，保存于 {date}',
+  'The first page could not be opened. Check its address.': '无法打开第一页。请检查其地址。',
 };
 export default words;

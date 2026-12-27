@@ -11,7 +11,7 @@ import type { DeskActions } from '../core/model.js';
 import { loadConfig } from '../core/store.js';
 import { resolveUiFile, UI_PAGE, UI_SCHEME } from '../core/ui-files.js';
 import { Desk } from './desk.js';
-import { buildFavoriteMenu, buildMenu, buildQuietMenu, buildServiceMenu, buildTrayMenu, buildWorkspaceMenu } from './menu.js';
+import { buildFavoriteMenu, buildOfflineMenu, buildMenu, buildQuietMenu, buildServiceMenu, buildTrayMenu, buildWorkspaceMenu } from './menu.js';
 import { isCamera } from './offline-camera.js';
 import { introduceToWindows } from './windows-identity.js';
 
@@ -101,6 +101,7 @@ function connectBridge(desk: Desk, window: BrowserWindow): void {
     clearNotifications: () => desk.clearNotifications(),
     answerLogin: (id, user, password) => desk.answerLogin(id, user, password),
     saveOfflineRule: (rule) => desk.saveOfflineRule(rule),
+    offlineMenu: onService((id) => buildOfflineMenu(desk, id)?.popup({ window })),
     removeOfflineRule: onService((id) => desk.removeOfflineRule(id)),
     previewOffline: (rule) => desk.previewOffline(rule),
     updateOffline: onService((id) => desk.offline.update(id, true)),
