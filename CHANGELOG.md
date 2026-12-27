@@ -5,6 +5,9 @@ What changes for who uses the app. Versions are numbered as in
 
 ## [Unreleased]
 
+### Changed
+- A new icon: the windows of your apps in the drawer of a desk.
+
 ## [0.11.0] - 2026-12-27
 
 ### Added

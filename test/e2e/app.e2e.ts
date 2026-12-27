@@ -801,13 +801,18 @@ test('the address is always there, unless the settings hide it', async () => {
   assert.equal(await address.isVisible(), true);
   // It has the color of the bar that it is in.
   assert.equal(await ui.locator('#place').evaluate((item) => getComputedStyle(item).backgroundColor), 'rgba(0, 0, 0, 0)');
-  const place = await placeOfPage();
+  // Measured from the sides of the window: a Mac can change its size by itself.
+  const margins = async () => {
+    const [page, [width, height]] = [await placeOfPage(), await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.getContentSize())];
+    return page ? [page.x, page.y, width! - page.x - page.width, height! - page.y - page.height] : null;
+  };
+  await until(margins, (now) => String(now) === '236,40,0,0', 'the page fills its place');
   await ui.locator('#settings').click();
   await ui.getByRole('tab', { name: 'General' }).click();
   await ui.getByRole('checkbox', { name: /^Show the address/ }).uncheck();
   await ui.locator('#settings-dialog [data-close]').click();
   await address.waitFor({ state: 'hidden' });
-  await until(placeOfPage, (now) => JSON.stringify(now) === JSON.stringify(place), 'the page does not move');
+  await until(margins, (now) => String(now) === '236,40,0,0', 'the page does not move');
   // The name stays, and so does a problem with the connection.
   assert.equal(await ui.locator('#title').isVisible(), true);
   assert.equal(await ui.getByRole('button', { name: /not encrypted/i }).isVisible(), true);
