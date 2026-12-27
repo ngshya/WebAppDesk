@@ -919,7 +919,8 @@ test('the address can be read and copied, not changed', async () => {
 test('a click is not lost when the bar changes under the finger', async () => {
   const badge = (count: number) => inPage(site, `navigator.setAppBadge(${count})`);
   const press = async (target: Locator, during: () => Promise<unknown>) => {
-    const box = (await target.boundingBox())!;
+    // Drawn again in this moment it has no place.
+    const box = (await until(() => target.boundingBox(), (value) => value !== null, 'its place'))!;
     await ui.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
     await ui.mouse.down();
     await during();
@@ -1243,8 +1244,11 @@ test('offline: pages have their own part of the bar, also those of sites that ar
     response.writeHead(200, { 'content-type': 'text/html', 'set-cookie': 'seen=1' }).end('<title>Gazette</title><h1>Gazette</h1>');
   }))}`;
   const asked: string[] = [];
+  /** The interface is told of a change a moment later. */
+  const isCurrent = (target: Locator, wanted: boolean) => until(() => target.getAttribute('aria-current'), (value) => value === String(wanted), 'in use');
   await open('Site work');
-  await part.getByRole('button', { name: 'Add an offline page' }).click();
+  await isCurrent(tile('Site work'), true);
+  await part.locator('.more').click();
   const form = ui.locator('#offline-form');
   // The page on the screen is proposed. Another address chooses the sign-in and the name by itself.
   assert.equal(await form.locator('[name=serviceId]').inputValue(), 'sw');
@@ -1263,7 +1267,7 @@ test('offline: pages have their own part of the bar, also those of sites that ar
   // Its tile opens the reader, without going through Home, and is the one in use.
   await part.getByRole('button', { name: 'Gazette' }).click();
   await ui.locator('#reader-title').getByText('Gazette').waitFor();
-  assert.equal(await part.getByRole('button', { name: 'Gazette' }).getAttribute('aria-current'), 'true');
+  await isCurrent(part.getByRole('button', { name: 'Gazette' }), true);
   // The copy first. The site itself only when asked: without a service, in the browser.
   const before = (await opened()).length;
   await ui.getByRole('button', { name: 'Open online' }).click();
@@ -1277,7 +1281,7 @@ test('offline: pages have their own part of the bar, also those of sites that ar
   await ui.locator('#copies-dialog [data-close]').click();
   await open('Site personal');
   await ui.locator('#reader').waitFor({ state: 'hidden' });
-  assert.equal(await part.getByRole('button', { name: 'Gazette' }).getAttribute('aria-current'), 'false');
+  await isCurrent(part.getByRole('button', { name: 'Gazette' }), false);
 
   // Its menu.
   await app.evaluate(({ Menu }) => {
@@ -1291,7 +1295,7 @@ test('offline: pages have their own part of the bar, also those of sites that ar
   // Also over the reader the width of the pages is the one that is seen.
   await part.getByRole('button', { name: 'Gazette' }).click();
   await ui.locator('#reader').waitFor();
-  await part.getByRole('button', { name: 'Add an offline page' }).click();
+  await part.locator('.more').click();
   assert.ok(Number(/\d+/.exec(await form.locator('[name=widthKind] option').first().innerText())![0]) > 600);
   await ui.locator('#offline-dialog [data-close]').click();
   await ui.locator('#reader-close').click();
