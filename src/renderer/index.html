@@ -245,13 +245,14 @@
       </div>
       <div class="pair">
         <label>Update by itself <select name="every"><option value="0">Never, only by hand</option><option value="2">Every 2 hours</option><option value="6">Every 6 hours</option><option value="24">Every day</option></select></label>
+        <label id="offline-time">At what time <input name="time" type="time"></label>
         <label>Copies to keep <select name="copies"></select></label>
       </div>
       <details>
         <summary>Limits of each copy</summary>
         <div class="pair">
-          <label>Pages <input name="maxPages" type="number" min="1" max="500" required></label>
-          <label>Space in MB <input name="maxMb" type="number" min="50" max="5000" required></label>
+          <label>Pages <input name="maxPages" type="number" min="1" max="5000" required></label>
+          <label>Space in MB <input name="maxMb" type="number" min="50" max="20000" required></label>
         </div>
       </details>
       <p id="offline-note" class="hint" role="status"></p>

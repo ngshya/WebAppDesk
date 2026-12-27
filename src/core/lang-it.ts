@@ -539,7 +539,6 @@ const words: Dictionary = {
   'Open a site, then choose "Save for offline reading" in its menu.': 'Apri un sito, poi scegli "Rendi disponibile offline" nel suo menu.',
   'Nothing found.': 'Nessun risultato.',
   'Read the copy of {date}': 'Leggi la copia del {date}',
-  'Updates start by themselves only when you have not used the app for 5 minutes, and stop as soon as you come back.': 'Gli aggiornamenti partono da soli solo se non usi l\'app da 5 minuti, e si fermano appena torni.',
   'Space for all the copies': 'Spazio per tutte le copie',
   'Update also on battery': 'Aggiorna anche a batteria',
   'Always mark the links in the copies': 'Segna sempre i link nelle copie',
@@ -585,5 +584,9 @@ const words: Dictionary = {
   '{from} to {to} seconds': 'Da {from} a {to} secondi',
   'Pages read at the same time': 'Pagine lette insieme',
   'From 1 to {max}. Each page uses memory while it is read: above 4 the gain is often small. A site may also ask to slow down: the app then stops that update by itself.': 'Da 1 a {max}. Ogni pagina usa memoria mentre viene letta: oltre 4 il guadagno è spesso piccolo. Un sito può anche chiedere di rallentare: in quel caso l’app ferma da sola l’aggiornamento.',
+  'At what time': 'A che ora',
+  'Read the pages when the app is not used for': 'Scarica le pagine quando non usi l’app da',
+  'The app reads the pages only when you have not clicked or pressed a key in it for these minutes, and pauses as soon as you come back. What you start by hand begins at once, then follows the same rule.': 'L’app scarica le pagine solo quando non clicchi e non premi tasti al suo interno per questi minuti, e va in pausa appena torni. Quello che avvii a mano inizia subito, poi segue la stessa regola.',
+  '1 minute': '1 minuto',
 };
 export default words;

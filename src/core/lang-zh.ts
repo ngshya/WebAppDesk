@@ -539,7 +539,6 @@ const words: Dictionary = {
   'Open a site, then choose "Save for offline reading" in its menu.': '打开一个网站，然后在其菜单中选择“保存以供离线阅读”。',
   'Nothing found.': '未找到任何内容。',
   'Read the copy of {date}': '阅读 {date} 的副本',
-  'Updates start by themselves only when you have not used the app for 5 minutes, and stop as soon as you come back.': '只有在您 5 分钟未使用应用时，更新才会自动开始；您一回来就会停止。',
   'Space for all the copies': '所有副本的空间',
   'Update also on battery': '使用电池时也更新',
   'Always mark the links in the copies': '始终标出副本中的链接',
@@ -585,5 +584,9 @@ const words: Dictionary = {
   '{from} to {to} seconds': '{from} 到 {to} 秒',
   'Pages read at the same time': '同时读取的页面数',
   'From 1 to {max}. Each page uses memory while it is read: above 4 the gain is often small. A site may also ask to slow down: the app then stops that update by itself.': '从 1 到 {max}。每个页面在读取时都会占用内存：超过 4 个时提升往往很小。网站也可能要求放慢：此时应用会自动停止该更新。',
+  'At what time': '什么时间',
+  'Read the pages when the app is not used for': '应用闲置多久后读取页面',
+  'The app reads the pages only when you have not clicked or pressed a key in it for these minutes, and pauses as soon as you come back. What you start by hand begins at once, then follows the same rule.': '只有当你在应用中这么多分钟没有点击或按键时，应用才会读取页面，你一回来就会暂停。手动开始的会立即进行，之后遵循同样的规则。',
+  '1 minute': '1 分钟',
 };
 export default words;

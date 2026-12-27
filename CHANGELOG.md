@@ -5,8 +5,19 @@ What changes for who uses the app. Versions are numbered as in
 
 ## [Unreleased]
 
+### Added
+- "Every day" can have its time, for example 07:00. If the app is closed or in use at that time, the copy is made as soon as possible.
+- You choose after how many minutes without using the app the offline pages are read.
+
 ### Changed
+- A download waits while you use the app, also when you started it by hand, and goes on by itself. "Go on now" does not wait.
+- For a new offline page the app proposes 2 levels of links, the dark theme, one copy, 1000 pages and 5000 MB. A copy can have up to 5000 pages.
+- Offline pages take about 60% more space on the disk, and are saved in less time.
 - A new icon: the windows of your apps in the drawer of a desk.
+
+### Fixed
+- Saved pages scroll smoothly also while others are being downloaded.
+- The memory used to read saved pages is given back when you close them.
 
 ## [0.11.0] - 2026-12-27
 

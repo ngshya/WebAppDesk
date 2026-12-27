@@ -4,7 +4,7 @@
  */
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { createServer, type RequestListener, type Server } from 'node:http';
 import { createServer as createSecureServer } from 'node:https';
 import type { AddressInfo } from 'node:net';
@@ -1200,6 +1200,15 @@ test('offline: a site is saved from its menu, and read without the site', { time
     { name: 'offline', serviceId: id, url: `${base}/news`, title: 'Daily news' });
   const form = ui.locator('#offline-form');
   assert.equal(await form.locator('[name=name]').inputValue(), 'Daily news');
+  // What is proposed, and the time only for once a day.
+  const values = await Promise.all(['depth', 'look', 'every', 'copies', 'maxPages', 'maxMb'].map((name) => form.locator(`[name=${name}]`).inputValue()));
+  assert.deepEqual(values, ['2', 'dark', '0', '1', '1000', '5000']);
+  assert.equal(await form.locator('[name=time]').isVisible(), false);
+  await form.locator('[name=every]').selectOption('24');
+  assert.equal(await form.locator('[name=time]').inputValue(), '07:00');
+  await form.locator('[name=time]').fill('06:45');
+  await form.locator('[name=depth]').selectOption('1');
+  await form.locator('[name=copies]').selectOption('3');
   await form.locator('[name=look]').selectOption('both');
   await form.locator('[name=widthKind]').selectOption('own');
   // Narrow enough for the small screens of the machines that run these tests.
@@ -1222,7 +1231,8 @@ test('offline: a site is saved from its menu, and read without the site', { time
   const { offline, config } = await state();
   const rule = config.offline[0]!;
   await own.locator('.ring').waitFor({ state: 'detached' });
-  assert.deepEqual([rule.width, rule.look, offline.problems], [600, 'both', {}]);
+  assert.deepEqual([rule.width, rule.look, rule.every, rule.time, offline.problems], [600, 'both', 24, '06:45', {}]);
+  await call('saveOfflineRule', { ...rule, every: 0, time: null });
   assert.deepEqual(offline.editions[rule.id]!.map((item) => [item.pages, item.levels, item.complete]), [[4, [1, 3], true]]);
   await ui.getByText('4 pages | First page | Level 1: 3').waitFor();
   assert.ok(offline.bytes > 1000);
@@ -1380,11 +1390,11 @@ test('offline: a site is looked at in the small browser, then saved, apart from 
   await part.getByRole('button', { name: 'Gazette' }).waitFor({ state: 'detached' });
 });
 
-test('offline: the wait between two pages is chosen in the settings, and pages can be read together', { timeout: 90_000 }, async () => {
+test('offline: the wait between two pages is chosen in the settings, and pages can be read together', { timeout: 120_000 }, async () => {
   await ui.getByRole('button', { name: 'Settings', exact: true }).click();
   await ui.getByRole('tab', { name: 'Offline reading' }).click();
   const wait = ui.getByLabel('Wait between two pages');
-  assert.deepEqual([await wait.inputValue(), await wait.locator('option').allInnerTexts()], ['6', ['No wait', '1 to 3 seconds', '2 to 6 seconds', '5 to 15 seconds']]);
+  assert.deepEqual([await wait.inputValue(), await wait.locator('option').allInnerTexts()], ['3', ['No wait', '1 to 3 seconds', '2 to 6 seconds', '5 to 15 seconds']]);
   await wait.selectOption('0');
   await until(state, (value) => value.config.settings.offline.rest === 0, 'no wait');
   const together = ui.getByLabel('Pages read at the same time');
@@ -1400,6 +1410,8 @@ test('offline: the wait between two pages is chosen in the settings, and pages c
   await write('0', 1);
   await write('2', 2);
   await write('', 2);
+  await ui.getByLabel('Read the pages when the app is not used for').selectOption('1');
+  await until(state, (value) => value.config.settings.offline.unused === 1, 'one minute');
   await ui.locator('#settings-dialog [data-close]').click();
 
   // Each page takes its time: with two together some must overlap.
@@ -1424,18 +1436,41 @@ test('offline: the wait between two pages is chosen in the settings, and pages c
   assert.deepEqual(shots.map((shot) => shot.title), ['Title /', ...[1, 2, 3, 4, 5, 6].map((n) => `Title /page${n}`)]);
   assert.equal(new Set(shots.map((shot) => shot.shots.light.strips[0]!.address)).size, 7);
 
+  // A copy made by an older version, with pictures of the other type, still opens.
+  const place = join(folder, 'offline', 'together', edition!.id);
+  renameSync(join(place, '0.light.0.jpg'), join(place, '0.light.0.webp'));
+  const { type, ...older } = JSON.parse(readFileSync(join(place, '0.light.json'), 'utf8'));
+  assert.equal(type, 'jpg');
+  writeFileSync(join(place, '0.light.json'), JSON.stringify(older));
+  const { address } = (await call<{ shots: { light: { strips: Array<{ address: string }> } } }>('offlinePage', 'together', edition!.id, null)).shots.light.strips[0]!;
+  assert.match(address, /\.webp$/);
+  assert.equal(await ui.evaluate((url) => new Promise((done) => { const image = new Image(); image.onload = () => done(image.naturalWidth); image.onerror = () => done(0); image.src = url; }), address), 1600);
+
+  // The app is used: it waits, and goes on by itself when nobody touches it.
+  void call('updateOffline', 'together');
+  await until(state, (value) => (value.offline.run?.done ?? 0) >= 1, 'begun', 20_000);
+  await new Promise((done) => setTimeout(done, 1100));
+  await tile('Site work').click();
+  await until(state, (value) => value.offline.run?.waiting === true, 'it waits');
+  const asleep = asked;
+  await new Promise((done) => setTimeout(done, 1500));
+  assert.equal(asked, asleep, 'nothing is asked meanwhile');
+  await app.evaluate(() => { const now = Date.now.bind(Date); Date.now = () => now() + 61_000; });
+  await until(state, (value) => value.offline.run === null && value.offline.editions.together?.length === 2, 'done by itself', 40_000);
+  assert.equal((await state()).offline.editions.together![0]!.complete, true);
+
   // Stopped while several are being read: all of them stop, and what was saved stays.
   // The answer comes only at the end.
   void call('updateOffline', 'together');
   await until(state, (value) => (value.offline.run?.done ?? 0) >= 2, 'some pages', 20_000);
   await call('stopOffline');
-  const stopped = await until(state, (value) => value.offline.run === null && value.offline.editions.together?.length === 2, 'stopped');
+  const stopped = await until(state, (value) => value.offline.run === null && value.offline.editions.together?.length === 3, 'stopped');
   assert.equal(stopped.offline.editions.together![0]!.complete, false);
   const before = asked;
   await new Promise((done) => setTimeout(done, 1500));
   assert.equal(asked, before, 'nobody goes on');
   await call('removeOfflineRule', 'together');
-  await call('updateSettings', { offline: { ...stopped.config.settings.offline, rest: 6, parallel: 4 } });
+  await call('updateSettings', { offline: { ...stopped.config.settings.offline, rest: 3, parallel: 4, unused: 5 } });
 });
 
 test('offline: a page that does not open offers its copy', async () => {

@@ -6,7 +6,7 @@
  */
 import { locale, t } from '../core/i18n.js';
 import type { AppState, DeskApi, Result, Service } from '../core/model.js';
-import { isSameSite, KEEP_CHOICES, plain, typedAddress, WIDTH_MAX, WIDTH_MIN, type EditionInfo, type Look, type OfflinePage, type OfflineRule, type OfflineShot } from '../core/offline.js';
+import { isSameSite, KEEP_CHOICES, NEW_RULE, plain, typedAddress, WIDTH_MAX, WIDTH_MIN, type EditionInfo, type Look, type OfflinePage, type OfflineRule, type OfflineShot } from '../core/offline.js';
 import { button, find, make } from './dom.js';
 
 export interface OfflineParts {
@@ -114,7 +114,7 @@ export function setUpOffline({ desk, state, openDialog, finish, release, icon, c
     document.body.removeAttribute('data-reading');
     past = [];
     page = null;
-    // Pictures of whole pages: their memory is given back at once.
+    // Pictures of whole pages: their memory is given back at once. See `freePictures`.
     sheet.replaceChildren();
     drawSection();
     void desk.fitWindow(null);
@@ -307,7 +307,7 @@ export function setUpOffline({ desk, state, openDialog, finish, release, icon, c
     return {
       id: edited.id ?? '', serviceId: field('serviceId').value, name: field('name').value, url: field('url').value.trim(),
       depth: number('depth'), maxPages: number('maxPages'), maxMb: number('maxMb'), width: chosenWidth(),
-      look: field('look').value as OfflineRule['look'], keep: number('copies'), every: number('every'), extra: edited.extra ?? [],
+      look: field('look').value as OfflineRule['look'], keep: number('copies'), every: number('every'), time: field('time').value || null, extra: edited.extra ?? [],
     };
   }
 
@@ -316,12 +316,19 @@ export function setUpOffline({ desk, state, openDialog, finish, release, icon, c
     field('widthKind').options[0]!.textContent = t('As I see it now, {width} px', { width: presentWidth() });
   }
 
+  const drawTime = (): void => { find('#offline-time').hidden = field('every').value !== '24'; };
+  field('every').addEventListener('change', () => {
+    field('time').value ||= NEW_RULE.time;
+    drawTime();
+  });
+
   function openForm(rule: Partial<OfflineRule> & Pick<OfflineRule, 'serviceId' | 'url' | 'name'>): void {
     edited = { ...rule, id: rule.id ?? crypto.randomUUID() };
     const isNew = rule.id === undefined;
-    const dark = matchMedia('(prefers-color-scheme: dark)').matches;
-    const values = { depth: 1, maxPages: 100, maxMb: 500, look: dark ? 'dark' : 'light', keep: 3, every: 0, width: presentWidth(), ...rule };
+    const values = { ...NEW_RULE, width: presentWidth(), ...rule };
+    field('time').value = values.time ?? '';
     for (const name of ['name', 'url', 'depth', 'maxPages', 'maxMb', 'look', 'every', 'width'] as const) field(name).value = String(values[name]);
+    drawTime();
     field('copies').value = String(values.keep);
     field('serviceId').replaceChildren(new Option(t('That of the small browser'), ''), ...state().config.services.map((item) => new Option(item.name, item.id)));
     field('serviceId').value = rule.serviceId;

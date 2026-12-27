@@ -144,6 +144,7 @@ export class Desk {
         now: Date.now(), lastInput: this.#lastInput, isPlaying: [...this.#views.values()].some((page) => page.isPlaying),
         onBattery: this.#power.onBattery, isLow: this.#saving === 'low',
       }, this.#config.settings.offline),
+      lastInput: () => this.#lastInput,
       onSaved: (ruleId, urls) => {
         if (urls.length > 0) this.#changeRule(ruleId, (rule) => ({ ...rule, extra: rule.extra.filter((url) => !urls.includes(url)) }));
       },
@@ -474,6 +475,7 @@ export class Desk {
   async fitWindow(width: unknown): Promise<void> {
     const { window } = this;
     if (width === null) {
+      void this.#freePictures();
       const fitted = this.#fitted;
       this.#fitted = null;
       if (!fitted || window.isMaximized() || window.isFullScreen() || window.getBounds().width !== fitted.width) return;
@@ -493,6 +495,24 @@ export class Desk {
     const frame = bounds.width - window.getContentSize()[0]!;
     window.setBounds(withWidth(bounds, width + frame, screen.getDisplayMatching(bounds).workArea));
     this.#fitted = { before: this.#fitted?.before ?? bounds, wasMaximized: this.#fitted?.wasMaximized ?? wasMaximized, width: window.getBounds().width };
+  }
+
+  /**
+   * After an offline page is closed the browser keeps its pictures, hundreds of
+   * MB, until the computer is short of memory. This tells it that it is.
+   */
+  async #freePictures(): Promise<void> {
+    const { debugger: channel } = this.window.webContents;
+    if (channel.isAttached()) return;
+    try {
+      channel.attach();
+      // The first level empties the pictures, the second also what held them.
+      for (const level of ['moderate', 'critical']) await within(2_000, channel.sendCommand('Memory.simulatePressureNotification', { level }), null);
+    } catch {
+      // Only memory that goes back later.
+    } finally {
+      if (!this.window.isDestroyed() && channel.isAttached()) channel.detach();
+    }
   }
 
   /** Reads a picture of a copy for the interface. Nothing while the app is covered. */

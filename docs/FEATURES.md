@@ -54,7 +54,8 @@ macOS and Windows are to be checked by hand.
 | Offline | Section in the bar: a page opens with one click, its menu updates, changes or removes it | Tested |
 | Offline | Small browser, opened with `+`: a site is looked at, its questions are answered, then it is saved. Cookies, sign-ins and cache of its own, deleted with one button | Tested with a local site; signing in with Google or in a window of its own not tried |
 | Offline | Reader: links marked on request, pages already read, zoom, light and dark, pages to keep, search in all the copies | Tested, except the zoom |
-| Offline | Automatic updates only while the app is not used; they wait when the user is back and then go on | Tested, with the clock moved forward |
+| Offline | Pages are read only while the app is not used for some minutes, chosen by the user; an update started by hand begins at once, then waits too | Tested, with the clock moved forward |
+| Offline | Automatic updates every 2 or 6 hours, or every day at a time | Tested; the time only as a rule |
 | Offline | Pages that load while they are read, down to the end | Tested with a local site |
 | Offline | Window as wide as the saved pages, on request | Tested on Linux, except from a maximized window or the whole screen |
 | Offline | Bar with the pages of each level, the time left, ring on the page in the bar, stop when the site asks to slow down | Tested; the time left only as a rule |

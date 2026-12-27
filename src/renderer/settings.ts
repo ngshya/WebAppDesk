@@ -2,7 +2,7 @@
 import type { AppState, DeskApi, Result, Rule, Schedule, Settings, Workspace } from '../core/model.js';
 import { LANGUAGES, locale, mark, t } from '../core/i18n.js';
 import { makePalette, PALETTES, type ThemeLook } from '../core/palettes.js';
-import { PARALLEL_MAX, REST_CHOICES, shortestRest } from '../core/offline.js';
+import { PARALLEL_MAX, REST_CHOICES, shortestRest, UNUSED_CHOICES } from '../core/offline.js';
 import { button, check, choice, field, find, make, minutes } from './dom.js';
 import { space } from './offline.js';
 
@@ -97,8 +97,9 @@ export function drawSettings(desk: DeskApi, getState: () => AppState): void {
       const sizes = [...new Set([500, 1000, 2048, 5000, 10_000, 20_000, own.limitMb])].sort((a, b) => a - b);
       return [
         make('p', 'hint', t('Pages are saved as pictures, with links that work. To add a site use + beside "Offline" in the bar, or the menu of a service.')),
-        make('p', 'hint', t('Updates start by themselves only when you have not used the app for 5 minutes, and stop as soon as you come back.')),
         row(t('Space for all the copies'), choice(t('Space for all the copies'), sizes.map((mb): [string, string] => [String(mb), space(mb * 1e6)]), String(own.limitMb), (value) => change({ limitMb: Number(value) }))),
+        row(t('Read the pages when the app is not used for'), choice(t('Read the pages when the app is not used for'), UNUSED_CHOICES.map((count): [string, string] => [String(count), count === 1 ? t('1 minute') : t('{count} minutes', { count })]), String(own.unused), (value) => change({ unused: Number(value) }))),
+        make('p', 'hint', t('The app reads the pages only when you have not clicked or pressed a key in it for these minutes, and pauses as soon as you come back. What you start by hand begins at once, then follows the same rule.')),
         row(t('Wait between two pages'), choice(t('Wait between two pages'), REST_CHOICES.map((most): [string, string] => [String(most), most === 0 ? t('No wait') : t('{from} to {to} seconds', { from: shortestRest(most), to: most })]), String(own.rest), (value) => change({ rest: Number(value) }))),
         row(t('Pages read at the same time'), together),
         make('p', 'hint', t('From 1 to {max}. Each page uses memory while it is read: above 4 the gain is often small. A site may also ask to slow down: the app then stops that update by itself.', { max: PARALLEL_MAX })),

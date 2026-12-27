@@ -124,7 +124,9 @@ export class Camera {
           signal.throwIfAborted();
           const height = Math.min(STRIP, found.height - top);
           const clip = { x: 0, y: top, width, height, scale: preview ? 0.4 : 1 };
-          const { data } = await this.#send('Page.captureScreenshot', { format: 'webp', quality: 75, captureBeyondViewport: true, clip });
+          // The app itself compresses it, and meanwhile nothing else moves: webp is
+          // smaller, but takes ten times as long.
+          const { data } = await this.#send('Page.captureScreenshot', { format: 'jpeg', quality: 70, captureBeyondViewport: true, clip });
           strips.push(Buffer.from(String(data), 'base64'));
           heights.push(height);
         }
