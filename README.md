@@ -33,7 +33,7 @@ sections of a site can be saved for reading offline.
 ![A page saved for offline reading in WebAppDesk](docs/images/offline.png)
 
 - **Save a page and the pages it links to**, down to the level you choose. They are faithful pictures of the pages, with links that work and text that can be selected.
-- **Automatic updates** while you are not using the app, at a gentle pace for the site.
+- **Automatic updates**, also every day at the time you choose, while you are not using the app, at a gentle pace for the site.
 - **A small browser of its own** to answer questions about privacy or sign in before saving, apart from your workspaces.
 - **Search in all the copies**, light or dark, and a limit on the space they take.
 

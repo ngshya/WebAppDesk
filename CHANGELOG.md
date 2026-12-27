@@ -5,6 +5,8 @@ What changes for who uses the app. Versions are numbered as in
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-27
+
 ### Added
 - "Every day" can have its time, for example 07:00. If the app is closed or in use at that time, the copy is made as soon as possible.
 - You choose after how many minutes without using the app the offline pages are read.
