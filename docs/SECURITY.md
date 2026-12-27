@@ -22,7 +22,8 @@ The sites are treated as untrusted: one of them could be attacked or show hostil
 | Personal certificates | Never sent to a site |
 | Damaged or modified settings | Checked field by field; the damaged file is kept aside |
 | Crash while saving | Written to a temporary file first |
-| Pages opened by themselves for offline reading | Same sandbox, in a window never shown; no permissions, downloads, new windows, sound or questions. Links that sign out or change something are not followed |
+| Pages opened by themselves for offline reading | Same sandbox, in a window never shown; no permissions, downloads, new windows, sound or questions. Links that sign out or change something are not followed. Sites that are not services get a session of their own, that of the small browser |
+| Any site opened in the small browser | Same sandbox, only http and https, a session apart from every workspace; no permissions, downloads, passwords of the network or new windows. One button deletes all that it keeps |
 | Hostile content in an offline copy | Only pictures and plain text are kept, no code; the pictures are served only by exact name, and never while the app is locked |
 | Two copies of the app | The second one only shows the first |
 

@@ -5,8 +5,8 @@
  * clicked, and its text, which is not seen but can be selected.
  */
 import { locale, t } from '../core/i18n.js';
-import type { AppState, DeskApi, Result } from '../core/model.js';
-import { KEEP_CHOICES, plain, WIDTH_MAX, WIDTH_MIN, type EditionInfo, type Look, type OfflinePage, type OfflineRule, type OfflineShot } from '../core/offline.js';
+import type { AppState, DeskApi, Result, Service } from '../core/model.js';
+import { isSameSite, KEEP_CHOICES, plain, typedAddress, WIDTH_MAX, WIDTH_MIN, type EditionInfo, type Look, type OfflinePage, type OfflineRule, type OfflineShot } from '../core/offline.js';
 import { button, find, make } from './dom.js';
 
 export interface OfflineParts {
@@ -17,12 +17,20 @@ export interface OfflineParts {
   /** Shows the page of the service again, if nothing else hides it. */
   release: () => void;
   icon: (name: string) => SVGSVGElement;
+  /** Icon or initials of a service. */
+  code: (service: Service) => HTMLElement;
+  /** The mouse is pressed on a button of a list: replacing it would lose the click. */
+  isPressing: () => boolean;
 }
 export interface OfflineView {
   readonly isReading: boolean;
+  /** The part of the bar with the offline pages. It is always the same element. */
+  readonly section: HTMLElement;
   draw: () => void;
   openForm: (rule: Partial<OfflineRule> & Pick<OfflineRule, 'serviceId' | 'url' | 'name'>) => void;
   openCopies: () => void;
+  /** Reads a rule, or opens its choices, as asked by its menu. */
+  run: (ruleId: string, action: 'read' | 'edit') => void;
   /** Opens the newest copy of a service. */
   openNewest: (serviceId: string) => void;
 }
@@ -49,7 +57,7 @@ const shape = (name: string, values: Record<string, string | number>): SVGElemen
 const HINT_MS = 2_500;
 const ZOOMS = [0.5, 0.75, 1, 1.25, 1.5, 2];
 
-export function setUpOffline({ desk, state, openDialog, finish, release, icon }: OfflineParts): OfflineView {
+export function setUpOffline({ desk, state, openDialog, finish, release, icon, code, isPressing }: OfflineParts): OfflineView {
   const reader = find('#reader');
   const scroller = find('#reader-page');
   const sheet = find('#reader-sheet');
@@ -59,6 +67,7 @@ export function setUpOffline({ desk, state, openDialog, finish, release, icon }:
   interface Place { ruleId: string; editionId: string; url: string | null; top: number }
   /** Pages before the one that is open, with how far they were read. */
   let past: Place[] = [];
+  const section = make('section', 'group offline');
   let page: OfflinePage | null = null;
   let look: Look = 'light';
   let zoom = 1;
@@ -79,6 +88,7 @@ export function setUpOffline({ desk, state, openDialog, finish, release, icon }:
       reader.hidden = false;
       openedOver = state().config.activeServiceId;
       document.body.toggleAttribute('data-reading', true);
+      if (state().browser) void desk.browserGo('close');
       // The page of the service would cover the reader.
       void desk.setPanelOpen(true);
     }
@@ -86,6 +96,7 @@ export function setUpOffline({ desk, state, openDialog, finish, release, icon }:
     const wanted: Look = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
     look = next.shots[look] && past.length > 0 ? look : next.shots[wanted] ? wanted : next.shots.light ? 'light' : 'dark';
     drawPage(words);
+    drawSection();
     if (!words) scroller.scrollTop = place.top;
     scroller.focus({ preventScroll: true });
     if (!hasHinted) {
@@ -105,6 +116,7 @@ export function setUpOffline({ desk, state, openDialog, finish, release, icon }:
     page = null;
     // Pictures of whole pages: their memory is given back at once.
     sheet.replaceChildren();
+    drawSection();
     void desk.fitWindow(null);
     release();
   }
@@ -271,7 +283,10 @@ export function setUpOffline({ desk, state, openDialog, finish, release, icon }:
   // The button of the mouse for going back.
   addEventListener('mouseup', (event) => { if (event.button === 3 && !reader.hidden) goBack(); });
   // A click on a service, also on the one in use, or on Home leaves the reader.
-  for (const id of ['#groups', '#go-home']) find(id).addEventListener('click', close, { capture: true });
+  for (const id of ['#groups', '#go-home']) {
+    // Among the offline pages the reader stays: another one takes its place.
+    find(id).addEventListener('click', (event) => { if (!section.contains(event.target as Node)) close(); }, { capture: true });
+  }
 
   // ---- What to save ----------------------------------------------------------------
 
@@ -284,13 +299,13 @@ export function setUpOffline({ desk, state, openDialog, finish, release, icon }:
   let edited: Partial<OfflineRule> & Pick<OfflineRule, 'serviceId'> = { serviceId: '' };
 
   /** Width that pages have now in this window. */
-  const presentWidth = (): number => Math.min(WIDTH_MAX, Math.max(WIDTH_MIN, Math.round(find('main').clientWidth || find('#home-page').clientWidth)));
+  const presentWidth = (): number => Math.min(WIDTH_MAX, Math.max(WIDTH_MIN, Math.round(find('main').clientWidth || find('#home-page').clientWidth || scroller.clientWidth || find('#browser').clientWidth)));
   const chosenWidth = (): number => ({ now: presentWidth(), read: 800 })[field('widthKind').value] ?? Number(field('width').value);
 
   function readForm(): OfflineRule {
     const number = (name: string): number => Number(field(name).value);
     return {
-      id: edited.id ?? '', serviceId: edited.serviceId, name: field('name').value, url: field('url').value.trim(),
+      id: edited.id ?? '', serviceId: field('serviceId').value, name: field('name').value, url: field('url').value.trim(),
       depth: number('depth'), maxPages: number('maxPages'), maxMb: number('maxMb'), width: chosenWidth(),
       look: field('look').value as OfflineRule['look'], keep: number('copies'), every: number('every'), extra: edited.extra ?? [],
     };
@@ -308,6 +323,11 @@ export function setUpOffline({ desk, state, openDialog, finish, release, icon }:
     const values = { depth: 1, maxPages: 100, maxMb: 500, look: dark ? 'dark' : 'light', keep: 3, every: 0, width: presentWidth(), ...rule };
     for (const name of ['name', 'url', 'depth', 'maxPages', 'maxMb', 'look', 'every', 'width'] as const) field(name).value = String(values[name]);
     field('copies').value = String(values.keep);
+    field('serviceId').replaceChildren(new Option(t('That of the small browser'), ''), ...state().config.services.map((item) => new Option(item.name, item.id)));
+    field('serviceId').value = rule.serviceId;
+    // The copies made until now belong to it.
+    field('serviceId').disabled = !isNew;
+    isNameOwn = !isNew;
     field('widthKind').value = isNew ? 'now' : values.width === 800 ? 'read' : 'own';
     drawWidth();
     previews.replaceChildren();
@@ -321,6 +341,24 @@ export function setUpOffline({ desk, state, openDialog, finish, release, icon }:
   for (const name of ['widthKind', 'width', 'look', 'url'] as const) {
     // What the preview showed is no longer true.
     field(name).addEventListener('change', () => { drawWidth(); previews.replaceChildren(); note.textContent = ''; });
+  }
+  /** A proposal follows the address, what the user wrote does not. */
+  let isNameOwn = false;
+  field('name').addEventListener('input', () => { isNameOwn = true; });
+  field('url').addEventListener('change', () => {
+    const given = field('url').value.trim();
+    field('url').value = typedAddress(given) ?? given;
+    if (form.dataset.kind !== 'new' || !field('url').validity.valid || !given) return;
+    const { value } = field('url');
+    field('serviceId').value = state().config.services.find((item) => isSameSite(item.startUrl, value))?.id ?? '';
+    if (!isNameOwn) field('name').value = new URL(value).hostname.replace(/^www\./, '');
+  });
+  /** The site is looked at first: what is answered there is true for the copies too. */
+  function add(): void {
+    for (const dialog of document.querySelectorAll('dialog')) dialog.close();
+    close();
+    void desk.browse('');
+    find('#browser-address').focus();
   }
   let previewed = 0;
   find('#offline-preview').addEventListener('click', () => {
@@ -347,6 +385,7 @@ export function setUpOffline({ desk, state, openDialog, finish, release, icon }:
     void desk.saveOfflineRule(rule).then((result) => {
       finish(form, result);
       if (result.ok && form.dataset.kind === 'new') {
+        void desk.browserGo('close');
         openCopies();
         void desk.updateOffline(rule.id);
       }
@@ -370,7 +409,7 @@ export function setUpOffline({ desk, state, openDialog, finish, release, icon }:
       return [t('Saving: {done} of {total} pages', { done, total }), left].filter(Boolean).join(' | ');
     }
     const [newest] = editions[rule.id] ?? [];
-    const facts = [newest ? t('{count} pages, saved on {date}', { count: newest.pages, date: whenSaved(newest.at) }) : t('No copy yet'),
+    const facts = [newest?.pages === 1 ? t('1 page, saved on {date}', { date: whenSaved(newest.at) }) : newest ? t('{count} pages, saved on {date}', { count: newest.pages, date: whenSaved(newest.at) }) : t('No copy yet'),
       rule.extra.length > 0 && t('{count} pages asked for the next update', { count: rule.extra.length }),
       late.includes(rule.id) && t('The update waits until you do not use the app.'), problems[rule.id]];
     return facts.filter(Boolean).join(' | ');
@@ -412,7 +451,7 @@ export function setUpOffline({ desk, state, openDialog, finish, release, icon }:
         updateButton(rule), button(t('Change'), () => openForm(rule)), button(t('Remove'), () => desk.removeOfflineRule(rule.id))),
       make('div', 'hint', statusOf(rule)), ...progressBar(rule),
       ...editions.map((edition) => make('div', 'item',
-        make('div', 'text', whenSaved(edition.at), make('div', 'hint', [t('{count} pages', { count: edition.pages }),
+        make('div', 'text', whenSaved(edition.at), make('div', 'hint', [edition.pages === 1 ? t('1 page') : t('{count} pages', { count: edition.pages }),
           ...edition.levels.map((count, level) => count > 0 && (level === 0 ? t('First page') : t('Level {level}: {count}', { level, count }))),
           !edition.complete && t('Not whole'), edition.pinned > 0 && t('{count} kept', { count: edition.pinned })].filter(Boolean).join(' | '))),
         button(t('Read'), () => show({ ruleId: rule.id, editionId: edition.id, url: null, top: 0 })),
@@ -422,7 +461,9 @@ export function setUpOffline({ desk, state, openDialog, finish, release, icon }:
   function drawCopies(): void {
     const { offline } = state().config;
     find('#copies-space').textContent = t('{size} in use', { size: space(state().offline.bytes) });
-    find('#copies-list').replaceChildren(...offline.map(ruleBox));
+    // What is being saved comes first.
+    const running = state().offline.run?.ruleId;
+    find('#copies-list').replaceChildren(...[...offline].sort((a, b) => Number(b.id === running) - Number(a.id === running)).map(ruleBox));
     if (offline.length === 0) find('#copies-list').append(make('p', 'hint', t('Open a site, then choose "Save for offline reading" in its menu.')));
   }
 
@@ -452,8 +493,73 @@ export function setUpOffline({ desk, state, openDialog, finish, release, icon }:
     }, 250);
   });
   find('#copies-empty').addEventListener('click', () => void desk.emptyOffline());
-  const ring = find('#offline-ring');
-  for (const item of [find('#home-copies'), ring]) item.addEventListener('click', openCopies);
+  find('#home-copies').addEventListener('click', openCopies);
+  find('#copies-add').addEventListener('click', add);
+
+  // ---- Place in the bar --------------------------------------------------------------
+
+  /** Reads the newest copy of a rule. Without one, the list tells why. */
+  function read(rule: OfflineRule): void {
+    const [newest] = state().offline.editions[rule.id] ?? [];
+    if (!newest) return openCopies();
+    past = [];
+    void show({ ruleId: rule.id, editionId: newest.id, url: null, top: 0 });
+  }
+
+  /** How far the update is, as a circle that closes. */
+  function ring(share: number): SVGElement {
+    const circle = (name: string): SVGElement => shape('circle', { class: name, cx: 10, cy: 10, r: 7.5, pathLength: 100 });
+    const whole = shape('svg', { class: 'ring', viewBox: '0 0 20 20', 'aria-hidden': 'true' });
+    const done = circle('done');
+    done.setAttribute('stroke-dasharray', `${Math.round(share * 100)} 100`);
+    whole.append(circle(''), done);
+    return whole;
+  }
+
+  function drawTile(rule: OfflineRule): HTMLElement {
+    const { offline, config } = state();
+    const service = config.services.find((item) => item.id === rule.serviceId);
+    const isOpen = !reader.hidden && page?.ruleId === rule.id;
+    const tile = button('', () => read(rule), 'service');
+    tile.dataset.rule = rule.id;
+    tile.title = `${rule.name}\n${statusOf(rule)}`;
+    tile.setAttribute('aria-label', rule.name);
+    tile.setAttribute('aria-current', String(isOpen));
+    tile.classList.toggle('closed', !offline.editions[rule.id]?.length);
+    const mark = offline.run?.ruleId === rule.id ? ring(offline.run.share) : offline.problems[rule.id] ? icon('warn') : null;
+    tile.append(service ? code(service) : make('span', 'code', rule.name.slice(0, 2).toUpperCase()), make('span', 'name', rule.name));
+    if (mark) tile.append(make('span', 'state', mark));
+    tile.addEventListener('contextmenu', () => void desk.offlineMenu(rule.id));
+    const line = make('div', 'tile', tile);
+    line.classList.toggle('current', isOpen);
+    return line;
+  }
+
+  let sectionKey = '';
+  function drawSection(): void {
+    const { config, offline, status } = state();
+    const key = JSON.stringify([config.offline, offline, config.settings.offline.folded, locale(), page?.ruleId,
+      config.workspaces.map((item) => item.color), config.services.map((item) => [item.id, item.code, item.workspaceId, status[item.id]?.icon])]);
+    if (key === sectionKey || isPressing()) return;
+    sectionKey = key;
+    const { folded } = config.settings.offline;
+    const fold = button('', () => desk.updateSettings({ offline: { ...state().config.settings.offline, folded: !folded } }), 'fold');
+    fold.append(make('span', 'arrow', '▼'));
+    fold.setAttribute('aria-expanded', String(!folded));
+    fold.setAttribute('aria-label', t('Show the offline pages'));
+    const list = button('', openCopies, 'copies');
+    // Folded, the tile with the ring is not in sight.
+    list.append(folded && offline.run ? ring(offline.run.share) : icon('offline'), make('span', 'label', t('Offline')));
+    list.title = t('Offline pages: copies, downloads and search');
+    list.setAttribute('aria-label', list.title);
+    const more = button('', add, 'more');
+    more.append(icon('add'));
+    more.title = t('Add an offline page');
+    more.setAttribute('aria-label', more.title);
+    const empty = button(t('Add an offline page'), add, 'empty');
+    section.classList.toggle('folded', folded);
+    section.replaceChildren(make('h2', '', fold, list, more), ...(config.offline.length > 0 ? config.offline.map(drawTile) : [empty]));
+  }
 
   /** Runs a drawing only when what it shows has changed. */
   let homeKey = '';
@@ -464,21 +570,13 @@ export function setUpOffline({ desk, state, openDialog, finish, release, icon }:
       if (locked || privacy || config.activeServiceId !== openedOver) close();
       else { drawBar(); if (homeKey && !sheet.matches(':empty')) showLinks(); }
     }
+    drawSection();
     const key = JSON.stringify([config.offline, offline, locale(), config.services.map((item) => [item.id, item.name])]);
-    if (key !== homeKey) {
+    if (key !== homeKey && !isPressing()) {
       homeKey = key;
-      // Only for what the user started: the others must not be noticed.
-      const rule = offline.run?.byHand ? config.offline.find((item) => item.id === offline.run!.ruleId) : undefined;
-      ring.hidden = !rule;
-      if (rule) {
-        ring.title = `${rule.name}: ${statusOf(rule)}`;
-        ring.setAttribute('aria-label', ring.title);
-        find('.done', ring).style.strokeDasharray = `${Math.round(offline.run!.share * 100)} 100`;
-      }
       find('#home-offline').hidden = config.offline.length === 0;
       find('#home-offline-list').replaceChildren(...config.offline.map((rule) => {
-        const [newest] = offline.editions[rule.id] ?? [];
-        const open = button('', () => (newest ? show({ ruleId: rule.id, editionId: newest.id, url: null, top: 0 }) : openCopies()), 'read');
+        const open = button('', () => read(rule), 'read');
         open.append(icon('offline'), make('span', '', make('strong', '', rule.name), make('div', 'hint', statusOf(rule)), ...progressBar(rule)));
         return make('div', 'line', open, updateButton(rule));
       }));
@@ -491,7 +589,11 @@ export function setUpOffline({ desk, state, openDialog, finish, release, icon }:
 
   return {
     get isReading() { return !reader.hidden; },
-    draw, openForm, openCopies,
+    draw, openForm, openCopies, section,
+    run: (ruleId, action) => {
+      const rule = state().config.offline.find((item) => item.id === ruleId);
+      if (rule) { if (action === 'read') read(rule); else openForm(rule); }
+    },
     openNewest: (serviceId) => {
       const copy = newestCopy(state(), serviceId);
       if (copy) void show({ ruleId: copy.ruleId, editionId: copy.edition.id, url: null, top: 0 });

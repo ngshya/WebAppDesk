@@ -282,10 +282,22 @@ export interface AppState {
   power: PowerState & { saving: Saving };
   login: LoginRequest | null;
   offline: OfflineState;
+  /** The small browser, or null when it is closed. */
+  browser: BrowserState | null;
   /** Result of the search in the page, or null when it is closed. */
   find: { matches: number; current: number } | null;
   /** Dictionaries that can be chosen. Empty where the system decides. */
   dictionaries: string[];
+}
+
+/** Page of the small browser where a site is looked at before it is saved. */
+export interface BrowserState {
+  url: string;
+  title: string;
+  loading: boolean;
+  error: string | null;
+  canGoBack: boolean;
+  canGoForward: boolean;
 }
 
 /**
@@ -309,7 +321,9 @@ export type Command = { name: 'find' | 'switch' | 'settings' | 'beside' | 'addre
   | { name: 'edit'; serviceId: string }
   /** Opens the choices to save the page of a service. */
   | { name: 'offline'; serviceId: string; url: string; title: string }
-  | { name: 'copies' };
+  | { name: 'copies' }
+  /** Reads the newest copy of a rule, or opens its choices. */
+  | { name: 'offline-rule'; ruleId: string; action: 'read' | 'edit' };
 
 /** Actions of the interface. The preload script offers exactly these. */
 export interface DeskActions {
@@ -392,6 +406,13 @@ export interface DeskActions {
   answerLogin(id: number, user: string | null, password: string): Promise<void>;
   /** Adds or changes what to save for offline reading. */
   saveOfflineRule(rule: OfflineRule): Promise<Result>;
+  /** Opens an address in the small browser, or with an empty one only its bar. */
+  browse(url: string): Promise<void>;
+  browserGo(where: 'back' | 'forward' | 'reload' | 'close'): Promise<void>;
+  /** Asks, then deletes cookies, sign-ins and cache of the small browser. */
+  resetBrowser(): Promise<void>;
+  /** Menu of an offline page, from its place in the bar. */
+  offlineMenu(ruleId: string): Promise<void>;
   /** Asks, then deletes a rule with its copies. */
   removeOfflineRule(ruleId: string): Promise<void>;
   /** Shows how the first page would be saved. */

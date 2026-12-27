@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { defaultConfig, parseConfig, removeService, removeWorkspace } from '../src/core/config.js';
 import { withWidth } from '../src/core/layout.js';
-import { editionsToDelete, excerpt, isDue, isHumanCheck, isPageToSave, isSameSite, isTooMuch, mayUpdate, OfflineQueue, ownAddress, pageKey, progressOf, readOfflineRule, readOfflineSettings, restMs, UNUSED_MS, type OfflineRule } from '../src/core/offline.js';
+import { editionsToDelete, excerpt, isDue, isHumanCheck, isPageToSave, isSameSite, isTooMuch, mayUpdate, OfflineQueue, ownAddress, pageKey, progressOf, readOfflineRule, readOfflineSettings, restMs, typedAddress, UNUSED_MS, type OfflineRule } from '../src/core/offline.js';
 import { sampleConfig } from './sample.js';
 
 const START = 'https://www.news.example/economy';
@@ -15,7 +15,7 @@ test('a rule has sensible values, and wrong ones take the default', () => {
   assert.equal(readOfflineRule({ ...rule(), id: '../x' }), null);
   const odd = readOfflineRule({ ...rule(), depth: 9, keep: 5, every: 1, width: 10, look: 'x', extra: ['javascript:1', 'https://a.b/c'] })!;
   assert.deepEqual([odd.depth, odd.keep, odd.every, odd.width, odd.look, odd.extra], [1, 3, 0, 1200, 'light', ['https://a.b/c']]);
-  assert.deepEqual(readOfflineSettings({ limitMb: 1 }), { limitMb: 2048, onBattery: false, showLinks: false });
+  assert.deepEqual(readOfflineSettings({ limitMb: 1 }), { limitMb: 2048, onBattery: false, showLinks: false, folded: false });
 });
 
 test('older files have no rules, and rules go away with their service', () => {
@@ -26,11 +26,20 @@ test('older files have no rules, and rules go away with their service', () => {
   assert.deepEqual(parseConfig(old), config);
   const [first] = config.services;
   const own = rule({ serviceId: first!.id });
-  const full = parseConfig({ ...old, offline: [own, own, rule({ id: 'lost', serviceId: 'nobody' })] })!;
-  assert.deepEqual(full.offline, [own]);
-  assert.deepEqual(removeService(full, first!.id).offline, []);
-  assert.deepEqual(removeWorkspace(full, first!.workspaceId).config.offline, []);
+  // Without a service it is read as a visitor, and stays when services go away.
+  const visitor = rule({ id: 'visitor', serviceId: '' });
+  const full = parseConfig({ ...old, offline: [own, own, rule({ id: 'lost', serviceId: 'nobody' }), visitor] })!;
+  assert.deepEqual(full.offline, [own, visitor]);
+  assert.deepEqual(removeService(full, first!.id).offline, [visitor]);
+  assert.deepEqual(removeWorkspace(full, first!.workspaceId).config.offline, [visitor]);
   assert.deepEqual(defaultConfig(() => 'x').offline, []);
+});
+
+test('an address is read as in a browser', () => {
+  assert.equal(typedAddress(' news.example '), 'https://news.example/');
+  assert.equal(typedAddress('http://news.example/a?b=1'), 'http://news.example/a?b=1');
+  assert.equal(typedAddress('localhost:8080/a'), 'https://localhost:8080/a');
+  for (const wrong of ['', 'news', 'two words', 'file:///etc/passwd', 'javascript:alert(1)', 'ftp://news.example']) assert.equal(typedAddress(wrong), null, wrong);
 });
 
 test('the same page has one key, whatever brought the reader there', () => {

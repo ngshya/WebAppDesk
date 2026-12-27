@@ -12,7 +12,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import electronPath from 'electron';
-import { _electron, type ElectronApplication, type Page } from 'playwright-core';
+import { _electron, type ElectronApplication, type Locator, type Page } from 'playwright-core';
 import type { AppState, Config, DeskActions, Service } from '../../src/core/model.js';
 import { defaultSettings } from '../../src/core/settings.js';
 
@@ -916,6 +916,28 @@ test('the address can be read and copied, not changed', async () => {
   await until(() => app.evaluate(({ clipboard }) => clipboard.readText()), (text) => text.startsWith(site), 'copied');
 });
 
+test('a click is not lost when the bar changes under the finger', async () => {
+  const badge = (count: number) => inPage(site, `navigator.setAppBadge(${count})`);
+  const press = async (target: Locator, during: () => Promise<unknown>) => {
+    // Drawn again in this moment it has no place.
+    const box = (await until(() => target.boundingBox(), (value) => value !== null, 'its place'))!;
+    await ui.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await ui.mouse.down();
+    await during();
+    await new Promise((done) => setTimeout(done, 200));
+    await ui.mouse.up();
+  };
+  await open('Site personal');
+  await open('Site work');
+  await press(tile('Site personal'), () => badge(41));
+  await until(state, (value) => value.config.activeServiceId === 'sp', 'opened');
+  // What changed meanwhile is drawn after the click.
+  await until(() => ui.locator('#groups .unread').allTextContents(), (list) => list.includes('41'), 'the count');
+  await badge(4);
+  // As it was, for the tests that follow.
+  await call('hibernate', 'sw');
+});
+
 test('states are icons, visible also in the narrow bar', async () => {
   await call('updateService', 'sw', { muted: true });
   await call('updateSettings', { bar: { position: 'left', size: 68 } });
@@ -1144,17 +1166,19 @@ test('offline: a site is saved from its menu, and read without the site', { time
   assert.equal(await ui.locator('#offline-previews img').count(), 2);
   await ui.getByRole('button', { name: 'Save and download' }).click();
   await until(state, (value) => value.offline.run !== null, 'the update starts at once');
-  // Also from another service it can be followed, beside Home.
+  // Also from another service it can be followed, in the bar.
   await until(state, (value) => value.offline.run?.isSure === true, 'the total is known');
   const { run } = (await state()).offline;
   assert.deepEqual([run!.total, run!.byHand, run!.share], [4, true, run!.done / 4]);
   assert.equal(await ui.locator('#copies-list progress').count(), 1);
   assert.match(await ui.locator('#copies-list .levels').innerText(), /^First page \| Level 1: \d of 3$/);
-  assert.match((await ui.locator('#offline-ring').getAttribute('title'))!, /^Daily news: Saving: \d of 4 pages/);
+  const own = ui.locator('.offline').getByRole('button', { name: 'Daily news' });
+  assert.match((await own.getAttribute('title'))!, /^Daily news\nSaving: \d of 4 pages/);
+  assert.equal(await own.locator('.ring').count(), 1);
   for (let tries = 0; tries < 60 && (await state()).offline.run; tries += 1) await new Promise((done) => setTimeout(done, 500));
   const { offline, config } = await state();
   const rule = config.offline[0]!;
-  await ui.locator('#offline-ring').waitFor({ state: 'hidden' });
+  await own.locator('.ring').waitFor({ state: 'detached' });
   assert.deepEqual([rule.width, rule.look, offline.problems], [600, 'both', {}]);
   assert.deepEqual(offline.editions[rule.id]!.map((item) => [item.pages, item.levels, item.complete]), [[4, [1, 3], true]]);
   await ui.getByText('4 pages | First page | Level 1: 3').waitFor();
@@ -1211,6 +1235,106 @@ test('offline: a site is saved from its menu, and read without the site', { time
   assert.ok(await ui.locator('#reader-page').evaluate((item) => item.scrollTop) > 500, 'it opens where the words are');
   await ui.keyboard.press('Escape');
   await ui.locator('#home-page').waitFor();
+});
+
+test('offline: a site is looked at in the small browser, then saved, apart from the workspaces', { timeout: 60_000 }, async () => {
+  const part = ui.locator('.offline');
+  const asked: string[] = [];
+  const host = `127.0.0.1:${await listen(createServer((request, response) => {
+    if (request.url === '/') asked.push(request.headers.cookie ?? '');
+    response.writeHead(200, { 'content-type': 'text/html' }).end(`<title>Gazette</title><h1>Gazette</h1><a href="/more" target="_blank">More</a>
+      <script>if (!document.cookie) document.body.append('May we follow you?')</script>`);
+  }))}`;
+  const page = `http://${host}/`;
+  /** The interface is told of a change a moment later. */
+  const isCurrent = (target: Locator, wanted: boolean) => until(() => target.getAttribute('aria-current'), (value) => value === String(wanted), 'in use');
+  await open('Site work');
+  await isCurrent(tile('Site work'), true);
+  await part.locator('.more').click();
+  const address = ui.locator('#browser-address');
+  await address.waitFor();
+  assert.equal(await placeOfPage(), undefined, 'the page of the service does not cover it');
+  await address.fill('not an address');
+  await address.press('Enter');
+  await ui.getByText('Write an address, for example').waitFor();
+  await address.fill(page);
+  await address.press('Enter');
+  await until(state, (value) => value.browser?.title === 'Gazette' && !value.browser.loading, 'opened');
+  assert.equal(await inPage(page, 'typeof require + typeof process'), 'undefinedundefined');
+  // A link for a new window opens in the same place.
+  await inPage(page, `document.querySelector('a').click(); 1`);
+  await until(state, (value) => value.browser?.url === `${page}more` && value.browser.canGoBack, 'same place');
+  await ui.locator('#browser-back').click();
+  await until(state, (value) => value.browser?.url === page && !value.browser.loading, 'back');
+  // The answer to the site is a cookie, only here.
+  await inPage(page, `document.cookie = 'consent=yes; max-age=9999'; 1`);
+  const cookies = (partition: string) => app.evaluate(async ({ session }, [name, url]) => (await session.fromPartition(name!).cookies.get({ url: url! })).length, [partition, page]);
+  await until(() => cookies('persist:workspace-offline-visitor'), (count) => count === 1, 'kept');
+  assert.deepEqual([await cookies('persist:workspace-w'), await cookies('persist:workspace-p')], [0, 0]);
+
+  await ui.locator('#browser-save').click();
+  const form = ui.locator('#offline-form');
+  assert.deepEqual([await form.locator('[name=url]').inputValue(), await form.locator('[name=name]').inputValue(), await form.locator('[name=serviceId]').inputValue()], [page, 'Gazette', '']);
+  assert.ok(Number(/\d+/.exec(await form.locator('[name=widthKind] option').first().innerText())![0]) > 600, 'as wide as it is seen');
+  await form.locator('[name=depth]').selectOption('0');
+  await ui.getByRole('button', { name: 'Save and download' }).click();
+  const rule = await until(state, (value) => value.config.offline.some((item) => item.name === 'Gazette'), 'rule').then((value) => value.config.offline.find((item) => item.name === 'Gazette')!);
+  await until(state, (value) => value.offline.run === null && value.offline.editions[rule.id]?.length === 1, 'saved');
+  assert.equal(rule.serviceId, '');
+  assert.equal(asked.at(-1), 'consent=yes', 'the copy is made with the answer');
+  assert.equal((await state()).browser, null, 'closed when it is saved');
+  await ui.locator('#copies-dialog [data-close]').click();
+
+  // Its tile opens the reader, without going through Home, and is the one in use.
+  await part.getByRole('button', { name: 'Gazette' }).click();
+  await ui.locator('#reader-title').getByText('Gazette').waitFor();
+  await isCurrent(part.getByRole('button', { name: 'Gazette' }), true);
+  // The copy first. The site itself only when asked: without a service, in the small browser.
+  await ui.getByRole('button', { name: 'Open online' }).click();
+  await until(state, (value) => value.browser?.title === 'Gazette' && !value.browser.loading, 'online');
+  await ui.locator('#reader').waitFor({ state: 'hidden' });
+  // As new: the page is opened again, and nobody knows the user.
+  await answerDialogs(0);
+  await ui.locator('#browser-reset').click();
+  await until(() => Promise.resolve(asked.at(-1)), (cookie) => cookie === '', 'forgotten');
+  assert.equal(await cookies('persist:workspace-offline-visitor'), 0);
+  await part.getByRole('button', { name: 'Gazette' }).click();
+  await ui.locator('#reader-title').getByText('Gazette').waitFor();
+  // The list opens over it, and a service closes it.
+  await part.getByRole('button', { name: /^Offline pages/ }).click();
+  await ui.locator('#copies-title').waitFor();
+  await ui.locator('#copies-dialog [data-close]').click();
+  await open('Site personal');
+  await ui.locator('#reader').waitFor({ state: 'hidden' });
+  await isCurrent(part.getByRole('button', { name: 'Gazette' }), false);
+
+  // Its menu.
+  await app.evaluate(({ Menu }) => {
+    const popup = Menu.prototype.popup;
+    Menu.prototype.popup = function run(this: Electron.Menu) { Menu.prototype.popup = popup; this.items.find((item) => item.label === 'Change')!.click(); };
+  });
+  await part.getByRole('button', { name: 'Gazette' }).click({ button: 'right' });
+  await ui.locator('#offline-title').getByText('Change what is saved').waitFor();
+  assert.equal(await form.locator('[name=serviceId]').isDisabled(), true);
+  await ui.locator('#offline-dialog [data-close]').click();
+  // A service closes the small browser too.
+  await part.locator('.more').click();
+  await address.waitFor();
+  await open('Site work');
+  await address.waitFor({ state: 'hidden' });
+  assert.notEqual(await placeOfPage(), undefined);
+
+  await part.getByRole('button', { name: 'Show the offline pages' }).click();
+  await part.getByRole('button', { name: 'Gazette' }).waitFor({ state: 'hidden' });
+  // In a narrow bar there is no arrow: they are always in sight.
+  await call('updateSettings', { bar: { position: 'left', size: 68 } });
+  await part.getByRole('button', { name: 'Gazette' }).waitFor();
+  await call('updateSettings', { bar: { position: 'left', size: 236 } });
+  await part.getByRole('button', { name: 'Show the offline pages' }).click();
+  await part.getByRole('button', { name: 'Gazette' }).waitFor();
+  await answerDialogs(0);
+  await call('removeOfflineRule', rule.id);
+  await part.getByRole('button', { name: 'Gazette' }).waitFor({ state: 'detached' });
 });
 
 test('offline: a page that does not open offers its copy', async () => {

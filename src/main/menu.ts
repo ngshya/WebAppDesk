@@ -44,7 +44,7 @@ export function buildMenu(desk: Desk): Menu {
         { label: t('Find in page'), accelerator: 'CmdOrCtrl+F', click: () => desk.command({ name: 'find' }) },
         { type: 'separator' },
         { label: t('Back to start'), accelerator: 'CmdOrCtrl+Shift+H', click: () => desk.active?.home() },
-        { label: t('Reload'), accelerator: 'CmdOrCtrl+R', click: () => desk.active?.reload() },
+        { label: t('Reload'), accelerator: 'CmdOrCtrl+R', click: () => desk.reload() },
         { label: t('Address bar'), accelerator: 'CmdOrCtrl+L', click: () => desk.command({ name: 'address' }) },
         { label: t('Copy address'), accelerator: 'CmdOrCtrl+Shift+C', click: () => desk.copyAddress() },
         { label: t('Hibernate all the others'), enabled: !desk.covered, click: () => void desk.hibernateOthers() },
@@ -109,6 +109,23 @@ export function buildFavoriteMenu(desk: Desk, index: unknown): Menu | null {
     { label: t('Move forward'), enabled: index < desk.favorites.length - 1, click: () => desk.moveFavorite(index, 1) },
     { type: 'separator' },
     { label: t('Remove from Home'), click: () => desk.removeFavorite(index) },
+  ]);
+}
+
+/** Menu of an offline page, opened from its place in the bar. */
+export function buildOfflineMenu(desk: Desk, ruleId: string): Menu | null {
+  const rule = desk.offlineRule(ruleId);
+  if (!rule || desk.covered) return null;
+  const { run, editions } = desk.offline.state();
+  const isRunning = run?.ruleId === ruleId && !run.waiting;
+  return Menu.buildFromTemplate([
+    { label: t('Read'), enabled: (editions[ruleId]?.length ?? 0) > 0, click: () => desk.command({ name: 'offline-rule', ruleId, action: 'read' }) },
+    { label: t('Open online'), click: () => desk.openOnline(ruleId, rule.url) },
+    { type: 'separator' },
+    { label: t('Update now'), visible: !isRunning, click: () => void desk.offline.update(ruleId, true) },
+    { label: t('Stop'), visible: isRunning, click: () => desk.offline.stop() },
+    { label: t('Change'), click: () => desk.command({ name: 'offline-rule', ruleId, action: 'edit' }) },
+    { label: t('Remove'), click: () => void desk.removeOfflineRule(ruleId) },
   ]);
 }
 

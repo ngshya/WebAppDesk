@@ -14,6 +14,7 @@ import { openUntil } from '../core/schedule.js';
 import type { AppState, DeskApi, Forecast, NewService, NotificationReason, Result, Service, Workspace } from '../core/model.js';
 import { explain } from './certificate-text.js';
 import { button, find, make, minutes } from './dom.js';
+import { setUpBrowser } from './browser.js';
 import { newestCopy, setUpOffline, whenSaved } from './offline.js';
 import { drawSettings, showTab } from './settings.js';
 
@@ -35,9 +36,14 @@ const size = (kb: number): string => (kb >= 1024 * 1024 ? `${(kb / 1024 / 1024).
 
 /** Runs a drawing only when what it shows has changed, to leave focus and pointer alone. */
 const drawn = new Map<string, string>();
+/**
+ * The mouse is pressed on a button of a list. A button that is replaced before
+ * the release never gets its click, so the lists wait for it.
+ */
+let isPressing = false;
 function whenChanged(name: string, data: unknown, draw: () => void): void {
   const key = JSON.stringify(data);
-  if (drawn.get(name) === key) return;
+  if (drawn.get(name) === key || isPressing) return;
   drawn.set(name, key);
   draw();
 }
@@ -226,7 +232,7 @@ function drawBar(): void {
   });
   whenChanged('groups', [config.workspaces, config.services, config.activeServiceId, config.split, state.resting, live], () => {
     const focused = (document.activeElement as HTMLElement | null)?.dataset.id;
-    find('#groups').replaceChildren(...config.workspaces.map(drawGroup));
+    find('#groups').replaceChildren(...config.workspaces.map(drawGroup), offline.section);
     if (focused) document.querySelector<HTMLElement>(`[data-id="${CSS.escape(focused)}"]`)?.focus();
   });
   // The state may have changed the times, for example when the charger is unplugged.
@@ -592,6 +598,7 @@ function draw(next: AppState): void {
   drawSplit();
   drawHome();
   offline.draw();
+  browser.draw();
   onScreen().forEach((service, index) => drawMessage(panes[index]!, service));
   drawLists();
   drawCertificate();
@@ -622,7 +629,8 @@ for (const dialog of document.querySelectorAll('dialog')) {
   find('[data-close]', dialog).addEventListener('click', () => dialog.close());
 }
 
-const offline = setUpOffline({ desk, state: () => state, openDialog, finish, release: () => releasePanel(), icon });
+const offline = setUpOffline({ desk, state: () => state, openDialog, finish, release: () => releasePanel(), icon, code, isPressing: () => isPressing });
+const browser = setUpBrowser(desk, () => state, (page) => offline.openForm({ serviceId: '', url: page.url, name: (page.title || new URL(page.url).hostname).slice(0, 100) }));
 
 /** Shows the reason in the dialog, or closes it when all went well. */
 function finish(form: HTMLElement, result: Result): void {
@@ -1041,12 +1049,23 @@ document.documentElement.style.setProperty('--toolbar', `${TITLE_BAR_HEIGHT}px`)
 document.documentElement.style.setProperty('--gap', `${SPLIT_GAP}px`);
 document.documentElement.style.setProperty('--mark', `${PANE_MARK}px`);
 document.documentElement.style.setProperty('--topbar', `${TOP_BAR_HEIGHT}px`);
+addEventListener('pointerdown', (event) => {
+  // Only the left button: a native menu may hide the release of the right one.
+  isPressing = event.button === 0 && event.target instanceof Element && event.target.closest('#groups button, #home-page button, dialog .item, dialog [id$=-list]') !== null;
+}, { capture: true });
+/** The click comes right after the release: what has waited is drawn after it. */
+const release = (): void => {
+  if (isPressing) setTimeout(() => { isPressing = false; draw(state); }, 0);
+};
+// A drag cancels the pointer, and a window that loses the focus may never tell of the release.
+for (const type of ['pointerup', 'pointercancel', 'blur']) addEventListener(type, release, { capture: type !== 'blur' });
 desk.onState((next) => void receive(next));
 desk.onCommand((command) => {
   // The reader has no search of its own: that of all the copies finds more.
   if (command.name === 'find') { if (offline.isReading) offline.openCopies(); else openFind(); }
   if (command.name === 'offline') offline.openForm({ serviceId: command.serviceId, url: command.url, name: command.title });
   if (command.name === 'copies') offline.openCopies();
+  if (command.name === 'offline-rule') offline.run(command.ruleId, command.action);
   if (command.name === 'switch') openSwitch();
   if (command.name === 'beside') openSwitch('beside');
   if (command.name === 'address' && activeService()) {

@@ -66,6 +66,7 @@ compiler complains when one is missing.
 - Never print, log or commit cookies, messages, addresses of real pages or anything from the data folder of the app.
 - Tests use local sites. Never sign in to a real account, and never touch a check that asks whether you are human.
 - Actions of GitHub are pinned to a commit. Keep it so.
+- Nothing personal about the owner or the people who use the app goes into files, commits, pull requests or releases: no email address, employer or device. The name of the author may stay.
 
 ## Traps already met
 

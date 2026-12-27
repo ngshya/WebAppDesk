@@ -43,6 +43,8 @@ async function buildApp() {
     // One closed file: the app refuses to start from anything else (see fuses).
     asar: true, prune: false, ignore: isIgnored,
     icon: join(ROOT, 'assets', 'icon'),
+    // Who gets only the app must get its terms too.
+    extraResource: [join(ROOT, 'LICENSE.md')],
     appBundleId: BUNDLE_ID,
     appCategoryType: 'public.app-category.productivity',
     // macOS closes an app that uses these without saying why.

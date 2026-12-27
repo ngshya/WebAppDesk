@@ -1,6 +1,6 @@
 # Install WebAppDesk
 
-1. Open the [last release](https://github.com/ngshya/WebAppDesk/releases/latest). While the repository is private, sign in to GitHub with an account that can see it, or the page says "404".
+1. Open the [last release](https://github.com/ngshya/WebAppDesk/releases/latest).
 2. Under "Assets", download the file for your computer:
 
 | Computer | File |
@@ -77,7 +77,7 @@ node --version
 git --version
 ```
 
-2. Download the project. While the repository is private, git asks you to sign in to GitHub.
+2. Download the project.
 
 ```bash
 git clone https://github.com/ngshya/WebAppDesk.git

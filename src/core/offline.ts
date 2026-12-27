@@ -11,6 +11,7 @@ export type Look = 'light' | 'dark';
 /** What to save of a site. Kept with the settings: the copies are apart. */
 export interface OfflineRule {
   readonly id: string;
+  /** Service whose sign-in is used, or empty for a site that is opened as a visitor. */
   serviceId: string;
   name: string;
   /** Page to start from. */
@@ -36,6 +37,8 @@ export interface OfflineSettings {
   onBattery: boolean;
   /** Mark all the links, not only the one under the pointer. */
   showLinks: boolean;
+  /** Their section in the bar shows only its title. */
+  folded: boolean;
 }
 
 /** Rectangle in the page: left, top, width, height. */
@@ -153,7 +156,7 @@ export const REFUSED_MS = 6 * 3_600_000;
 /** Rest between two pages, never the same: a person reads, and the site must not feel the app. */
 export const restMs = (random: number): number => Math.round(2_000 + random * 4_000);
 
-export const defaultOfflineSettings = (): OfflineSettings => ({ limitMb: 2048, onBattery: false, showLinks: false });
+export const defaultOfflineSettings = (): OfflineSettings => ({ limitMb: 2048, onBattery: false, showLinks: false, folded: false });
 
 export function readOfflineSettings(value: unknown): OfflineSettings {
   const base = defaultOfflineSettings();
@@ -162,6 +165,7 @@ export function readOfflineSettings(value: unknown): OfflineSettings {
     limitMb: readNumber(value.limitMb, 100, 100_000, base.limitMb),
     onBattery: readBoolean(value.onBattery, base.onBattery),
     showLinks: readBoolean(value.showLinks, base.showLinks),
+    folded: readBoolean(value.folded, base.folded),
   };
 }
 
@@ -173,7 +177,7 @@ function webUrl(address: unknown): URL | null {
 
 /** Reads a rule from the disk or from the interface. Null when it cannot be used. */
 export function readOfflineRule(value: unknown): OfflineRule | null {
-  if (!isRecord(value) || !isId(value.id) || !isId(value.serviceId) || !isText(value.name, 100)) return null;
+  if (!isRecord(value) || !isId(value.id) || (value.serviceId !== '' && !isId(value.serviceId)) || !isText(value.name, 100)) return null;
   const url = webUrl(value.url);
   if (!url) return null;
   const pick = (given: unknown, choices: readonly number[], fallback: number): number => (choices.includes(given as number) ? given as number : fallback);
@@ -190,9 +194,9 @@ export function readOfflineRule(value: unknown): OfflineRule | null {
   };
 }
 
-/** Rules of services that exist, without repeated ids. */
+/** Rules of services that exist, or of none, without repeated ids. */
 export function readOfflineRules(value: unknown, serviceIds: readonly string[]): OfflineRule[] {
-  const rules = readList(value, readOfflineRule, 100).filter((rule) => serviceIds.includes(rule.serviceId));
+  const rules = readList(value, readOfflineRule, 100).filter((rule) => rule.serviceId === '' || serviceIds.includes(rule.serviceId));
   return rules.filter((rule, index) => rules.findIndex((other) => other.id === rule.id) === index);
 }
 
@@ -212,6 +216,14 @@ const ACTIONS = /^(log-?(in|out|off)|sign-?(in|out|off|up)|sso|oauth2?|auth|regi
 /** Here also the beginning counts: `/login-spid`, `/logout.php`. In the others it could be the title of an article. */
 const SIGN = /^(login|logout|logoff|signin|signout)\b/i;
 const FILES = /\.(pdf|zip|gz|rar|7z|dmg|exe|msi|deb|apk|iso|mp3|m4a|ogg|wav|mp4|m4v|mov|avi|webm|m3u8|docx?|xlsx?|pptx?|csv|jpe?g|png|gif|webp|avif|svg|ico|xml|rss|atom|json|js|css|ics|epub)$/i;
+
+/** The address that somebody has written, as a browser reads it: without the first part it is https. */
+export function typedAddress(text: string): string | null {
+  const given = text.trim();
+  if (!given || /\s/.test(given)) return null;
+  const url = webUrl(/^[a-z][a-z0-9+.-]*:\/\//i.test(given) ? given : `https://${given}`);
+  return url && (url.hostname.includes('.') || url.hostname === 'localhost') ? url.href : null;
+}
 
 /** What makes two addresses the same page: not the scheme, the part after `#`, or the tracking. */
 export function pageKey(address: string): string | null {
