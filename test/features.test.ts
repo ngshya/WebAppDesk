@@ -53,9 +53,9 @@ test('wrong settings become defaults one by one', () => {
 test('a service is edited field by field, never its id or workspace', () => {
   const start = sampleConfig(ids());
   const slack = start.services.find((item) => item.name === 'Slack')!;
-  const { config, result } = updateService(start, slack.id, { name: 'Slack ISP', homeAfter: 10, id: 'x', workspaceId: 'y' });
+  const { config, result } = updateService(start, slack.id, { name: 'Slack two', homeAfter: 10, id: 'x', workspaceId: 'y' });
   assert.deepEqual(result, { ok: true });
-  assert.deepEqual(config.services.find((item) => item.id === slack.id), { ...slack, name: 'Slack ISP', homeAfter: 10 });
+  assert.deepEqual(config.services.find((item) => item.id === slack.id), { ...slack, name: 'Slack two', homeAfter: 10 });
   assert.equal(updateService(start, slack.id, { startUrl: 'file:///x' }).result.ok, false);
   assert.equal(updateService(start, slack.id, { startUrl: 'https://web.whatsapp.com/' }).result.ok, false, 'twin in the workspace');
 });
@@ -63,7 +63,7 @@ test('a service is edited field by field, never its id or workspace', () => {
 test('a workspace is renamed, and removed with its services, but never the last one', () => {
   const start = sampleConfig(ids());
   const [work, personal] = start.workspaces.map((item) => item.id) as [string, string];
-  assert.equal(updateWorkspace(start, work, { name: 'ISP' }).config.workspaces[0]?.name, 'ISP');
+  assert.equal(updateWorkspace(start, work, { name: 'Office' }).config.workspaces[0]?.name, 'Office');
   assert.equal(updateWorkspace(start, work, { name: 'personal' }).result.ok, false);
   const one = removeWorkspace(start, work);
   assert.ok(one.config.services.every((item) => item.workspaceId === personal));
@@ -195,8 +195,8 @@ test('the page takes the space left by the bar, on every side', () => {
 
 test('proxy: checked addresses only, local sites stay direct', () => {
   assert.deepEqual(toProxyConfig({ mode: 'system', address: '', bypass: '' }), { mode: 'system' });
-  assert.deepEqual(toProxyConfig({ mode: 'fixed', address: 'proxy.test:8080', bypass: '*.isp.test' }),
-    { mode: 'fixed_servers', proxyRules: 'http://proxy.test:8080', proxyBypassRules: '<local>;*.isp.test' });
+  assert.deepEqual(toProxyConfig({ mode: 'fixed', address: 'proxy.test:8080', bypass: '*.office.test' }),
+    { mode: 'fixed_servers', proxyRules: 'http://proxy.test:8080', proxyBypassRules: '<local>;*.office.test' });
   assert.equal(toProxyConfig({ mode: 'fixed', address: 'socks5://127.0.0.1:1080', bypass: '' })?.proxyRules, 'socks5://127.0.0.1:1080');
   assert.deepEqual(toProxyConfig({ mode: 'pac', address: 'https://a.test/p.pac', bypass: '' }), { mode: 'pac_script', pacScript: 'https://a.test/p.pac' });
   // A password must not end up in the settings file. A typing mistake must not mean "no proxy".

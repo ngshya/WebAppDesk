@@ -1,8 +1,58 @@
-# WebAppDesk
+# WebAppDesk: all your web apps in one desktop window
 
-One desktop window for your web apps, grouped in isolated workspaces.
-It runs on Windows, macOS and Linux, in English, German, Spanish, French,
-Italian and Simplified Chinese.
+**WebAppDesk is a desktop app for Windows, macOS and Linux that puts WhatsApp,
+Slack, Teams, Gmail, Claude, ChatGPT and any other site in one window.** Work and
+personal accounts stay apart, unused apps go to sleep to free memory, and whole
+sections of a site can be saved for reading offline.
+
+![Two web apps side by side in WebAppDesk, with work and personal workspaces in the bar](docs/images/split.png)
+
+[Download](https://github.com/ngshya/WebAppDesk/releases/latest) ·
+[How to install](docs/INSTALL.md) ·
+[All the features](docs/FEATURES.md) ·
+[Security](docs/SECURITY.md)
+
+## What it does
+
+### Many accounts, one window
+
+- **Separate workspaces.** Each has its own cookies and sign-ins, so two accounts of the same service, such as work and personal, are open together.
+- **28 services ready to add**, among them WhatsApp, Telegram, Slack, Microsoft Teams, Discord, Gmail, Outlook, Google Calendar, Notion, GitHub, Claude, ChatGPT, Gemini and Copilot. Any other site can be added with its address.
+- **Split view**: two web apps side by side, with a line to drag.
+- **Quick switch** with Cmd+K or Ctrl+K, favorites, and a Home page with what is still to read.
+
+### Light on memory and battery
+
+- **Web apps that sleep.** Those you do not use are hibernated, and wake up on the page where you left them.
+- **They still look for news.** Sleeping chats and mail are checked from time to time, so unread messages are counted.
+- **A memory limit** for all the web apps together, and the real use of memory and processor for each one.
+- **Energy saver** on battery, with times that you choose.
+
+### Read web pages offline
+
+![A page saved for offline reading in WebAppDesk](docs/images/offline.png)
+
+- **Save a page and the pages it links to**, down to the level you choose. They are faithful pictures of the pages, with links that work and text that can be selected.
+- **Automatic updates** while you are not using the app, at a gentle pace for the site.
+- **A small browser of its own** to answer questions about privacy or sign in before saving, apart from your workspaces.
+- **Search in all the copies**, light or dark, and a limit on the space they take.
+
+### Notifications under your control
+
+- Hours for each service or workspace, do not disturb, and filters by words.
+- A list that says why each notification was shown or held back.
+
+### Private by design
+
+- Settings, sign-ins and offline copies stay on your computer. The app has no account, no advertising and no tracking of its own.
+- **Privacy mode** hides everything with one shortcut. A PIN, or the fingerprint on a Mac, locks the app.
+- Every site runs in a sandbox, and asks before it uses microphone, camera or screen.
+- One click shows who issued the HTTPS certificate of a page: this reveals a proxy that reads the traffic.
+
+### Made to be yours
+
+- Light, dark and black, 13 palettes or your own colors, and a bar on the left, on the right or on top.
+- English, German, Spanish, French, Italian and Simplified Chinese.
 
 ## Install it
 
@@ -97,3 +147,8 @@ Ctrl instead of Cmd on Windows and Linux.
 | Cmd+Shift+C | Copy the address |
 | Cmd+Shift+L | Lock, when there is a PIN |
 | Cmd+, | Settings |
+
+## Names
+
+WebAppDesk is an independent project, not connected with the services it can open.
+Their names belong to their owners.
