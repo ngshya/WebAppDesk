@@ -63,7 +63,7 @@ How to install it: [INSTALL.md](INSTALL.md).
 To do once, by hand:
 
 1. Settings, General: make `develop` the default branch, and leave only "Allow merge commits".
-2. Settings, Rules: for `main`, require a pull request and the checks "Ready for main", "Linux", "macOS" and "Windows", and forbid force pushes. On a private repository this needs GitHub Pro. Without it nothing stops a push to `main`: it is up to who works on it.
+2. Settings, Rules: for `main`, require a pull request and the checks "Ready for main", "Linux", "macOS" and "Windows", and forbid force pushes.
 
 ## What it costs
 

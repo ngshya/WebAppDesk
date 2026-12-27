@@ -5,11 +5,14 @@ What changes for who uses the app. Versions are numbered as in
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-27
+
 ### Added
 - Offline pages have their own section in the bar. A click opens the copy at once, and "Open online" goes to the site. A ring shows the progress of an update, a sign tells of a problem, and the right button opens a menu.
 - `+` in that section opens a small browser: go to any site, answer its questions about privacy or sign in, then save it. The copies are made with the same answers.
 - The small browser shares nothing with the workspaces. "Reset", there and in Settings, deletes its cookies, sign-ins and cache.
 - The title of the section opens the list with copies, downloads and search, from anywhere.
+- A license: free for noncommercial use, and what is shared must stay free with its source code. Commercial use needs an agreement.
 
 ### Changed
 - The ring of the progress is on the page that is being saved, no longer beside Home.

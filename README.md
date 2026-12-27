@@ -148,6 +148,17 @@ Ctrl instead of Cmd on Windows and Linux.
 | Cmd+Shift+L | Lock, when there is a PIN |
 | Cmd+, | Settings |
 
+## License
+
+The source code is public, and free for noncommercial use: see [LICENSE.md](LICENSE.md).
+
+- You may use, study, change and share it for noncommercial purposes.
+- If you share it, changed or not, it must stay free, with its source code, under the same terms.
+- **Commercial use needs an agreement first**, also inside a company: [open an issue](https://github.com/ngshya/WebAppDesk/issues).
+
+By proposing a change you accept that it is published under these terms, and
+that the owner may also include it in commercial agreements.
+
 ## Names
 
 WebAppDesk is an independent project, not connected with the services it can open.
