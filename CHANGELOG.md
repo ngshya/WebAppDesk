@@ -5,6 +5,9 @@ What changes for who uses the app. Versions are numbered as in
 
 ## [Unreleased]
 
+### Fixed
+- When a service wakes up, its last view stays until the page is really back. Before, WhatsApp and others showed their own loading screen first.
+
 ## [0.9.2] - 2026-12-26
 
 ### Changed

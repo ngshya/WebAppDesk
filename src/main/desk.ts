@@ -611,7 +611,10 @@ export class Desk {
       await within(1500, this.#picture(serviceId, page), undefined);
     }
     // The address is always the latest, even when the picture is older.
-    this.#lastViews.set(serviceId, { image: this.#lastViews.get(serviceId)?.image ?? null, url, length: await page.textLength() });
+    const last = this.#lastViews.get(serviceId);
+    // Not yet awake, it would leave the length of a loading screen, and the next time that would pass for the page.
+    const length = page.status.waking && last ? last.length : await page.textLength();
+    this.#lastViews.set(serviceId, { image: last?.image ?? null, url, length });
     // Another click may have closed it while the picture was being taken.
     if (this.#views.get(serviceId) !== page) return;
     this.#closePage(serviceId);

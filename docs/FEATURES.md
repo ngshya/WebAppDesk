@@ -31,7 +31,7 @@ macOS and Windows are to be checked by hand.
 | Resources | Page loaded only at the first click | Tested |
 | Resources | Real memory and processor use, total and per service, and whether the graphics card is used | Tested on Linux; on macOS only the reading of the numbers |
 | Resources | Sleeping services checked for news from time to time | Tested by hand from the menu; the timer only as a rule |
-| Resources | Hibernation by hand or after a time, last view until the page is complete | Tested; the timer only as a rule |
+| Resources | Hibernation by hand or after a time, last view until the page is complete, also over the loading screen of the site | Tested with a local site; the timer only as a rule |
 | Resources | A page that is stuck does not stop the others from sleeping, and closes when it is hibernated by hand | Tested |
 | Resources | Time left before a service sleeps or looks for news, and its memory, in the label under the pointer | Tested, with a simulated battery |
 | Resources | Memory limit of 1.5 GB: one service at a time sleeps, chats last, never those just used | Rule tested, seen working with seven real sites |

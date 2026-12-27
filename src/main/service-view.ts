@@ -17,7 +17,7 @@ import { addContextMenu } from './context-menu.js';
 /** Enough for any sign-in; stops a page that opens windows without end. */
 const MAX_POPUPS = 5;
 /** Longest time the last view covers a page that is waking up. */
-const MAX_WAKE_MS = 10_000;
+const MAX_WAKE_MS = 20_000;
 /** Longest wait for an answer of a page. Drawing an icon can take three seconds. */
 const ANSWER_MS = 5_000;
 /** Scripts of the app run apart from those of the page, which cannot see them. */
@@ -224,6 +224,11 @@ export class ServiceView {
     return Number(await this.runBeside('document.body ? document.body.innerText.length : 0') ?? 0);
   }
 
+  /** Tells whether the page shows a progress bar, as many loading screens do. */
+  async #hasProgress(): Promise<boolean> {
+    return Boolean(await this.runBeside(`[...document.querySelectorAll('progress, [role=progressbar]')].some((bar) => bar.checkVisibility())`));
+  }
+
   /** Tells whether the user is writing something that has not been sent. */
   async hasUnsentText(): Promise<boolean> {
     // Only the field in use counts: many sites have others always filled in.
@@ -284,18 +289,20 @@ export class ServiceView {
   /**
    * Ends the waking state when the page looks complete: loaded, with some text,
    * and the same amount of it for a while, or nearly as much as before. Many sites go on drawing for seconds
-   * after the browser says that they are loaded.
+   * after the browser says that they are loaded, or show a loading screen of their own.
    */
   async #waitUntilComplete(): Promise<void> {
     const deadline = Date.now() + MAX_WAKE_MS;
     const lengths: number[] = [];
-    while (Date.now() < deadline && !isComplete(lengths, this.#options.lengthBefore, this.status.loading)) {
+    let hasProgress = false;
+    while (Date.now() < deadline && !isComplete(lengths, this.#options.lengthBefore, this.status.loading, hasProgress)) {
       await new Promise((done) => setTimeout(done, 200));
       if (this.contents.isDestroyed()) return;
       if (this.status.error) break;
       // Signed out: the sign-in page must be seen at once.
       if (!this.status.loading && !matchesAny(this.contents.getURL(), this.service.keep)) break;
       lengths.push(await this.textLength());
+      hasProgress = await this.#hasProgress();
     }
     this.#update({ waking: false });
   }

@@ -89,6 +89,19 @@ test('a page that wakes up is complete when it has most of its text again', () =
   assert.equal(isComplete([100, 200, 300, 400], 0, false), false, 'still growing');
 });
 
+test('the loading screen of a site is not taken for its page', () => {
+  const looks = (length: number, count: number): number[] => Array<number>(count).fill(length);
+  // WhatsApp says little and always the same while it loads, and the browser says that it is done.
+  assert.equal(isComplete(looks(60, 10), 3000, false), false, 'nearly all the text is missing');
+  assert.equal(isComplete(looks(60, 60), 3000, false, true), false, 'it shows a progress bar');
+  assert.equal(isComplete([...looks(60, 10), 2900, 2900], 3000, false, true), true, 'the page is back');
+  // Signed out at the same address, for example: it must be seen in the end.
+  assert.equal(isComplete(looks(60, 20), 3000, false), true);
+  // With enough text, a progress bar is only a part of the page.
+  assert.equal(isComplete(looks(1500, 4), 3000, false, true), true);
+  assert.equal(isComplete(looks(60, 4), 0, false, true), true, 'nothing to compare with');
+});
+
 test('the new choices are saved, and older files get the defaults', () => {
   const old = JSON.parse(JSON.stringify(sampleConfig(ids())));
   for (const key of ['quietUntil', 'showAddress', 'memoryLimit', 'graceAfter']) delete old.settings[key];

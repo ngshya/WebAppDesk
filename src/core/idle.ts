@@ -71,12 +71,17 @@ export function checkForecast({ now, lastCheck, every, notify, open }: CheckFact
  * @param lengths Length of its text at each look, the latest last.
  * @param before Length of its text before sleeping, or 0 when unknown.
  * @param isLoading The browser says that it is still loading.
+ * @param hasProgress The page shows a progress bar.
  */
-export function isComplete(lengths: readonly number[], before: number, isLoading: boolean): boolean {
+export function isComplete(lengths: readonly number[], before: number, isLoading: boolean, hasProgress = false): boolean {
   const last = lengths.at(-1) ?? 0;
   if (last === 0) return false;
   // Nearly as full as before, twice in a row: what is missing are details.
   if (before > 0 && lengths.length >= 2 && lengths.slice(-2).every((length) => length >= before * 0.8)) return true;
+  // With nearly all its text missing it may be the loading screen of the site, which does not change for seconds.
+  const isAlmostEmpty = last < before / 4;
+  if (isAlmostEmpty && hasProgress) return false;
   // Otherwise it must have stopped both loading and growing.
-  return !isLoading && lengths.length >= 4 && lengths.slice(-4).every((length) => length === last);
+  const looks = isAlmostEmpty ? 20 : 4;
+  return !isLoading && lengths.length >= looks && lengths.slice(-looks).every((length) => length === last);
 }

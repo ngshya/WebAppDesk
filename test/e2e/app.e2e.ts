@@ -44,6 +44,11 @@ const page: RequestListener = (request, response) => {
       .then(() => event.source.postMessage('shown'), () => event.source.postMessage('refused'));`);
   }
   response.setHeader('content-type', 'text/html');
+  // Like WhatsApp: loaded for the browser, but for a while it shows only its own loading screen.
+  if (request.url === '/splash') {
+    return void response.end(`<title>${title}</title><body>Loading your chats <progress></progress>
+      <script>setTimeout(() => { document.body.textContent = 'message '.repeat(400); }, 3000)</script>`);
+  }
   response.end(`<title>${title}</title><link rel="icon" href="/icon.svg"><h1>${request.url}</h1>`);
 };
 
@@ -449,6 +454,19 @@ test('hibernation: the page goes away, its last view stays, and it comes back wh
   await until(state, (value) => value.status.sp?.waking === false, 'complete');
   assert.ok((await urls()).includes(`${site}/deep`));
   await ui.locator('.last-view:not([hidden])').waitFor({ state: 'detached' });
+});
+
+test('the last view covers also the loading screen of the site', async () => {
+  await open('Site personal');
+  await inPage(site, `location.href = '/splash'`);
+  await until(() => inPage(`${site}/splash`, 'document.body.innerText.length').catch(() => 0), (length) => Number(length) > 3000, 'whole page');
+  await call('hibernate', 'sp');
+  await call('select', 'sp');
+  await until(state, (value) => value.status.sp?.waking === true, 'waking');
+  await until(state, (value) => value.status.sp?.waking === false, 'complete');
+  assert.equal(await inPage(`${site}/splash`, `document.querySelector('progress') === null`), true, 'the loading screen was never seen');
+  await inPage(`${site}/splash`, `location.href = '/start'`);
+  await until(urls, (list) => list.includes(`${site}/start`), 'back');
 });
 
 test('a page that is stuck does not keep the others awake, and can be closed', { timeout: 60_000 }, async () => {
