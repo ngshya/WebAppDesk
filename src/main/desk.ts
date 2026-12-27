@@ -5,21 +5,21 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   app, BaseWindow, clipboard, dialog, nativeTheme, net, Notification, powerMonitor, screen, session, shell, systemPreferences,
-  type AuthInfo, type BrowserWindow, type WebContents,
+  type AuthInfo, type BrowserWindow, type Session, type WebContents,
 } from 'electron';
 import { createBackup, readBackup } from '../core/backup.js';
 import { certificateForPage } from '../core/certificates.js';
 import { addService, addServices, addWorkspace, moveService, moveWorkspace, parseNewService, removeService, removeWorkspace, updateService, updateWorkspace } from '../core/config.js';
 import { hasFavorite, moveFavorite, removeFavorite, toggleFavorite } from '../core/favorites.js';
 import { checkForecast, idleAction, shouldCheck, sleepForecast, type CheckFacts, type IdleFacts } from '../core/idle.js';
-import { pageBounds, TITLE_BAR_HEIGHT, withWidth, type Bounds } from '../core/layout.js';
+import { BROWSER_BAR_HEIGHT, pageBounds, TITLE_BAR_HEIGHT, withWidth, type Bounds } from '../core/layout.js';
 import { RateLimiter } from '../core/limiter.js';
 import { decideNavigation, isSiteOf, matchesAny } from '../core/links.js';
 import { attributeMemory, chooseToSleep } from '../core/memory.js';
 import { language, loadLanguage, resolveLanguage, t } from '../core/i18n.js';
 import type { AppState, Command, Config, Favorite, Forecast, LoginRequest, MemoryReport, NotificationRecord, Result, Service } from '../core/model.js';
 import { allowsUnread, decideNotification, isQuiet } from '../core/notifications.js';
-import { isPageToSave, mayUpdate, pageKey, readOfflineRule, type OfflinePreview } from '../core/offline.js';
+import { isPageToSave, mayUpdate, pageKey, readOfflineRule, typedAddress, type OfflinePreview } from '../core/offline.js';
 import { makePalette } from '../core/palettes.js';
 import { readPower, savingFor, sleepTimes, type PowerState, type Saving } from '../core/power.js';
 import { toProxyConfig, type ProxyConfig } from '../core/proxy.js';
@@ -34,6 +34,7 @@ import { checkCertificate } from './certificate-check.js';
 import { Downloads } from './downloads.js';
 import { Icons } from './icons.js';
 import { readOpenAtLogin, setOpenAtLogin } from './login-item.js';
+import { EMPTY, MiniBrowser } from './mini-browser.js';
 import { Offline } from './offline.js';
 import { PinStore } from './pin-store.js';
 import { ServiceView } from './service-view.js';
@@ -63,6 +64,8 @@ const VISITOR = 'offline-visitor';
 export class Desk {
   #config: Config;
   #panelOpen = false;
+  /** The small browser: open without a page, with one, or closed. */
+  #browser: MiniBrowser | 'empty' | null = null;
   #openAtLogin = readOpenAtLogin();
   #wasOnline = true;
   #resting: string[] = [];
@@ -136,13 +139,7 @@ export class Desk {
     this.offline = new Offline(join(dirname(configPath), 'offline'), {
       rules: () => this.#config.offline,
       settings: () => this.#config.settings.offline,
-      open: async (rule) => {
-        const service = this.#service(rule.serviceId);
-        if (!service && rule.serviceId !== '') throw new Error('Unknown service');
-        const own = this.#session(service?.workspaceId ?? VISITOR);
-        await own.ready;
-        return { session: own.session, userAgent: service && usesOwnIdentity(service.startUrl) ? this.#ownUserAgent : null };
-      },
+      open: (rule) => this.#identity(rule.serviceId),
       mayUpdate: () => mayUpdate({
         now: Date.now(), lastInput: this.#lastInput, isPlaying: [...this.#views.values()].some((page) => page.isPlaying),
         onBattery: this.#power.onBattery, isLow: this.#saving === 'low',
@@ -228,13 +225,14 @@ export class Desk {
       quiet: this.quiet, resting: this.#resting, openAtLogin: this.#openAtLogin, notificationsRefused: this.#refused,
       power: { ...this.#power, saving: this.#saving },
       login: this.#logins[0]?.request ?? null, find: this.#find, offline: this.offline.state(),
+      browser: this.#browser === 'empty' ? EMPTY : this.#browser?.state ?? null,
       dictionaries: process.platform === 'darwin' ? [] : session.defaultSession.availableSpellCheckerLanguages,
     };
     if (!this.#locked) return base;
     // While locked the interface does not even receive what it must not show.
     const { settings } = this.#config;
     return {
-      ...base, status: {}, downloads: [], notifications: [], memory: null, login: null, find: null, resting: [], offline: { editions: {}, bytes: 0, run: null, problems: {}, late: [] },
+      ...base, status: {}, downloads: [], notifications: [], memory: null, login: null, find: null, resting: [], browser: null, offline: { editions: {}, bytes: 0, run: null, problems: {}, late: [] },
       config: { ...this.#config, workspaces: [], services: [], activeServiceId: null, split: null, favorites: [], offline: [], settings: { ...settings, filter: { ...settings.filter, rules: [] } } },
     };
   }
@@ -310,6 +308,7 @@ export class Desk {
 
   /** Leaves the services, which go on under their usual rules, and shows the Home page. */
   goHome(): void {
+    this.#closeBrowser();
     if (this.covered || !this.#config.activeServiceId) return;
     for (const id of this.#views.keys()) if (this.isOnScreen(id)) void this.#leave(id);
     this.stopFind();
@@ -333,6 +332,76 @@ export class Desk {
 
   #changeRule(ruleId: string, change: (rule: Config['offline'][number]) => Config['offline'][number]): void {
     this.#apply({ ...this.#config, offline: this.#config.offline.map((rule) => (rule.id === ruleId ? change(rule) : rule)) });
+  }
+
+  /** The session where the pages of a rule are opened, and the name with which they are asked for. */
+  async #identity(serviceId: string): Promise<{ session: Session; userAgent: string | null }> {
+    const service = this.#service(serviceId);
+    if (!service && serviceId !== '') throw new Error('Unknown service');
+    const own = this.#session(service?.workspaceId ?? VISITOR);
+    await own.ready;
+    return { session: own.session, userAgent: service && usesOwnIdentity(service.startUrl) ? this.#ownUserAgent : null };
+  }
+
+  /**
+   * Opens an address in the small browser. Its session is its own: what is
+   * signed in there has nothing to do with the workspaces.
+   */
+  async browse(address: unknown): Promise<void> {
+    if (typeof address !== 'string' || this.covered) return;
+    const url = typedAddress(address);
+    if (!url) {
+      if (address === '' && !this.#browser) { this.#browser = 'empty'; this.#layout(); this.#publish(); }
+      return;
+    }
+    if (this.#browser instanceof MiniBrowser) return this.#browser.open(url);
+    this.#browser = 'empty';
+    this.#layout();
+    const { session: own } = await this.#identity('');
+    // Closed, or replaced by another request, in the meantime.
+    if (this.#browser !== 'empty' || this.covered || this.window.isDestroyed()) return;
+    const page = this.#browser = new MiniBrowser(own, () => { this.#layout(); this.#publish(); });
+    this.#noteUse(page.contents);
+    this.window.contentView.addChildView(page.view);
+    page.open(url);
+    this.#layout();
+    this.#publish();
+  }
+
+  /** Asks, then makes the small browser as new. The page that is open is opened again. */
+  async resetBrowser(): Promise<void> {
+    const { response } = await dialog.showMessageBox(this.window, {
+      type: 'question', message: t('Reset the small browser?'),
+      detail: t('Its cookies, sign-ins, answers about privacy and cache are deleted. The workspaces and the offline copies stay.'),
+      buttons: [t('Reset'), t('Cancel')], defaultId: 1, cancelId: 1,
+    });
+    if (response !== 0) return;
+    const { run } = this.offline.state();
+    // An update that goes on would write new cookies at once.
+    if (run && this.offlineRule(run.ruleId)?.serviceId === '') this.offline.stop();
+    const url = this.#browser instanceof MiniBrowser ? this.#browser.state.url : null;
+    this.#closeBrowser();
+    await this.#clearWorkspace(VISITOR);
+    if (url) await this.browse(url);
+  }
+
+  browserGo(where: unknown): void {
+    if (where === 'close') this.#closeBrowser();
+    else if (this.#browser instanceof MiniBrowser && (where === 'back' || where === 'forward' || where === 'reload')) this.#browser.go(where);
+  }
+
+  #dropBrowser(page: MiniBrowser): void {
+    if (!this.window.isDestroyed()) this.window.contentView.removeChildView(page.view);
+    page.close();
+  }
+
+  #closeBrowser(): void {
+    const old = this.#browser;
+    if (!old) return;
+    this.#browser = null;
+    if (old instanceof MiniBrowser) this.#dropBrowser(old);
+    this.#layout();
+    this.#publish();
   }
 
   offlineRule(ruleId: string): Config['offline'][number] | undefined {
@@ -391,7 +460,9 @@ export class Desk {
     const rule = typeof ruleId === 'string' ? this.offlineRule(ruleId) : undefined;
     if (!rule || typeof url !== 'string' || this.covered) return;
     const service = this.#service(rule.serviceId);
-    if (!service || !matchesAny(url, service.keep)) return this.#openExternal(url);
+    // Here, where the copies are made: a question about privacy is answered for them too.
+    if (!service) return void this.browse(url);
+    if (!matchesAny(url, service.keep)) return this.#openExternal(url);
     this.select(service.id);
     this.#views.get(service.id)?.open(url);
   }
@@ -496,6 +567,7 @@ export class Desk {
   /** Applies a change of what is on the screen. The service becomes the one in use. */
   #show(next: Config, serviceId: string): void {
     const service = this.#service(serviceId)!;
+    this.#closeBrowser();
     this.#shownAt = Date.now();
     for (const id of this.#views.keys()) if (this.isOnScreen(id) && !isOnScreen(next, id)) void this.#leave(id);
     if (serviceId !== this.#config.activeServiceId) this.stopFind();
@@ -562,7 +634,7 @@ export class Desk {
         // has just opened can take the focus by itself: that does not count.
         if (!byClick && Date.now() - this.#shownAt < 2_000) return;
         if (this.isSplit && this.isOnScreen(service.id) && service.id !== this.#config.activeServiceId
-          && !this.covered && !this.#panelOpen && !this.#windows.has(service.id)) this.select(service.id);
+          && !this.covered && !this.#panelOpen && !this.#browser && !this.#windows.has(service.id)) this.select(service.id);
       },
       onIcons: (declared) => void this.#updateIcon(service.id, declared),
     });
@@ -648,6 +720,11 @@ export class Desk {
       return (id === split.left || (id !== split.right && activeServiceId === split.left)) ? panes[0] : panes[1];
     };
     const { covered } = this;
+    if (this.#browser instanceof MiniBrowser) {
+      this.#browser.view.setBounds({ ...area, y: area.y + BROWSER_BAR_HEIGHT, height: Math.max(0, area.height - BROWSER_BAR_HEIGHT) });
+      // Under it there is the reason, when it could not be opened.
+      this.#browser.view.setVisible(!covered && !this.#panelOpen && this.#browser.state.error === null);
+    }
     for (const [id, page] of this.#views) {
       page.cover(covered);
       const own = this.#windows.get(id);
@@ -662,7 +739,7 @@ export class Desk {
       const bounds = placeOf(id);
       const active = this.isOnScreen(id);
       const checking = id === this.#checking;
-      const visible = !covered && (checking || (!this.#panelOpen && ((active && page.status.error === null) || this.#leaving.has(id))));
+      const visible = !covered && (checking || (!this.#panelOpen && !this.#browser && ((active && page.status.error === null) || this.#leaving.has(id))));
       // A page that wakes up leaves only one pixel in the corner of the window.
       // Completely outside, the browser would treat it as hidden and give it no
       // size, and many sites draw nothing until they are seen. Meanwhile the
@@ -682,6 +759,12 @@ export class Desk {
     return this.#views.get(focused ?? this.#config.activeServiceId ?? '');
   }
 
+  /** What the shortcut reloads: the small browser covers the services. */
+  reload(): void {
+    if (this.#browser) this.browserGo('reload');
+    else this.active?.reload();
+  }
+
   /** Copies the address of a service, or of the one in use. */
   copyAddress(serviceId?: string): void {
     const page = serviceId ? this.#views.get(serviceId) : this.active;
@@ -691,6 +774,7 @@ export class Desk {
   setPanelOpen(open: boolean): void {
     this.#panelOpen = open;
     this.#layout();
+    if (!open && this.#browser) { if (this.#browser instanceof MiniBrowser) this.#browser.contents.focus(); return; }
     // Keyboard shortcuts of dialogs must reach the interface, not the page.
     if (open) this.window.webContents.focus();
     else this.active?.contents.focus();
@@ -759,7 +843,7 @@ export class Desk {
     if (!page || this.#checking === serviceId) return;
     this.attach(serviceId);
     const { url, unread } = page.status;
-    if (this.isOnScreen(serviceId) && !this.covered && !this.#panelOpen && this.window.isVisible()) {
+    if (this.isOnScreen(serviceId) && !this.covered && !this.#panelOpen && !this.#browser && this.window.isVisible()) {
       // A page that does not answer must not stop the others from sleeping.
       await within(1500, this.#picture(serviceId, page), undefined);
     }
@@ -1248,6 +1332,7 @@ export class Desk {
       buttons: [t('Sign out everywhere'), t('Cancel')], defaultId: 1, cancelId: 1,
     });
     if (response !== 0) return;
+    this.#closeBrowser();
     for (const id of [...this.#views.keys()]) this.#closePage(id);
     // First the sign-ins, then the PIN: if something fails, the app stays locked.
     for (const { id } of [...this.#config.workspaces, { id: VISITOR }]) await this.#clearWorkspace(id);
@@ -1585,6 +1670,7 @@ export class Desk {
       buttons: [t('Replace'), t('Cancel')], defaultId: 1, cancelId: 1,
     });
     if (response !== 0) return { ok: true };
+    this.#closeBrowser();
     for (const id of [...this.#views.keys()]) this.#closePage(id);
     const gone = this.#config.workspaces.filter((item) => !config.workspaces.some((other) => other.id === item.id));
     for (const workspace of gone) await this.#clearWorkspace(workspace.id);
@@ -1614,6 +1700,8 @@ export class Desk {
     for (const timer of this.#timers) clearInterval(timer);
     clearTimeout(this.#limitTimer);
     this.offline.close();
+    if (this.#browser instanceof MiniBrowser) this.#browser.close();
+    this.#browser = null;
     for (const own of [...this.#windows.values()]) own.close();
     for (const page of this.#views.values()) page.close();
     this.#views.clear();

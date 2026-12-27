@@ -25,6 +25,8 @@
     <symbol id="i-home" viewBox="0 0 20 20"><path d="M3 9.5L10 3l7 6.5M5 8.5V16.5h10V8.5"/></symbol>
     <symbol id="i-copy" viewBox="0 0 20 20"><path d="M7 7h9v9H7zM13 7V4H4v9h3"/></symbol>
     <symbol id="i-leaf" viewBox="0 0 20 20"><path d="M4 16C3 8 8 4 16 4c0 8-4 12.5-10 10.5M4 17c1.5-4 4-6.5 7.5-8.5"/></symbol>
+    <symbol id="i-back" viewBox="0 0 20 20"><path d="M12 4l-6 6 6 6"/></symbol>
+    <symbol id="i-forward" viewBox="0 0 20 20"><path d="M8 4l6 6-6 6"/></symbol>
     <symbol id="i-warn" viewBox="0 0 20 20"><path d="M10 3.500l7.500 13h-15zM10 8.500v3.500M10 14.300v.1"/></symbol>
     <symbol id="i-offline" viewBox="0 0 20 20"><path d="M10 5.5C8 4 5.5 3.8 3 4.2v11c2.5-.4 5-.2 7 1.300 2-1.5 4.5-1.7 7-1.3v-11c-2.5-.4-5-.2-7 1.3zM10 5.5v11"/></symbol>
     <symbol id="i-menu" viewBox="0 0 20 20"><path d="M3.5 5.5h13M3.5 10h13M3.5 14.5h13"/></symbol>
@@ -113,6 +115,20 @@
     <div id="divider" role="separator" aria-orientation="vertical" aria-label="Width of the two pages" tabindex="0"></div>
     <i class="mark"></i>
   </div>
+
+  <!-- The small browser: a site is looked at here before it is saved. Its page is drawn by the window, under this bar. -->
+  <section id="browser" aria-label="Small browser" hidden>
+    <div id="browser-bar">
+      <button id="browser-back" class="icon" aria-label="Back" title="Back"><svg><use href="#i-back"/></svg></button>
+      <button id="browser-forward" class="icon" aria-label="Forward" title="Forward"><svg><use href="#i-forward"/></svg></button>
+      <button id="browser-reload" class="icon" aria-label="Reload" title="Reload"><svg><use href="#i-check"/></svg></button>
+      <form id="browser-form"><input id="browser-address" aria-label="Address of the site" placeholder="https://" autocomplete="off" spellcheck="false"></form>
+      <button id="browser-save" class="primary">Save for offline reading</button>
+      <button id="browser-reset" title="Deletes cookies, sign-ins and cache of this browser">Reset</button>
+      <button id="browser-close">Close</button>
+    </div>
+    <p id="browser-message" role="status"></p>
+  </section>
 
   <!-- A page saved for offline reading: a picture, with its links and its text over it. -->
   <section id="reader" aria-label="Offline copy" hidden>

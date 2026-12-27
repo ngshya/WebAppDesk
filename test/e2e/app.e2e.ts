@@ -1237,42 +1237,67 @@ test('offline: a site is saved from its menu, and read without the site', { time
   await ui.locator('#home-page').waitFor();
 });
 
-test('offline: pages have their own part of the bar, also those of sites that are not services', { timeout: 60_000 }, async () => {
+test('offline: a site is looked at in the small browser, then saved, apart from the workspaces', { timeout: 60_000 }, async () => {
   const part = ui.locator('.offline');
-  const visitor = `localhost:${await listen(createServer((request, response) => {
-    asked.push(request.headers.cookie ?? '');
-    response.writeHead(200, { 'content-type': 'text/html', 'set-cookie': 'seen=1' }).end('<title>Gazette</title><h1>Gazette</h1>');
-  }))}`;
   const asked: string[] = [];
+  const host = `127.0.0.1:${await listen(createServer((request, response) => {
+    if (request.url === '/') asked.push(request.headers.cookie ?? '');
+    response.writeHead(200, { 'content-type': 'text/html' }).end(`<title>Gazette</title><h1>Gazette</h1><a href="/more" target="_blank">More</a>
+      <script>if (!document.cookie) document.body.append('May we follow you?')</script>`);
+  }))}`;
+  const page = `http://${host}/`;
   /** The interface is told of a change a moment later. */
   const isCurrent = (target: Locator, wanted: boolean) => until(() => target.getAttribute('aria-current'), (value) => value === String(wanted), 'in use');
   await open('Site work');
   await isCurrent(tile('Site work'), true);
   await part.locator('.more').click();
+  const address = ui.locator('#browser-address');
+  await address.waitFor();
+  assert.equal(await placeOfPage(), undefined, 'the page of the service does not cover it');
+  await address.fill('not an address');
+  await address.press('Enter');
+  await ui.getByText('Write an address, for example').waitFor();
+  await address.fill(page);
+  await address.press('Enter');
+  await until(state, (value) => value.browser?.title === 'Gazette' && !value.browser.loading, 'opened');
+  assert.equal(await inPage(page, 'typeof require + typeof process'), 'undefinedundefined');
+  // A link for a new window opens in the same place.
+  await inPage(page, `document.querySelector('a').click(); 1`);
+  await until(state, (value) => value.browser?.url === `${page}more` && value.browser.canGoBack, 'same place');
+  await ui.locator('#browser-back').click();
+  await until(state, (value) => value.browser?.url === page && !value.browser.loading, 'back');
+  // The answer to the site is a cookie, only here.
+  await inPage(page, `document.cookie = 'consent=yes; max-age=9999'; 1`);
+  const cookies = (partition: string) => app.evaluate(async ({ session }, [name, url]) => (await session.fromPartition(name!).cookies.get({ url: url! })).length, [partition, page]);
+  await until(() => cookies('persist:workspace-offline-visitor'), (count) => count === 1, 'kept');
+  assert.deepEqual([await cookies('persist:workspace-w'), await cookies('persist:workspace-p')], [0, 0]);
+
+  await ui.locator('#browser-save').click();
   const form = ui.locator('#offline-form');
-  // The page on the screen is proposed. Another address chooses the sign-in and the name by itself.
-  assert.equal(await form.locator('[name=serviceId]').inputValue(), 'sw');
-  await form.locator('[name=url]').fill(`http://${visitor.replace('localhost', '127.0.0.1')}/`);
-  await form.locator('[name=url]').blur();
-  assert.deepEqual([await form.locator('[name=serviceId]').inputValue(), await form.locator('[name=name]').inputValue()], ['', '127.0.0.1']);
-  await form.locator('[name=name]').fill('Gazette');
+  assert.deepEqual([await form.locator('[name=url]').inputValue(), await form.locator('[name=name]').inputValue(), await form.locator('[name=serviceId]').inputValue()], [page, 'Gazette', '']);
+  assert.ok(Number(/\d+/.exec(await form.locator('[name=widthKind] option').first().innerText())![0]) > 600, 'as wide as it is seen');
   await form.locator('[name=depth]').selectOption('0');
   await ui.getByRole('button', { name: 'Save and download' }).click();
   const rule = await until(state, (value) => value.config.offline.some((item) => item.name === 'Gazette'), 'rule').then((value) => value.config.offline.find((item) => item.name === 'Gazette')!);
   await until(state, (value) => value.offline.run === null && value.offline.editions[rule.id]?.length === 1, 'saved');
   assert.equal(rule.serviceId, '');
-  assert.equal(asked[0], '', 'nobody is signed in');
+  assert.equal(asked.at(-1), 'consent=yes', 'the copy is made with the answer');
+  assert.equal((await state()).browser, null, 'closed when it is saved');
   await ui.locator('#copies-dialog [data-close]').click();
 
   // Its tile opens the reader, without going through Home, and is the one in use.
   await part.getByRole('button', { name: 'Gazette' }).click();
   await ui.locator('#reader-title').getByText('Gazette').waitFor();
   await isCurrent(part.getByRole('button', { name: 'Gazette' }), true);
-  // The copy first. The site itself only when asked: without a service, in the browser.
-  const before = (await opened()).length;
+  // The copy first. The site itself only when asked: without a service, in the small browser.
   await ui.getByRole('button', { name: 'Open online' }).click();
-  await until(opened, (list) => list.length === before + 1, 'the browser');
+  await until(state, (value) => value.browser?.title === 'Gazette' && !value.browser.loading, 'online');
   await ui.locator('#reader').waitFor({ state: 'hidden' });
+  // As new: the page is opened again, and nobody knows the user.
+  await answerDialogs(0);
+  await ui.locator('#browser-reset').click();
+  await until(() => Promise.resolve(asked.at(-1)), (cookie) => cookie === '', 'forgotten');
+  assert.equal(await cookies('persist:workspace-offline-visitor'), 0);
   await part.getByRole('button', { name: 'Gazette' }).click();
   await ui.locator('#reader-title').getByText('Gazette').waitFor();
   // The list opens over it, and a service closes it.
@@ -1292,13 +1317,12 @@ test('offline: pages have their own part of the bar, also those of sites that ar
   await ui.locator('#offline-title').getByText('Change what is saved').waitFor();
   assert.equal(await form.locator('[name=serviceId]').isDisabled(), true);
   await ui.locator('#offline-dialog [data-close]').click();
-  // Also over the reader the width of the pages is the one that is seen.
-  await part.getByRole('button', { name: 'Gazette' }).click();
-  await ui.locator('#reader').waitFor();
+  // A service closes the small browser too.
   await part.locator('.more').click();
-  assert.ok(Number(/\d+/.exec(await form.locator('[name=widthKind] option').first().innerText())![0]) > 600);
-  await ui.locator('#offline-dialog [data-close]').click();
-  await ui.locator('#reader-close').click();
+  await address.waitFor();
+  await open('Site work');
+  await address.waitFor({ state: 'hidden' });
+  assert.notEqual(await placeOfPage(), undefined);
 
   await part.getByRole('button', { name: 'Show the offline pages' }).click();
   await part.getByRole('button', { name: 'Gazette' }).waitFor({ state: 'hidden' });

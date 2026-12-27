@@ -14,6 +14,7 @@ import { openUntil } from '../core/schedule.js';
 import type { AppState, DeskApi, Forecast, NewService, NotificationReason, Result, Service, Workspace } from '../core/model.js';
 import { explain } from './certificate-text.js';
 import { button, find, make, minutes } from './dom.js';
+import { setUpBrowser } from './browser.js';
 import { newestCopy, setUpOffline, whenSaved } from './offline.js';
 import { drawSettings, showTab } from './settings.js';
 
@@ -597,6 +598,7 @@ function draw(next: AppState): void {
   drawSplit();
   drawHome();
   offline.draw();
+  browser.draw();
   onScreen().forEach((service, index) => drawMessage(panes[index]!, service));
   drawLists();
   drawCertificate();
@@ -628,6 +630,7 @@ for (const dialog of document.querySelectorAll('dialog')) {
 }
 
 const offline = setUpOffline({ desk, state: () => state, openDialog, finish, release: () => releasePanel(), icon, code, isPressing: () => isPressing });
+const browser = setUpBrowser(desk, () => state, (page) => offline.openForm({ serviceId: '', url: page.url, name: (page.title || new URL(page.url).hostname).slice(0, 100) }));
 
 /** Shows the reason in the dialog, or closes it when all went well. */
 function finish(form: HTMLElement, result: Result): void {

@@ -6,7 +6,7 @@
  */
 import { locale, t } from '../core/i18n.js';
 import type { AppState, DeskApi, Result, Service } from '../core/model.js';
-import { isSameSite, KEEP_CHOICES, plain, WIDTH_MAX, WIDTH_MIN, type EditionInfo, type Look, type OfflinePage, type OfflineRule, type OfflineShot } from '../core/offline.js';
+import { isSameSite, KEEP_CHOICES, plain, typedAddress, WIDTH_MAX, WIDTH_MIN, type EditionInfo, type Look, type OfflinePage, type OfflineRule, type OfflineShot } from '../core/offline.js';
 import { button, find, make } from './dom.js';
 
 export interface OfflineParts {
@@ -88,6 +88,7 @@ export function setUpOffline({ desk, state, openDialog, finish, release, icon, c
       reader.hidden = false;
       openedOver = state().config.activeServiceId;
       document.body.toggleAttribute('data-reading', true);
+      if (state().browser) void desk.browserGo('close');
       // The page of the service would cover the reader.
       void desk.setPanelOpen(true);
     }
@@ -298,7 +299,7 @@ export function setUpOffline({ desk, state, openDialog, finish, release, icon, c
   let edited: Partial<OfflineRule> & Pick<OfflineRule, 'serviceId'> = { serviceId: '' };
 
   /** Width that pages have now in this window. */
-  const presentWidth = (): number => Math.min(WIDTH_MAX, Math.max(WIDTH_MIN, Math.round(find('main').clientWidth || find('#home-page').clientWidth || scroller.clientWidth)));
+  const presentWidth = (): number => Math.min(WIDTH_MAX, Math.max(WIDTH_MIN, Math.round(find('main').clientWidth || find('#home-page').clientWidth || scroller.clientWidth || find('#browser').clientWidth)));
   const chosenWidth = (): number => ({ now: presentWidth(), read: 800 })[field('widthKind').value] ?? Number(field('width').value);
 
   function readForm(): OfflineRule {
@@ -322,7 +323,7 @@ export function setUpOffline({ desk, state, openDialog, finish, release, icon, c
     const values = { depth: 1, maxPages: 100, maxMb: 500, look: dark ? 'dark' : 'light', keep: 3, every: 0, width: presentWidth(), ...rule };
     for (const name of ['name', 'url', 'depth', 'maxPages', 'maxMb', 'look', 'every', 'width'] as const) field(name).value = String(values[name]);
     field('copies').value = String(values.keep);
-    field('serviceId').replaceChildren(new Option(t('None, as a visitor'), ''), ...state().config.services.map((item) => new Option(item.name, item.id)));
+    field('serviceId').replaceChildren(new Option(t('That of the small browser'), ''), ...state().config.services.map((item) => new Option(item.name, item.id)));
     field('serviceId').value = rule.serviceId;
     // The copies made until now belong to it.
     field('serviceId').disabled = !isNew;
@@ -346,20 +347,18 @@ export function setUpOffline({ desk, state, openDialog, finish, release, icon, c
   field('name').addEventListener('input', () => { isNameOwn = true; });
   field('url').addEventListener('change', () => {
     const given = field('url').value.trim();
-    // As in a browser: nobody writes the first part.
-    if (given && !/^[a-z]+:/i.test(given)) field('url').value = `https://${given}`;
+    field('url').value = typedAddress(given) ?? given;
     if (form.dataset.kind !== 'new' || !field('url').validity.valid || !given) return;
     const { value } = field('url');
     field('serviceId').value = state().config.services.find((item) => isSameSite(item.startUrl, value))?.id ?? '';
     if (!isNameOwn) field('name').value = new URL(value).hostname.replace(/^www\./, '');
   });
-  /** Proposes the page on the screen. Any other address can be written over it. */
+  /** The site is looked at first: what is answered there is true for the copies too. */
   function add(): void {
-    const { config, status } = state();
-    const service = config.services.find((item) => item.id === config.activeServiceId);
-    openForm({ serviceId: service?.id ?? '', url: (service && status[service.id]?.url) ?? service?.startUrl ?? '', name: service?.name ?? '' });
-    field('url').focus();
-    field('url').select();
+    for (const dialog of document.querySelectorAll('dialog')) dialog.close();
+    close();
+    void desk.browse('');
+    find('#browser-address').focus();
   }
   let previewed = 0;
   find('#offline-preview').addEventListener('click', () => {
@@ -386,6 +385,7 @@ export function setUpOffline({ desk, state, openDialog, finish, release, icon, c
     void desk.saveOfflineRule(rule).then((result) => {
       finish(form, result);
       if (result.ok && form.dataset.kind === 'new') {
+        void desk.browserGo('close');
         openCopies();
         void desk.updateOffline(rule.id);
       }

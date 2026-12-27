@@ -5,6 +5,8 @@ import type { BarSettings } from './model.js';
 export const TITLE_BAR_HEIGHT = 40;
 /** Height of the bar when it is on top. */
 export const TOP_BAR_HEIGHT = 52;
+/** The bar over the page of the small browser. */
+export const BROWSER_BAR_HEIGHT = 48;
 /** Narrow enough to show only the initials. */
 export const BAR_MIN = 68;
 export const BAR_MAX = 420;

@@ -282,10 +282,22 @@ export interface AppState {
   power: PowerState & { saving: Saving };
   login: LoginRequest | null;
   offline: OfflineState;
+  /** The small browser, or null when it is closed. */
+  browser: BrowserState | null;
   /** Result of the search in the page, or null when it is closed. */
   find: { matches: number; current: number } | null;
   /** Dictionaries that can be chosen. Empty where the system decides. */
   dictionaries: string[];
+}
+
+/** Page of the small browser where a site is looked at before it is saved. */
+export interface BrowserState {
+  url: string;
+  title: string;
+  loading: boolean;
+  error: string | null;
+  canGoBack: boolean;
+  canGoForward: boolean;
 }
 
 /**
@@ -394,6 +406,11 @@ export interface DeskActions {
   answerLogin(id: number, user: string | null, password: string): Promise<void>;
   /** Adds or changes what to save for offline reading. */
   saveOfflineRule(rule: OfflineRule): Promise<Result>;
+  /** Opens an address in the small browser, or with an empty one only its bar. */
+  browse(url: string): Promise<void>;
+  browserGo(where: 'back' | 'forward' | 'reload' | 'close'): Promise<void>;
+  /** Asks, then deletes cookies, sign-ins and cache of the small browser. */
+  resetBrowser(): Promise<void>;
   /** Menu of an offline page, from its place in the bar. */
   offlineMenu(ruleId: string): Promise<void>;
   /** Asks, then deletes a rule with its copies. */

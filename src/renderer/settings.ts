@@ -88,11 +88,12 @@ export function drawSettings(desk: DeskApi, getState: () => AppState): void {
       const change = (part: Partial<Settings['offline']>): Promise<void> => save({ offline: Object.assign(own, part) });
       const sizes = [...new Set([500, 1000, 2048, 5000, 10_000, 20_000, own.limitMb])].sort((a, b) => a - b);
       return [
-        make('p', 'hint', t('Pages are saved as pictures, with links that work. To add a site, open it and choose "Save for offline reading" in its menu.')),
+        make('p', 'hint', t('Pages are saved as pictures, with links that work. To add a site use + beside "Offline" in the bar, or the menu of a service.')),
         make('p', 'hint', t('Updates start by themselves only when you have not used the app for 5 minutes, and stop as soon as you come back.')),
         row(t('Space for all the copies'), choice(t('Space for all the copies'), sizes.map((mb): [string, string] => [String(mb), space(mb * 1e6)]), String(own.limitMb), (value) => change({ limitMb: Number(value) }))),
         check(t('Update also on battery'), own.onBattery, (onBattery) => change({ onBattery })),
         check(t('Always mark the links in the copies'), own.showLinks, (showLinks) => change({ showLinks })),
+        row(t('Cookies, sign-ins and cache of the small browser'), button(t('Reset'), () => desk.resetBrowser())),
         make('p', 'hint', t('The copies can hold private pages, and are not encrypted: who can read the disk can read them.')),
         make('div', 'line', button(t('Delete all the copies'), async () => { await desk.emptyOffline(); await redraw(); }), make('span', 'hint', t('{size} in use', { size: space(state.offline.bytes) }))),
       ];

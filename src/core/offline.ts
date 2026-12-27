@@ -217,6 +217,14 @@ const ACTIONS = /^(log-?(in|out|off)|sign-?(in|out|off|up)|sso|oauth2?|auth|regi
 const SIGN = /^(login|logout|logoff|signin|signout)\b/i;
 const FILES = /\.(pdf|zip|gz|rar|7z|dmg|exe|msi|deb|apk|iso|mp3|m4a|ogg|wav|mp4|m4v|mov|avi|webm|m3u8|docx?|xlsx?|pptx?|csv|jpe?g|png|gif|webp|avif|svg|ico|xml|rss|atom|json|js|css|ics|epub)$/i;
 
+/** The address that somebody has written, as a browser reads it: without the first part it is https. */
+export function typedAddress(text: string): string | null {
+  const given = text.trim();
+  if (!given || /\s/.test(given)) return null;
+  const url = webUrl(/^[a-z][a-z0-9+.-]*:\/\//i.test(given) ? given : `https://${given}`);
+  return url && (url.hostname.includes('.') || url.hostname === 'localhost') ? url.href : null;
+}
+
 /** What makes two addresses the same page: not the scheme, the part after `#`, or the tracking. */
 export function pageKey(address: string): string | null {
   const url = webUrl(address);

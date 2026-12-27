@@ -44,7 +44,7 @@ export function buildMenu(desk: Desk): Menu {
         { label: t('Find in page'), accelerator: 'CmdOrCtrl+F', click: () => desk.command({ name: 'find' }) },
         { type: 'separator' },
         { label: t('Back to start'), accelerator: 'CmdOrCtrl+Shift+H', click: () => desk.active?.home() },
-        { label: t('Reload'), accelerator: 'CmdOrCtrl+R', click: () => desk.active?.reload() },
+        { label: t('Reload'), accelerator: 'CmdOrCtrl+R', click: () => desk.reload() },
         { label: t('Address bar'), accelerator: 'CmdOrCtrl+L', click: () => desk.command({ name: 'address' }) },
         { label: t('Copy address'), accelerator: 'CmdOrCtrl+Shift+C', click: () => desk.copyAddress() },
         { label: t('Hibernate all the others'), enabled: !desk.covered, click: () => void desk.hibernateOthers() },

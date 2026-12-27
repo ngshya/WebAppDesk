@@ -23,6 +23,11 @@ const STEP_MS = 20_000;
 const WORLD = 999;
 const cameras = new Set<WebContents>();
 
+/** From now on this page may ask nothing: no permissions, downloads or passwords. */
+export function markQuiet(contents: WebContents): void {
+  cameras.add(contents);
+  contents.once('destroyed', () => cameras.delete(contents));
+}
 /** The page belongs to offline reading: it may ask nothing to the user. */
 export const isCamera = (contents: WebContents | null | undefined): boolean => contents !== null && contents !== undefined && cameras.has(contents);
 
@@ -54,8 +59,7 @@ export class Camera {
       },
     });
     const contents = this.#contents = this.#window.webContents;
-    cameras.add(contents);
-    contents.once('destroyed', () => cameras.delete(contents));
+    markQuiet(contents);
     if (userAgent) contents.setUserAgent(userAgent);
     contents.setAudioMuted(true);
     contents.setFrameRate(10);

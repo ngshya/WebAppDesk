@@ -85,7 +85,7 @@ h2.drop { box-shadow: 0 -2px var(--pop); }
 .offline .empty:hover { background: var(--nav-hover); }
 .offline .i-warn { color: var(--pop); }
 /* While a copy is read, only its tile is the one in use. */
-[data-reading] :is(.tile.current:has([data-id]), #go-home[aria-current=true]) { background: none; box-shadow: none; }
+:is([data-reading], [data-browsing]) :is(.tile.current:has([data-id]), #go-home[aria-current=true]) { background: none; box-shadow: none; }
 
 /* Only initials, when the bar is narrow. */
 [data-compact] :is(.service .name, .group h2 .label, .group h2 .arrow) { display: none; }
@@ -186,8 +186,8 @@ main { grid-area: main; display: grid; grid-template-columns: minmax(0, 1fr); mi
 :is([data-compact], [data-bar=top]) #go-home span { display: none; }
 [data-bar=top] #start { margin: 0 0 0 10px; }
 /* Empty, they would still take the clicks. */
-:is([data-home], [data-reading]) :is(main, header > :not(#drag)) { display: none; }
-[data-reading] :is(#home-page, #panes) { display: none; }
+:is([data-home], [data-reading], [data-browsing]) :is(main, header > :not(#drag)) { display: none; }
+:is([data-reading], [data-browsing]) :is(#home-page, #panes) { display: none; }
 #home-page { grid-area: main; overflow-y: auto; padding: 48px 32px; }
 #home-page > div { max-width: 640px; margin: 0 auto; }
 #home-page h1 { font-size: 26px; }
@@ -277,6 +277,15 @@ dd { margin: 0; overflow-wrap: anywhere; }
 /* Offline reading */
 #home-offline-list .line { flex-wrap: nowrap; margin-bottom: 6px; }
 #home-offline-list .read { flex: 1; min-width: 0; margin: 0; white-space: normal; }
+#browser { grid-area: main; min-width: 0; min-height: 0; background: var(--bg); }
+#browser-bar { display: flex; align-items: center; gap: 6px; height: var(--browser-bar); padding: 0 10px; background: var(--card); border-bottom: 1px solid var(--line); }
+#browser-bar > button:not(.icon) { padding: 5px 10px; white-space: nowrap; }
+#browser-bar .icon { color: var(--ink); }
+#browser-bar .icon:hover:not(:disabled) { background: var(--bg); }
+#browser-form { flex: 1; min-width: 80px; }
+#browser-address { width: 100%; padding: 5px 10px; }
+#browser[data-loading] #browser-reload svg { animation: turn 1.4s linear infinite; }
+#browser-message { max-width: 520px; margin: 60px auto; padding: 0 20px; text-align: center; color: var(--muted); }
 #reader { grid-area: main; position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--bg); }
 #reader-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 7px 10px; background: var(--card); border-bottom: 1px solid var(--line); }
 #reader-bar .text { flex: 1; min-width: 140px; overflow: hidden; }

@@ -51,7 +51,8 @@ macOS and Windows are to be checked by hand.
 | Daily use | Spell check | Not tested |
 | Daily use | Backup and restore | Tested |
 | Offline | A page and those that it links to saved as pictures with links, by hand, in the chosen width and theme (dark also for sites that have none), with a preview | Tested with a local site; one real news site opened by hand, without signing in |
-| Offline | Section in the bar: a page opens with one click, its menu updates, changes or removes it, `+` adds one, also of a site that is not a service | Tested |
+| Offline | Section in the bar: a page opens with one click, its menu updates, changes or removes it | Tested |
+| Offline | Small browser, opened with `+`: a site is looked at, its questions are answered, then it is saved. Cookies, sign-ins and cache of its own, deleted with one button | Tested with a local site; signing in with Google or in a window of its own not tried |
 | Offline | Reader: links marked on request, pages already read, zoom, light and dark, pages to keep, search in all the copies | Tested, except the zoom |
 | Offline | Automatic updates only while the app is not used; they wait when the user is back and then go on | Tested, with the clock moved forward |
 | Offline | Pages that load while they are read, down to the end | Tested with a local site |
