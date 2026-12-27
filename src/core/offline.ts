@@ -170,7 +170,7 @@ export const shortestRest = (longest: number): number => longest / 3;
 export const restMs = (random: number, longest: number, passed = 0): number =>
   Math.max(0, Math.round((shortestRest(longest) + random * (longest - shortestRest(longest))) * 1_000 - passed));
 
-export const defaultOfflineSettings = (): OfflineSettings => ({ limitMb: 2048, onBattery: false, showLinks: false, folded: false, rest: 6, parallel: 3 });
+export const defaultOfflineSettings = (): OfflineSettings => ({ limitMb: 2048, onBattery: false, showLinks: false, folded: false, rest: 6, parallel: 4 });
 
 export function readOfflineSettings(value: unknown): OfflineSettings {
   const base = defaultOfflineSettings();

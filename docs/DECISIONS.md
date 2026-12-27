@@ -138,3 +138,4 @@ Newest last. Do not rewrite an old one: add a new one that replaces it.
 | 132 | 2026-12-27 | Three pages at the same time unless the user chooses otherwise. Changes 131 | Asked by the owner. Tried with a news site: half the time of one page at a time, while a fourth added almost nothing |
 | 133 | 2026-12-27 | The user writes how many pages are read at the same time, from 1 to 64. Changes the limit of 131 | Asked by the owner. The text beside it says that each page uses memory, and that above 4 the gain is often small |
 | 134 | 2026-12-27 | A service that loads never takes the keyboard by itself. Only a service that the user opens gets it | Reported by the owner: the check of a sleeping service took the cursor away from the text being written. The browser gives the keyboard to every page that loads, also out of sight |
+| 135 | 2026-12-27 | Four pages at the same time unless the user writes another number. Changes 132 | Asked by the owner |

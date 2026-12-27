@@ -1383,7 +1383,7 @@ test('offline: the wait between two pages is chosen in the settings, and pages c
   await wait.selectOption('0');
   await until(state, (value) => value.config.settings.offline.rest === 0, 'no wait');
   const together = ui.getByLabel('Pages read at the same time');
-  assert.equal(await together.inputValue(), '3');
+  assert.equal(await together.inputValue(), '4');
   // Any number up to 64. A wrong one goes to the nearest that is allowed.
   const write = async (text: string, expected: number) => {
     await together.fill(text);
@@ -1430,7 +1430,7 @@ test('offline: the wait between two pages is chosen in the settings, and pages c
   await new Promise((done) => setTimeout(done, 1500));
   assert.equal(asked, before, 'nobody goes on');
   await call('removeOfflineRule', 'together');
-  await call('updateSettings', { offline: { ...stopped.config.settings.offline, rest: 6, parallel: 3 } });
+  await call('updateSettings', { offline: { ...stopped.config.settings.offline, rest: 6, parallel: 4 } });
 });
 
 test('offline: a page that does not open offers its copy', async () => {
