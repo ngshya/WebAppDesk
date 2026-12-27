@@ -2,6 +2,10 @@
 #
 # The version is the one in package.json. When it has already been released,
 # nothing is published: that happens after a change of the documents alone.
+#
+# The files were already checked and built by the pull request. When what is now
+# in `main` is the same, to the last byte, they are published as they are.
+# Otherwise everything is checked and built again.
 name: Release
 
 on:
@@ -20,9 +24,13 @@ jobs:
     name: Version
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read # Looks for the checks of the pull request.
     outputs:
       version: ${{ steps.version.outputs.version }}
       isNew: ${{ steps.version.outputs.isNew }}
+      run: ${{ steps.checked.outputs.run }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -42,20 +50,29 @@ jobs:
             npm run release:check
             echo "isNew=true" >> "$GITHUB_OUTPUT"
           fi
+      - id: checked
+        name: Files already checked by the pull request
+        if: steps.version.outputs.isNew == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: echo "run=$(node scripts/release.mjs checked)" >> "$GITHUB_OUTPUT"
 
   build:
     name: Check and build
     needs: prepare
-    if: needs.prepare.outputs.isNew == 'true'
+    if: needs.prepare.outputs.isNew == 'true' && needs.prepare.outputs.run == ''
     uses: ./.github/workflows/ci.yml
 
   publish:
     name: Publish
     needs: [prepare, build]
+    # Never after a check that failed: only with files checked before, or built now.
+    if: ${{ !cancelled() && needs.prepare.result == 'success' && needs.prepare.outputs.isNew == 'true' && (needs.build.result == 'success' || (needs.build.result == 'skipped' && needs.prepare.outputs.run != '')) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
       contents: write # Creates the tag and the release. No other job can.
+      actions: read # Takes the files from the checks of the pull request.
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -65,6 +82,8 @@ jobs:
           pattern: package-*
           path: files
           merge-multiple: true
+          run-id: ${{ needs.prepare.outputs.run || github.run_id }}
+          github-token: ${{ github.token }}
       - name: Create the release
         env:
           GH_TOKEN: ${{ github.token }}

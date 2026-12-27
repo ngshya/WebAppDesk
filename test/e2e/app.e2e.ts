@@ -10,11 +10,28 @@ import { createServer as createSecureServer } from 'node:https';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { after, before, test } from 'node:test';
+import { after, before, test as run } from 'node:test';
 import electronPath from 'electron';
 import { _electron, type ElectronApplication, type Locator, type Page } from 'playwright-core';
 import type { AppState, Config, DeskActions, Service } from '../../src/core/model.js';
 import { defaultSettings } from '../../src/core/settings.js';
+
+/**
+ * The tests are in three parts of about two minutes, each of which starts from
+ * a new app. `E2E_PART=2` runs only the second, so that more computers can work
+ * at the same time. Without it, all of them run one after the other.
+ */
+const PARTS = 3;
+const wanted = process.env.E2E_PART ? Number(process.env.E2E_PART) : null;
+if (wanted !== null && !(Number.isInteger(wanted) && wanted >= 1 && wanted <= PARTS)) throw new Error(`E2E_PART goes from 1 to ${PARTS}`);
+/** Part of the tests that follow. The last test belongs to every part. */
+let part: number | 'every' = 1;
+type Body = () => Promise<void>;
+function test(name: string, ...rest: [Body] | [{ timeout: number }, Body]): void {
+  if (wanted !== null && part !== 'every' && part !== wanted) return;
+  const [body, options] = rest.length === 1 ? [rest[0], {}] : [rest[1], rest[0]];
+  void run(name, options, body);
+}
 
 const folder = mkdtempSync(join(tmpdir(), 'wad-e2e-'));
 const configPath = join(folder, 'config.json');
@@ -115,6 +132,17 @@ async function open(name: string): Promise<void> {
   }, `opening ${name}`);
 }
 
+/** Runs code in the page of "Site work". That of "Site personal" has the same address, so the session decides. */
+const inWork = (code: string): Promise<unknown> =>
+  app.evaluate(({ session, webContents }, [address, script]) => webContents.getAllWebContents()
+    .find((item) => item.getURL().startsWith(address!) && item.session === session.fromPartition('persist:workspace-w'))!.executeJavaScript(script!, true), [site, code]);
+
+/** Leaves on the page of work what a sign-in leaves. Later it must be there, or be gone. */
+async function signIn(): Promise<void> {
+  await open('Site work');
+  await inWork(`document.cookie = 'account=work; max-age=9999'; localStorage.account = 'work'`);
+}
+
 async function launch({ locked = false } = {}): Promise<void> {
   app = await _electron.launch({
     executablePath: electronPath as unknown as string,
@@ -170,8 +198,7 @@ after(async () => {
 });
 
 test('the same site has separate sign-ins in two workspaces', async () => {
-  await open('Site work');
-  await inPage(site, `document.cookie = 'account=work; max-age=9999'; localStorage.account = 'work'`);
+  await signIn();
   await open('Site personal');
   // The newest page is the personal one: ask both, one must be empty.
   const seen = await app.evaluate(({ webContents }, address) => Promise.all(
@@ -641,6 +668,8 @@ test('energy saver: on battery chats sleep, favorites stay, low battery stops al
   await ui.locator('#energy').waitFor({ state: 'hidden' });
 });
 
+part = 2;
+
 test('the label under the pointer tells when a service sleeps or is checked, and follows the battery', { timeout: 60_000 }, async () => {
   const battery = (value: boolean) => app.evaluate(({ powerMonitor }, on) => { powerMonitor.isOnBatteryPower = () => on; }, value);
   const label = (name: string) => async () => await tile(name).getAttribute('title') ?? '';
@@ -1080,6 +1109,7 @@ test('the screen cannot be recorded without a choice of the user', async () => {
 });
 
 test('backup: saved, refused when wrong, restored', async () => {
+  await signIn();
   const path = join(folder, 'backup.json');
   await app.evaluate(({ dialog }, file) => {
     dialog.showSaveDialog = (async () => ({ canceled: false, filePath: file })) as unknown as typeof dialog.showSaveDialog;
@@ -1100,10 +1130,12 @@ test('backup: saved, refused when wrong, restored', async () => {
   assert.deepEqual((await state()).config.services, config.services);
   // Sign-ins of the workspaces that stay are not touched.
   await open('Site work');
-  assert.equal(await inPage(site, 'localStorage.account'), 'work');
+  assert.equal(await inWork('localStorage.account'), 'work');
 });
 
 /** A small news site. It can be switched off, and remembers what was asked. */
+part = 3;
+
 const news = { isOn: true, isBusy: false, slow: 0, asked: [] as string[] };
 const newsPage: RequestListener = (request, response) => {
   const path = request.url!;
@@ -1465,12 +1497,14 @@ test('after a restart, services to keep awake open without a click', { timeout: 
 });
 
 test('services, workspaces and sign-ins survive a restart', async () => {
+  await signIn();
+  await call('updateService', 'bad', { name: 'New name' });
   await app.close();
   assert.doesNotMatch(readFileSync(configPath, 'utf8'), /account=work/);
   await launch();
-  await tile('Forum').waitFor();
+  await tile('New name').waitFor();
   await open('Site work');
-  assert.equal(await inPage(site, 'localStorage.account + document.cookie'), 'workaccount=work');
+  assert.equal(await inWork('localStorage.account + document.cookie'), 'workaccount=work');
 });
 
 test('the app starts on Home when the user wants it', async () => {
@@ -1504,13 +1538,13 @@ test('lock: starts locked, shows and does nothing until the PIN is right', async
 
 test('forgot PIN: signs out everywhere and keeps the services', async () => {
   await open('Site work');
-  assert.equal(await inPage(site, 'localStorage.account'), 'work');
+  assert.equal(await inWork('localStorage.account'), 'work');
   await call('lock');
   await answerDialogs(0);
   await ui.getByRole('button', { name: 'Forgot PIN' }).click();
   await until(state, (value) => !value.locked && !value.hasPin, 'open again');
   await open('Site work');
-  assert.equal(await inPage(site, 'String(localStorage.account) + document.cookie'), 'undefined');
+  assert.equal(await inWork('String(localStorage.account) + document.cookie'), 'undefined');
 });
 
 test('a new user is asked which services to use', async () => {
@@ -1552,6 +1586,8 @@ test('the language changes at once, in the interface and in the menus, and names
   assert.ok((await labels()).includes('Service'));
   await ui.locator('#settings-dialog [data-close]').click();
 });
+
+part = 'every';
 
 test('nothing went wrong behind the scenes', async () => {
   const path = join(folder, 'errors.log');

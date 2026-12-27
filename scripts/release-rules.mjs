@@ -73,6 +73,26 @@ export function checkFiles(version, present) {
   ];
 }
 
+/**
+ * Finds the checks of the pull request whose files can be published as they are.
+ *
+ * Anybody can propose a change from a copy of the repository, and its checks
+ * can keep files with any name. So only a branch of this repository counts, and
+ * only for the very commit that was merged.
+ *
+ * @returns The number of the run, or null when everything must be built again.
+ */
+export function checkedRun(runs, { repository, head }) {
+  return runs.find((run) => run.event === 'pull_request' && run.conclusion === 'success' && run.head_sha === head
+    && run.path === '.github/workflows/ci.yml' && run.head_repository?.full_name?.toLowerCase() === repository.toLowerCase())?.id ?? null;
+}
+
+/** @returns Whether these are the files of all the systems, made from this very content. */
+export function hasPackages(artifacts, tree) {
+  const present = artifacts.filter((item) => !item.expired && item.name.startsWith('package-')).map((item) => item.name).sort();
+  return present.join() === ['linux', 'mac', 'windows'].map((system) => `package-${system}-${tree}`).join();
+}
+
 /** Text of the page of a release: what is new, and which file to take. */
 export function releaseNotes({ version, changelog, repository }) {
   const rows = releaseFiles(version).map(({ file, system }) => `| ${system} | \`${file}\` |`);

@@ -1,7 +1,8 @@
 /** Rules of the releases: written before the code they check. */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { changelogSection, checkFiles, checkRelease, newestVersion, releaseFiles, releaseNotes, updateFile } from './release-rules.mjs';
+import { readFileSync } from 'node:fs';
+import { changelogSection, checkedRun, checkFiles, checkRelease, hasPackages, newestVersion, releaseFiles, releaseNotes, updateFile } from './release-rules.mjs';
 
 const changelog = `# Changelog
 
@@ -59,4 +60,28 @@ test('the page of a release has the news, the files and the instructions', () =>
   assert.match(notes, /^### Added\n- Something new\./);
   for (const { file } of releaseFiles('1.10.0')) assert.ok(notes.includes(file), file);
   assert.ok(notes.includes('https://github.com/owner/name/blob/v1.10.0/docs/INSTALL.md'));
+});
+
+test('files already checked are taken only from this repository, for the commit that was merged', () => {
+  const good = { id: 7, event: 'pull_request', conclusion: 'success', head_sha: 'abc', path: '.github/workflows/ci.yml', head_repository: { full_name: 'Me/App' } };
+  const where = { repository: 'me/app', head: 'abc' };
+  assert.equal(checkedRun([good], where), 7);
+  assert.equal(checkedRun([], where), null);
+  for (const other of [{ head_repository: { full_name: 'stranger/App' } }, { head_repository: null }, { head_sha: 'abd' }, { conclusion: 'failure' },
+    { conclusion: null }, { event: 'push' }, { path: '.github/workflows/other.yml' }]) assert.equal(checkedRun([{ ...good, ...other }], where), null, JSON.stringify(other));
+});
+
+test('files are published again only when they are all there, and made from the same content', () => {
+  const files = ['windows', 'linux', 'mac'].map((system) => ({ name: `package-${system}-t1`, expired: false }));
+  assert.equal(hasPackages([...files, { name: 'log', expired: false }], 't1'), true);
+  assert.equal(hasPackages(files, 't2'), false, 'main has something else');
+  assert.equal(hasPackages(files.slice(1), 't1'), false);
+  assert.equal(hasPackages([{ ...files[0], expired: true }, ...files.slice(1)], 't1'), false);
+  assert.equal(hasPackages([...files, { name: 'package-extra', expired: false }], 't1'), false, 'it would be published too');
+});
+
+test('the checks run every part of the app tests', () => {
+  const parts = Number(/const PARTS = (\d+)/.exec(readFileSync(new URL('../test/e2e/app.e2e.ts', import.meta.url), 'utf8'))[1]);
+  const lists = [...readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8').matchAll(/part: \[(.*)\]/g)].map((match) => match[1]);
+  assert.deepEqual(lists, Array(2).fill(Array.from({ length: parts }, (_, index) => index + 1).join(', ')));
 });
