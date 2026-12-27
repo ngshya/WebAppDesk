@@ -12,7 +12,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import electronPath from 'electron';
-import { _electron, type ElectronApplication, type Page } from 'playwright-core';
+import { _electron, type ElectronApplication, type Locator, type Page } from 'playwright-core';
 import type { AppState, Config, DeskActions, Service } from '../../src/core/model.js';
 import { defaultSettings } from '../../src/core/settings.js';
 
@@ -914,6 +914,25 @@ test('the address can be read and copied, not changed', async () => {
   assert.equal(await field.evaluate((input: HTMLInputElement) => input.readOnly), true);
   await ui.getByRole('button', { name: 'Copy address' }).click();
   await until(() => app.evaluate(({ clipboard }) => clipboard.readText()), (text) => text.startsWith(site), 'copied');
+});
+
+test('a click is not lost when the bar changes under the finger', async () => {
+  const badge = (count: number) => inPage(site, `navigator.setAppBadge(${count})`);
+  const press = async (target: Locator, during: () => Promise<unknown>) => {
+    const box = (await target.boundingBox())!;
+    await ui.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await ui.mouse.down();
+    await during();
+    await new Promise((done) => setTimeout(done, 200));
+    await ui.mouse.up();
+  };
+  await open('Site personal');
+  await open('Site work');
+  await press(tile('Site personal'), () => badge(41));
+  await until(state, (value) => value.config.activeServiceId === 'sp', 'opened');
+  // What changed meanwhile is drawn after the click.
+  await until(() => ui.locator('#groups .unread').allTextContents(), (list) => list.includes('41'), 'the count');
+  await badge(4);
 });
 
 test('states are icons, visible also in the narrow bar', async () => {

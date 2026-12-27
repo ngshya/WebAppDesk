@@ -35,9 +35,14 @@ const size = (kb: number): string => (kb >= 1024 * 1024 ? `${(kb / 1024 / 1024).
 
 /** Runs a drawing only when what it shows has changed, to leave focus and pointer alone. */
 const drawn = new Map<string, string>();
+/**
+ * The mouse is pressed on a button of a list. A button that is replaced before
+ * the release never gets its click, so the lists wait for it.
+ */
+let isPressing = false;
 function whenChanged(name: string, data: unknown, draw: () => void): void {
   const key = JSON.stringify(data);
-  if (drawn.get(name) === key) return;
+  if (drawn.get(name) === key || isPressing) return;
   drawn.set(name, key);
   draw();
 }
@@ -1041,6 +1046,16 @@ document.documentElement.style.setProperty('--toolbar', `${TITLE_BAR_HEIGHT}px`)
 document.documentElement.style.setProperty('--gap', `${SPLIT_GAP}px`);
 document.documentElement.style.setProperty('--mark', `${PANE_MARK}px`);
 document.documentElement.style.setProperty('--topbar', `${TOP_BAR_HEIGHT}px`);
+addEventListener('pointerdown', (event) => {
+  // Only the left button: a native menu may hide the release of the right one.
+  isPressing = event.button === 0 && event.target instanceof Element && event.target.closest('#groups button, #home-page button, dialog .item, dialog [id$=-list]') !== null;
+}, { capture: true });
+/** The click comes right after the release: what has waited is drawn after it. */
+const release = (): void => {
+  if (isPressing) setTimeout(() => { isPressing = false; draw(state); }, 0);
+};
+// A drag cancels the pointer, and a window that loses the focus may never tell of the release.
+for (const type of ['pointerup', 'pointercancel', 'blur']) addEventListener(type, release, { capture: type !== 'blur' });
 desk.onState((next) => void receive(next));
 desk.onCommand((command) => {
   // The reader has no search of its own: that of all the copies finds more.

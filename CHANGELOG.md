@@ -5,6 +5,9 @@ What changes for who uses the app. Versions are numbered as in
 
 ## [Unreleased]
 
+### Fixed
+- A click on a service is no longer lost when its count changes in that very moment.
+
 ## [0.9.3] - 2026-12-27
 
 ### Added
