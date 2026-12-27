@@ -5,7 +5,7 @@
  * its permissions: no sound, no notifications, no downloads, no new windows.
  */
 import { BrowserWindow, nativeImage, type Session, type WebContents } from 'electron';
-import { isHumanCheck, isSameSite, type Box, type FoundLink, type Look, type Shot } from '../core/offline.js';
+import { isHumanCheck, isSameSite, isTooMuch, type Box, type FoundLink, type Look, type Shot } from '../core/offline.js';
 import { within } from '../core/wait.js';
 import { DARK_CSS } from './service-view.js';
 
@@ -28,10 +28,11 @@ export const isCamera = (contents: WebContents | null | undefined): boolean => c
 
 /**
  * Why a page was not saved. `skip` concerns only this page; the others end the
- * whole update: no network, or the site wants to know whether a person reads.
+ * whole update: no network, or the site wants to know whether a person reads,
+ * or `busy`, it asks to slow down.
  */
 export class CameraError extends Error {
-  constructor(readonly kind: 'skip' | 'network' | 'human') { super(kind); }
+  constructor(readonly kind: 'skip' | 'network' | 'human' | 'busy') { super(kind); }
 }
 
 export interface Picture { shot: Shot; strips: Buffer[]; forced: boolean }
@@ -151,6 +152,7 @@ export class Camera {
       if (/^ERR_(INTERNET_DISCONNECTED|NAME_NOT_RESOLVED|NETWORK_|ADDRESS_UNREACHABLE|PROXY_|CONNECTION_)/.test(outcome)) throw new CameraError('network');
       // Aborted: the page went elsewhere by itself, and that may be the page to read.
       if (outcome === 'ERR_ABORTED') await new Promise((done) => setTimeout(done, 3_000));
+      if (isTooMuch(status)) throw new CameraError('busy');
       if (isHumanCheck(status, contents.getTitle())) throw new CameraError('human');
       // Nothing arrived, an error, or a place out of the site such as a sign-in.
       if (status === 0 || status >= 400 || !isSameSite(contents.getURL(), url)) throw new CameraError('skip');

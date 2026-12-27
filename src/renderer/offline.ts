@@ -105,6 +105,7 @@ export function setUpOffline({ desk, state, openDialog, finish, release, icon }:
     page = null;
     // Pictures of whole pages: their memory is given back at once.
     sheet.replaceChildren();
+    void desk.fitWindow(null);
     release();
   }
 
@@ -216,8 +217,19 @@ export function setUpOffline({ desk, state, openDialog, finish, release, icon }:
   const scaleOf = (shot: OfflineShot): number => Math.min(1, scroller.clientWidth / shot.width) * zoom;
   function fit(): void {
     const shot = page?.shots[look];
-    if (shot) sheet.style.width = `${Math.round(shot.width * scaleOf(shot))}px`;
+    if (!shot) return;
+    sheet.style.width = `${Math.round(shot.width * scaleOf(shot))}px`;
+    // Nothing to do when it already is as it was saved.
+    find<HTMLButtonElement>('#reader-fit').disabled = zoom === 1 && scroller.clientWidth === shot.width;
   }
+  find('#reader-fit').addEventListener('click', () => {
+    const shot = page?.shots[look];
+    if (!shot) return;
+    zoom = 1;
+    fit();
+    // The bars around the page keep their width.
+    void desk.fitWindow(innerWidth - scroller.clientWidth + shot.width);
+  });
   new ResizeObserver(fit).observe(scroller);
 
   function changeZoom(step: number): void {
@@ -350,14 +362,40 @@ export function setUpOffline({ desk, state, openDialog, finish, release, icon }:
   function statusOf(rule: OfflineRule): string {
     const { run, problems, late, editions } = state().offline;
     if (run?.ruleId === rule.id) {
-      return run.waiting ? t('{done} of {total} pages. It goes on when you do not use the app.', { done: run.done, total: run.total })
-        : t('Saving: {done} of {total} pages', { done: run.done, total: run.total });
+      const { done, total, minutesLeft: count } = run;
+      if (run.waiting) return t('{done} of {total} pages. It goes on when you do not use the app.', { done, total });
+      if (done === 0) return t('Opening the first page');
+      if (!run.isSure) return t('Saving: {done} pages of at least {total}', { done, total });
+      const left = count === null || done >= total ? null : count <= 1 ? t('about a minute left') : t('about {count} minutes left', { count });
+      return [t('Saving: {done} of {total} pages', { done, total }), left].filter(Boolean).join(' · ');
     }
     const [newest] = editions[rule.id] ?? [];
     const facts = [newest ? t('{count} pages, saved on {date}', { count: newest.pages, date: whenSaved(newest.at) }) : t('No copy yet'),
       rule.extra.length > 0 && t('{count} pages asked for the next update', { count: rule.extra.length }),
       late.includes(rule.id) && t('The update waits until you do not use the app.'), problems[rule.id]];
     return facts.filter(Boolean).join(' · ');
+  }
+
+  /** Which pages the total is made of, level by level. */
+  function levelsOf(rule: OfflineRule): string {
+    const { run } = state().offline;
+    if (run?.ruleId !== rule.id || run.levels.length < 2) return '';
+    return [t('First page'), ...run.levels.slice(1).map(({ done, total, isSure }, index) => {
+      const level = index + 1;
+      if (isSure) return t('Level {level}: {done} of {total}', { level, done, total });
+      return total === 0 ? t('Level {level}: not known yet', { level }) : t('Level {level}: {done} of at least {total}', { level, done, total });
+    })].join(' · ');
+  }
+
+  /** The bar of the update of this rule, if there is one. */
+  function progressBar(rule: OfflineRule): HTMLElement[] {
+    const { run } = state().offline;
+    if (run?.ruleId !== rule.id) return [];
+    const bar = make('progress');
+    bar.value = run.share;
+    bar.setAttribute('aria-label', t('Pages saved'));
+    const levels = levelsOf(rule);
+    return levels ? [bar, make('div', 'hint levels', levels)] : [bar];
   }
 
   const updateButton = (rule: OfflineRule): HTMLButtonElement => {
@@ -372,10 +410,11 @@ export function setUpOffline({ desk, state, openDialog, finish, release, icon }:
     return make('section', 'box',
       make('div', 'line', make('strong', 'text', rule.name), make('span', 'hint', service?.name ?? ''),
         updateButton(rule), button(t('Change'), () => openForm(rule)), button(t('Remove'), () => desk.removeOfflineRule(rule.id))),
-      make('div', 'hint', statusOf(rule)),
+      make('div', 'hint', statusOf(rule)), ...progressBar(rule),
       ...editions.map((edition) => make('div', 'item',
         make('div', 'text', whenSaved(edition.at), make('div', 'hint', [t('{count} pages', { count: edition.pages }),
-          !edition.complete && t('Not whole'), edition.pinned > 0 && t('{count} kept', { count: edition.pinned })].filter(Boolean).join(', '))),
+          ...edition.levels.map((count, level) => count > 0 && (level === 0 ? t('First page') : t('Level {level}: {count}', { level, count }))),
+          !edition.complete && t('Not whole'), edition.pinned > 0 && t('{count} kept', { count: edition.pinned })].filter(Boolean).join(' · '))),
         button(t('Read'), () => show({ ruleId: rule.id, editionId: edition.id, url: null, top: 0 })),
         button(t('Delete'), () => desk.removeEdition(rule.id, edition.id)))));
   }
@@ -413,7 +452,8 @@ export function setUpOffline({ desk, state, openDialog, finish, release, icon }:
     }, 250);
   });
   find('#copies-empty').addEventListener('click', () => void desk.emptyOffline());
-  find('#home-copies').addEventListener('click', openCopies);
+  const ring = find('#offline-ring');
+  for (const item of [find('#home-copies'), ring]) item.addEventListener('click', openCopies);
 
   /** Runs a drawing only when what it shows has changed. */
   let homeKey = '';
@@ -427,11 +467,19 @@ export function setUpOffline({ desk, state, openDialog, finish, release, icon }:
     const key = JSON.stringify([config.offline, offline, locale(), config.services.map((item) => [item.id, item.name])]);
     if (key !== homeKey) {
       homeKey = key;
+      // Only for what the user started: the others must not be noticed.
+      const rule = offline.run?.byHand ? config.offline.find((item) => item.id === offline.run!.ruleId) : undefined;
+      ring.hidden = !rule;
+      if (rule) {
+        ring.title = `${rule.name}: ${statusOf(rule)}`;
+        ring.setAttribute('aria-label', ring.title);
+        find('.done', ring).style.strokeDasharray = `${Math.round(offline.run!.share * 100)} 100`;
+      }
       find('#home-offline').hidden = config.offline.length === 0;
       find('#home-offline-list').replaceChildren(...config.offline.map((rule) => {
         const [newest] = offline.editions[rule.id] ?? [];
         const open = button('', () => (newest ? show({ ruleId: rule.id, editionId: newest.id, url: null, top: 0 }) : openCopies()), 'read');
-        open.append(icon('offline'), make('span', '', make('strong', '', rule.name), make('div', 'hint', statusOf(rule))));
+        open.append(icon('offline'), make('span', '', make('strong', '', rule.name), make('div', 'hint', statusOf(rule)), ...progressBar(rule)));
         return make('div', 'line', open, updateButton(rule));
       }));
     }

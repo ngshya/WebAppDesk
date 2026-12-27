@@ -11,15 +11,13 @@ import { join } from 'node:path';
 import { net, type Session } from 'electron';
 import { t } from '../core/i18n.js';
 import {
-  editionsToDelete, excerpt, isDue, isPageToSave, OfflineQueue, pageKey, type EditionInfo, type Look, type OfflineMatch, type OfflinePage, type OfflinePreview,
-  type OfflineRule, type OfflineSettings, type OfflineShot, type OfflineState, type Shot,
+  editionsToDelete, excerpt, isDue, isPageToSave, OfflineQueue, pageKey, progressOf, REFUSED_MS, restMs, RETRY_MS, type EditionInfo, type Look, type OfflineMatch, type OfflinePage, type OfflinePreview,
+  type OfflineRule, type OfflineSettings, type OfflineShot, type OfflineState, type Progress, type Shot,
 } from '../core/offline.js';
 import { isId, isRecord } from '../core/read.js';
 import { UI_ORIGIN } from '../core/ui-files.js';
 import { Camera, CameraError, type Capture } from './offline-camera.js';
 
-/** Rest between two pages: the site must not feel it, and neither the computer. */
-const PAUSE_MS = 1_000;
 /** Failures in a row after which it is the network, or the site, and not the page. */
 const MAX_FAILURES = 3;
 const NEW = '.new-';
@@ -35,6 +33,8 @@ interface StoredPage {
   looks: Look[];
   pinned: boolean;
   read: boolean;
+  /** Links from the first page. */
+  depth: number;
 }
 interface Edition { id: string; at: number; complete: boolean; pages: StoredPage[] }
 /** What is written for a theme of a page, with the print of each strip to find equal ones. */
@@ -52,14 +52,25 @@ interface Hooks {
   onChange: () => void;
 }
 
-interface Run { rule: OfflineRule; byHand: boolean; done: number; total: number; waiting: boolean; stopped: boolean; abort: AbortController }
+interface Run { rule: OfflineRule; byHand: boolean; progress: Progress; waiting: boolean; stopped: boolean; abort: AbortController }
 
-const pause = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms));
+/** Waits, but no longer than the signal allows. */
+const pause = (ms: number, signal?: AbortSignal): Promise<void> => new Promise((done) => {
+  if (signal?.aborted) return done();
+  const end = (): void => {
+    clearTimeout(timer);
+    signal?.removeEventListener('abort', end);
+    done();
+  };
+  const timer = setTimeout(end, ms);
+  signal?.addEventListener('abort', end);
+});
 
 export class Offline {
   readonly #editions = new Map<string, Edition[]>();
   readonly #problems = new Map<string, string>();
-  readonly #tries = new Map<string, number>();
+  /** When the app may try a rule again by itself. */
+  readonly #notBefore = new Map<string, number>();
   #run: Run | null = null;
   /** Ends with the present update. */
   #ended: Promise<unknown> = Promise.resolve();
@@ -96,10 +107,10 @@ export class Offline {
     const late: string[] = [];
     for (const rule of this.hooks.rules()) {
       const own = this.#editions.get(rule.id) ?? [];
-      editions[rule.id] = own.map(({ id, at, complete, pages }) => ({ id, at, complete, pages: pages.length, pinned: pages.filter((page) => page.pinned).length }));
+      editions[rule.id] = own.map(({ id, at, complete, pages }) => ({ id, at, complete, pages: pages.length, levels: countLevels(pages), pinned: pages.filter((page) => page.pinned).length }));
       if (this.#run?.rule.id !== rule.id && isDue(rule, own[0]?.at ?? 0, 0, Date.now())) late.push(rule.id);
     }
-    const run = this.#run && { ruleId: this.#run.rule.id, done: this.#run.done, total: this.#run.total, waiting: this.#run.waiting };
+    const run = this.#run && { ruleId: this.#run.rule.id, waiting: this.#run.waiting, byHand: this.#run.byHand, ...this.#run.progress };
     return { editions, bytes: this.#bytes, run, problems: Object.fromEntries(this.#problems), late };
   }
 
@@ -119,7 +130,7 @@ export class Offline {
   /** Starts the update of a rule that is late, when nobody uses the app. Called from time to time. */
   tick(): void {
     if (this.#run || !this.hooks.mayUpdate() || !net.isOnline()) return;
-    const rule = this.hooks.rules().find((item) => isDue(item, this.#editions.get(item.id)?.[0]?.at ?? 0, this.#tries.get(item.id) ?? 0, Date.now()));
+    const rule = this.hooks.rules().find((item) => isDue(item, this.#editions.get(item.id)?.[0]?.at ?? 0, this.#notBefore.get(item.id) ?? 0, Date.now()));
     if (rule) void this.update(rule.id, false);
   }
 
@@ -157,8 +168,8 @@ export class Offline {
       else if (byHand) this.#problems.set(ruleId, t('Another update is running. Try again when it ends.'));
       return this.hooks.onChange();
     }
-    const run: Run = this.#run = { rule, byHand, done: 0, total: 1, waiting: false, stopped: false, abort: new AbortController() };
-    this.#tries.set(ruleId, Date.now());
+    const run: Run = this.#run = { rule, byHand, progress: { done: 0, total: 1, isSure: false, share: 0, minutesLeft: null, levels: [] }, waiting: false, stopped: false, abort: new AbortController() };
+    this.#notBefore.set(ruleId, Date.now() + RETRY_MS);
     this.#problems.delete(ruleId);
     this.hooks.onChange();
     try {
@@ -191,6 +202,8 @@ export class Offline {
     let problem: string | null = null;
     let failures = 0;
     let bytes = 0;
+    /** Time spent on pages and rests, without the waits for the user. */
+    let activeMs = 0;
     try {
       while (!run.stopped) {
         const next = queue.next();
@@ -208,6 +221,7 @@ export class Offline {
           continue;
         }
         if (run.abort.signal.aborted) run.abort = new AbortController();
+        const start = performance.now();
         camera ??= new Camera(session, userAgent);
         let capture: Capture;
         try {
@@ -219,12 +233,16 @@ export class Offline {
             continue;
           }
           failures = error.kind === 'skip' ? 0 : failures + 1;
+          // Asking again at once would only make it worse.
+          if (error.kind === 'busy' || error.kind === 'human') this.#notBefore.set(rule.id, Date.now() + REFUSED_MS);
           const isFirst = edition.pages.length === 0 && next.depth === 0;
-          if (isFirst || failures >= MAX_FAILURES || (error.kind === 'network' && !net.isOnline())) {
-            problem = { skip: t('The first page could not be opened. Open the service and check that you are signed in.'), network: t('The network did not answer.'), human: t('The site asks to check that you are a person. Open it, answer, then try again.') }[error.kind];
+          if (isFirst || error.kind === 'busy' || failures >= MAX_FAILURES || (error.kind === 'network' && !net.isOnline())) {
+            problem = { busy: t('The site asks to slow down. The app stopped and leaves it in peace for some hours.'), skip: t('The first page could not be opened. Open the service and check that you are signed in.'), network: t('The network did not answer.'), human: t('The site asks to check that you are a person. Open it, answer, then try again.') }[error.kind];
             break;
           }
-          queue.drop();
+          queue.drop(next);
+          await pause(restMs(Math.random()), run.abort.signal);
+          activeMs += performance.now() - start;
           continue;
         }
         failures = 0;
@@ -233,18 +251,25 @@ export class Offline {
         const twin = isTwin ? edition.pages.find((page) => page.keys.includes(pageKey(capture.url)!)) : undefined;
         if (isTwin) {
           twin?.keys.push(next.key);
-          queue.drop();
+          queue.drop(next);
         } else {
           const keys = [...new Set([next.key, pageKey(capture.url)!])];
-          const page: StoredPage = { n: edition.pages.length, url: capture.url, keys, title: capture.title || capture.url, looks: LOOKS.filter((look) => capture.pictures[look]), pinned: false, read: false };
+          const page: StoredPage = { n: edition.pages.length, url: capture.url, keys, title: capture.title || capture.url, looks: LOOKS.filter((look) => capture.pictures[look]), pinned: false, read: false, depth: next.depth };
           bytes += await this.#savePage(folder, rule.id, page, capture);
           edition.pages.push(page);
-          run.done = edition.pages.length;
           queue.add(capture.links, next);
         }
-        run.total = Math.max(run.done, queue.total);
-        this.hooks.onChange();
-        await pause(PAUSE_MS);
+        const show = (): void => {
+          run.progress = progressOf(edition.pages.length, queue, rule.maxPages, activeMs + performance.now() - start);
+          this.hooks.onChange();
+        };
+        show();
+        // Nobody waits for a rest after the last page.
+        if (run.progress.isSure && run.progress.done >= run.progress.total) continue;
+        await pause(restMs(Math.random()), run.abort.signal);
+        // With the rest in it, the time left is the right one.
+        show();
+        activeMs += performance.now() - start;
       }
     } finally {
       camera?.close();
@@ -314,7 +339,7 @@ export class Offline {
       };
     } catch (error) {
       const kind = error instanceof CameraError ? error.kind : 'skip';
-      return { links: 0, pictures: [], error: { skip: t('The page could not be opened.'), network: t('The network did not answer.'), human: t('The site asks to check that you are a person. Open it, answer, then try again.') }[kind] };
+      return { links: 0, pictures: [], error: { busy: t('The site asks to slow down. Try again later.'), skip: t('The page could not be opened.'), network: t('The network did not answer.'), human: t('The site asks to check that you are a person. Open it, answer, then try again.') }[kind] };
     } finally {
       camera.close();
     }
@@ -372,7 +397,7 @@ export class Offline {
     await this.#stopAndWait(ruleId);
     this.#editions.delete(ruleId);
     this.#problems.delete(ruleId);
-    this.#tries.delete(ruleId);
+    this.#notBefore.delete(ruleId);
     await rm(join(this.folder, ruleId), { recursive: true, force: true });
     await this.#measure();
   }
@@ -384,7 +409,7 @@ export class Offline {
       await this.#stopAndWait(ruleId);
       this.#editions.delete(ruleId);
       // Emptied on purpose: the app must not fill them again at once.
-      this.#tries.set(ruleId, now);
+      this.#notBefore.set(ruleId, now + RETRY_MS);
       await rm(join(this.folder, ruleId), { recursive: true, force: true });
     }
     await this.#measure();
@@ -475,6 +500,13 @@ export class Offline {
   }
 }
 
+/** How many pages are at each level. */
+function countLevels(pages: readonly StoredPage[]): number[] {
+  const levels = [0, 0, 0, 0];
+  for (const page of pages) levels[page.depth]! += 1;
+  return levels.slice(0, levels.findLastIndex((count) => count > 0) + 1);
+}
+
 const looksOf = (rule: OfflineRule): readonly Look[] => (rule.look === 'both' ? LOOKS : [rule.look]);
 
 /** Through a temporary file, so a crash never leaves half a list. */
@@ -488,7 +520,7 @@ function readEdition(folder: string, id: string): Edition | null {
   try {
     const value: unknown = JSON.parse(readFileSync(join(folder, 'index.json'), 'utf8'));
     if (!isId(id) || !isRecord(value) || typeof value.at !== 'number' || !Array.isArray(value.pages) || value.pages.length === 0) return null;
-    const isPage = (page: unknown): page is StoredPage => isRecord(page) && Number.isInteger(page.n) && typeof page.url === 'string' && typeof page.title === 'string'
+    const isPage = (page: unknown): page is StoredPage => isRecord(page) && Number.isInteger(page.n) && [0, 1, 2, 3].includes(page.depth as number) && typeof page.url === 'string' && typeof page.title === 'string'
       && Array.isArray(page.keys) && page.keys.length > 0 && Array.isArray(page.looks) && page.looks.length > 0 && page.looks.every((look) => LOOKS.includes(look as Look));
     return value.pages.every(isPage) ? { id, at: value.at, complete: value.complete === true, pages: value.pages } : null;
   } catch {

@@ -413,6 +413,8 @@ export interface DeskActions {
   askOffline(ruleId: string, url: string): Promise<void>;
   /** Opens a page of a copy on its site. */
   openOnline(ruleId: string, url: string): Promise<void>;
+  /** Gives the inside of the window this width, or with null the one that it had before. */
+  fitWindow(width: number | null): Promise<void>;
   exportBackup(): Promise<Result>;
   importBackup(): Promise<Result>;
 }

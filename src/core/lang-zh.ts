@@ -547,5 +547,18 @@ const words: Dictionary = {
   'Update also on battery': '使用电池时也更新',
   'Always mark the links in the copies': '始终标出副本中的链接',
   'The copies can hold private pages, and are not encrypted: who can read the disk can read them.': '副本可能包含私密页面且未加密：能读取磁盘的人就能读取它们。',
+  'Saving: {done} pages of at least {total}': '正在保存：{done} 页，至少共 {total} 页',
+  'Opening the first page': '正在打开起始页面',
+  'about a minute left': '约剩 1 分钟',
+  'about {count} minutes left': '约剩 {count} 分钟',
+  'Pages saved': '已保存的页面',
+  'The site asks to slow down. The app stopped and leaves it in peace for some hours.': '该网站要求放慢速度。应用已停止，几小时内不会再访问它。',
+  'The site asks to slow down. Try again later.': '该网站要求放慢速度，请稍后重试。',
+  'Saved width': '保存时的宽度',
+  'Makes the window as wide as the page was when it was saved': '将窗口调整为页面保存时的宽度',
+  'Level {level}: {done} of {total}': '第 {level} 层：{done} / {total}',
+  'Level {level}: {done} of at least {total}': '第 {level} 层：{done}，至少共 {total}',
+  'Level {level}: not known yet': '第 {level} 层：尚未确定',
+  'Level {level}: {count}': '第 {level} 层：{count}',
 };
 export default words;

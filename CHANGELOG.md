@@ -10,6 +10,10 @@ What changes for who uses the app. Versions are numbered as in
 - Before saving you choose the width of the pages and the theme: light, dark or both, with a preview.
 - Copies can be updated by hand or by themselves every 2, 6 or 24 hours. By themselves they start only when you have not used the app for 5 minutes, and stop as soon as you come back.
 - You choose how many copies to keep (1, 3, 7 or 14) and the space for all of them. "Keep" saves a single page from the cleaning, and one button deletes all the copies.
+- "Saved width" in the reader makes the window as wide as the pages were when they were saved. When you close the reader, the window goes back.
+- The number of pages is told also for each level of links, while saving and in the list of the copies.
+- A bar shows how far a copy is and about how long it takes. For those that you start, a small ring beside Home shows it also while you use other services.
+- Pages are read one at a time, with a rest of 2 to 6 seconds. If the site asks to slow down, the app stops at once and does not try again by itself for 6 hours.
 - A site that does not open offers its last copy. A search looks in the text of all the copies.
 
 ### Fixed

@@ -112,6 +112,7 @@ function connectBridge(desk: Desk, window: BrowserWindow): void {
     searchOffline: (text) => desk.offline.search(text),
     askOffline: (ruleId, url) => desk.askOffline(ruleId, url),
     openOnline: (ruleId, url) => desk.openOnline(ruleId, url),
+    fitWindow: (width) => desk.fitWindow(width),
     exportBackup: () => desk.exportBackup(),
     importBackup: () => desk.importBackup(),
   };

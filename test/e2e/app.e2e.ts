@@ -1072,11 +1072,12 @@ test('backup: saved, refused when wrong, restored', async () => {
 });
 
 /** A small news site. It can be switched off, and remembers what was asked. */
-const news = { isOn: true, slow: 0, asked: [] as string[] };
+const news = { isOn: true, isBusy: false, slow: 0, asked: [] as string[] };
 const newsPage: RequestListener = (request, response) => {
   const path = request.url!;
   if (path !== '/favicon.ico') news.asked.push(path);
   if (!news.isOn) return void request.socket.destroy();
+  if (news.isBusy && path.startsWith('/article-2')) return void response.writeHead(429).end('Too many requests');
   if (path === '/robots-check') return void response.writeHead(403, { 'content-type': 'text/html' }).end('<title>Just a moment...</title>');
   if (path === '/plain') return void response.writeHead(200, { 'content-type': 'text/html' }).end('<title>Plain</title><body style="background:white">No dark theme');
   const article = (n: number): string => `<p><a href="/article-${n}?utm_source=home"><img alt="" width="200" height="60" src="/picture.svg"></a>
@@ -1100,6 +1101,8 @@ test('offline: a site is saved from its menu, and read without the site', { time
   const base = `http://localhost:${await listen(createServer(newsPage))}`;
   await call('addService', { name: 'News', code: 'NE', workspaceId: 'w', startUrl: `${base}/news`, keep: [`${new URL(base).host}/*`], auth: [] });
   await open('News');
+  // The shortest rests between the pages.
+  await app.evaluate(() => { Math.random = () => 0; });
   const id = (await state()).config.services.find((item) => item.name === 'News')!.id;
   news.asked = [];
   await app.evaluate(({ webContents }, message) => webContents.getAllWebContents().find((item) => item.getURL().includes('index.html'))!.send('command', message),
@@ -1113,11 +1116,20 @@ test('offline: a site is saved from its menu, and read without the site', { time
   assert.equal(await ui.locator('#offline-previews img').count(), 2);
   await ui.getByRole('button', { name: 'Save and download' }).click();
   await until(state, (value) => value.offline.run !== null, 'the update starts at once');
+  // Also from another service it can be followed, beside Home.
+  await until(state, (value) => value.offline.run?.isSure === true, 'the total is known');
+  const { run } = (await state()).offline;
+  assert.deepEqual([run!.total, run!.byHand, run!.share], [4, true, run!.done / 4]);
+  assert.equal(await ui.locator('#copies-list progress').count(), 1);
+  assert.match(await ui.locator('#copies-list .levels').innerText(), /^First page · Level 1: \d of 3$/);
+  assert.match((await ui.locator('#offline-ring').getAttribute('title'))!, /^Daily news: Saving: \d of 4 pages/);
   for (let tries = 0; tries < 60 && (await state()).offline.run; tries += 1) await new Promise((done) => setTimeout(done, 500));
   const { offline, config } = await state();
   const rule = config.offline[0]!;
+  await ui.locator('#offline-ring').waitFor({ state: 'hidden' });
   assert.deepEqual([rule.width, rule.look, offline.problems], [800, 'both', {}]);
-  assert.deepEqual(offline.editions[rule.id]!.map((item) => [item.pages, item.complete]), [[4, true]]);
+  assert.deepEqual(offline.editions[rule.id]!.map((item) => [item.pages, item.levels, item.complete]), [[4, [1, 3], true]]);
+  await ui.getByText('4 pages · First page · Level 1: 3').waitFor();
   assert.ok(offline.bytes > 1000);
   assert.ok(!news.asked.some((path) => /logout|paper|deep/.test(path)), 'sign out, files and far pages are never opened');
 
@@ -1149,9 +1161,18 @@ test('offline: a site is saved from its menu, and read without the site', { time
   await ui.locator('#reader-look').click();
   assert.notEqual(await ui.locator('#reader-sheet img').first().getAttribute('src'), first, 'the other theme');
   await ui.locator('#reader-pin').click();
+
+  // The window takes the width that was chosen, and goes back when the reader closes.
+  const widthOf = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.getBounds().width);
+  const before = await widthOf();
+  await ui.locator('#reader-fit').click();
+  await until(() => ui.locator('#reader-page').evaluate((item) => item.clientWidth), (width) => width === 800, 'saved width');
+  await until(() => ui.locator('#reader-fit').isDisabled(), (is) => is, 'nothing more to fit');
+  assert.notEqual(await widthOf(), before);
   await until(state, (value) => value.offline.editions[rule.id]![0]!.pinned === 1, 'kept page');
   await ui.locator('#reader-close').click();
   await until(placeOfPage, (place) => place !== undefined, 'the service is back');
+  await until(widthOf, (width) => width === before, 'the window as before');
 
   await call('goHome');
   await ui.locator('#home-copies').click();
@@ -1203,6 +1224,19 @@ test('offline: a site without a dark theme gets one, and a check for robots is l
   assert.deepEqual((await preview('/plain')).pictures.map((item) => [item.look, item.forced]), [['light', false], ['dark', true]]);
   assert.deepEqual((await preview('/news')).pictures.map((item) => item.forced), [false, false]);
   assert.match((await preview('/robots-check')).error!, /check that you are a person/);
+
+  // "Too many requests" stops at the first answer, and what was read stays.
+  news.isBusy = true;
+  news.asked = [];
+  await call('saveOfflineRule', { ...rule, id: 'busy', every: 2 });
+  await call('updateOffline', 'busy');
+  news.isBusy = false;
+  const { offline } = await state();
+  assert.match(offline.problems.busy!, /asks to slow down/);
+  assert.deepEqual(offline.editions.busy!.map((item) => [item.pages, item.complete]), [[2, false]]);
+  assert.ok(!news.asked.includes('/article-3?utm_source=home') && !news.asked.includes('/article-3'), 'nothing more is asked');
+  await answerDialogs(0);
+  await call('removeOfflineRule', 'busy');
 });
 
 test('offline: the lock hides the copies, and they can all be deleted', async () => {

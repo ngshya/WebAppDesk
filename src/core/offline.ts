@@ -57,9 +57,41 @@ export interface EditionInfo {
   id: string;
   at: number;
   pages: number;
+  /** Pages for each number of links from the first one. */
+  levels: number[];
   pinned: number;
   /** Stopped before the end. */
   complete: boolean;
+}
+
+export interface OfflineRun extends Progress {
+  ruleId: string;
+  /** Interrupted because the user is back. */
+  waiting: boolean;
+  /** Asked by the user, who wants to follow it. */
+  byHand: boolean;
+}
+
+/** Pages at the same number of links from the first one. */
+export interface LevelProgress {
+  done: number;
+  total: number;
+  /** No page still to read can add others here. */
+  isSure: boolean;
+}
+
+/** How far an update is. */
+export interface Progress {
+  done: number;
+  total: number;
+  /** The total can no longer grow: every page that brings links has been read. */
+  isSure: boolean;
+  /** Part already done, from 0 to 1. */
+  share: number;
+  /** Null when there is not enough to tell. */
+  minutesLeft: number | null;
+  /** The same numbers for each level: the first page, the pages that it links to, and so on. */
+  levels: LevelProgress[];
 }
 
 export interface OfflineState {
@@ -67,7 +99,7 @@ export interface OfflineState {
   editions: Record<string, EditionInfo[]>;
   /** Space taken by all the copies. */
   bytes: number;
-  run: { ruleId: string; done: number; total: number; waiting: boolean } | null;
+  run: OfflineRun | null;
   /** Why the last update of a rule did not end well. */
   problems: Record<string, string>;
   /** Rules whose update is late: the app was in use or closed. */
@@ -116,6 +148,10 @@ export const WIDTH_MAX = 1600;
 export const UNUSED_MS = 5 * 60_000;
 /** After an update that failed, the next one waits. */
 export const RETRY_MS = 30 * 60_000;
+/** After a site has asked to slow down, or who is reading, it is left in peace for longer. */
+export const REFUSED_MS = 6 * 3_600_000;
+/** Rest between two pages, never the same: a person reads, and the site must not feel the app. */
+export const restMs = (random: number): number => Math.round(2_000 + random * 4_000);
 
 export const defaultOfflineSettings = (): OfflineSettings => ({ limitMb: 2048, onBattery: false, showLinks: false });
 
@@ -211,10 +247,32 @@ interface Wanted { url: string; key: string; depth: number }
 export class OfflineQueue {
   readonly #levels: Wanted[][] = [[], [], [], []];
   readonly #known = new Set<string>();
-  #taken = 0;
+  readonly #takenAt = [0, 0, 0, 0];
 
   constructor(private readonly rule: OfflineRule) {
     for (const url of [rule.url, ...rule.extra]) this.#put(url, url === rule.url ? 0 : 1);
+  }
+
+  get #taken(): number {
+    return this.#takenAt.reduce((total, count) => total + count, 0);
+  }
+
+  /** Pages of each level, down to the last one that the rule follows. */
+  get levels(): LevelProgress[] {
+    let room = this.rule.maxPages;
+    let isSure = true;
+    const levels: LevelProgress[] = [];
+    // Pages asked by the user are at level 1 also when no link is followed.
+    const last = Math.max(this.rule.depth, this.rule.extra.length > 0 ? 1 : 0);
+    for (let level = 0; level <= last; level += 1) {
+      const [done, waiting] = [this.#takenAt[level]!, this.#levels[level]!.length];
+      // The nearest pages are read first: the others get the places that are left.
+      const total = Math.min(room, done + waiting);
+      levels.push({ done, total, isSure });
+      room -= total;
+      isSure &&= waiting === 0 || room === 0;
+    }
+    return levels;
   }
 
   #put(url: string, level: number, depth = level): void {
@@ -229,21 +287,26 @@ export class OfflineQueue {
     return Math.min(this.rule.maxPages, this.#taken + this.#levels.flat().length);
   }
 
+  /** Nothing more can be added: only pages without followed links are left, or there is no room. */
+  get isSure(): boolean {
+    return this.total >= this.rule.maxPages || this.#levels.flat().every((page) => page.depth >= this.rule.depth);
+  }
+
   next(): Wanted | null {
     if (this.#taken >= this.rule.maxPages) return null;
     const next = this.#levels.find((level) => level.length > 0)?.shift() ?? null;
-    if (next) this.#taken += 1;
+    if (next) this.#takenAt[next.depth]! += 1;
     return next;
   }
 
   /** Interrupted: it is the next one again. */
   giveBack(page: Wanted): void {
-    this.#taken -= 1;
-    this.#levels[Math.min(page.depth, 3)]!.unshift(page);
+    this.drop(page);
+    this.#levels[page.depth]!.unshift(page);
   }
 
   /** The page cannot be saved: another one takes its place. */
-  drop(): void { this.#taken -= 1; }
+  drop(page: Wanted): void { this.#takenAt[page.depth]! -= 1; }
 
   /** Another address turned out to be this page. */
   know(url: string): boolean {
@@ -266,13 +329,28 @@ export class OfflineQueue {
 
 /** Tells whether the site asks who is reading. The app then stops: that answer belongs to the user. */
 export function isHumanCheck(status: number, title: string): boolean {
-  return status === 403 || status === 429 || /^(just a moment|attention required|are you a robot|verify you are human|access denied)/i.test(title.trim());
+  return status === 403 || /^(just a moment|attention required|are you a robot|verify you are human|access denied)/i.test(title.trim());
+}
+
+/** Too many requests: the site asks to slow down. */
+export const isTooMuch = (status: number): boolean => status === 429;
+
+/**
+ * Tells how far an update is. While links are still being discovered the part
+ * is counted on the largest total, so the bar never goes back.
+ */
+export function progressOf(done: number, queue: Pick<OfflineQueue, 'total' | 'isSure' | 'levels'>, maxPages: number, activeMs: number): Progress {
+  const total = Math.max(done, queue.total);
+  const isSure = queue.isSure && done > 0;
+  // The first page alone says little about the time of the others.
+  const minutesLeft = isSure && done >= 2 ? Math.ceil(activeMs / done * (total - done) / 60_000) : null;
+  return { done, total, isSure, share: Math.min(1, done / Math.max(1, isSure ? total : maxPages)), minutesLeft, levels: queue.levels };
 }
 
 // ---- When and how many --------------------------------------------------------------
 
-export function isDue(rule: OfflineRule, lastEdition: number, lastTry: number, now: number): boolean {
-  return rule.every > 0 && now - lastEdition >= rule.every * 3_600_000 && now - lastTry >= RETRY_MS;
+export function isDue(rule: OfflineRule, lastEdition: number, notBefore: number, now: number): boolean {
+  return rule.every > 0 && now - lastEdition >= rule.every * 3_600_000 && now >= notBefore;
 }
 
 export interface UseFacts {

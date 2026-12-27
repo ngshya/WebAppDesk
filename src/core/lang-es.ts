@@ -547,5 +547,18 @@ const words: Dictionary = {
   'Update also on battery': 'Actualizar también con batería',
   'Always mark the links in the copies': 'Marcar siempre los enlaces en las copias',
   'The copies can hold private pages, and are not encrypted: who can read the disk can read them.': 'Las copias pueden contener páginas privadas y no están cifradas: quien pueda leer el disco puede leerlas.',
+  'Saving: {done} pages of at least {total}': 'Guardando: {done} páginas de al menos {total}',
+  'Opening the first page': 'Abriendo la primera página',
+  'about a minute left': 'falta un minuto aproximadamente',
+  'about {count} minutes left': 'faltan unos {count} minutos',
+  'Pages saved': 'Páginas guardadas',
+  'The site asks to slow down. The app stopped and leaves it in peace for some hours.': 'El sitio pide ir más despacio. La aplicación se ha detenido y lo deja en paz unas horas.',
+  'The site asks to slow down. Try again later.': 'El sitio pide ir más despacio. Inténtalo más tarde.',
+  'Saved width': 'Anchura guardada',
+  'Makes the window as wide as the page was when it was saved': 'Da a la ventana la anchura que tenía la página al guardarla',
+  'Level {level}: {done} of {total}': 'Nivel {level}: {done} de {total}',
+  'Level {level}: {done} of at least {total}': 'Nivel {level}: {done} de al menos {total}',
+  'Level {level}: not known yet': 'Nivel {level}: aún no se sabe',
+  'Level {level}: {count}': 'Nivel {level}: {count}',
 };
 export default words;

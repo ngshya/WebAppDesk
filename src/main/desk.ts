@@ -4,7 +4,7 @@ import { readFile, stat, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  app, BaseWindow, clipboard, dialog, nativeTheme, net, Notification, powerMonitor, session, shell, systemPreferences,
+  app, BaseWindow, clipboard, dialog, nativeTheme, net, Notification, powerMonitor, screen, session, shell, systemPreferences,
   type AuthInfo, type BrowserWindow, type WebContents,
 } from 'electron';
 import { createBackup, readBackup } from '../core/backup.js';
@@ -12,7 +12,7 @@ import { certificateForPage } from '../core/certificates.js';
 import { addService, addServices, addWorkspace, moveService, moveWorkspace, parseNewService, removeService, removeWorkspace, updateService, updateWorkspace } from '../core/config.js';
 import { hasFavorite, moveFavorite, removeFavorite, toggleFavorite } from '../core/favorites.js';
 import { checkForecast, idleAction, shouldCheck, sleepForecast, type CheckFacts, type IdleFacts } from '../core/idle.js';
-import { pageBounds, TITLE_BAR_HEIGHT, type Bounds } from '../core/layout.js';
+import { pageBounds, TITLE_BAR_HEIGHT, withWidth, type Bounds } from '../core/layout.js';
 import { RateLimiter } from '../core/limiter.js';
 import { decideNavigation, isSiteOf, matchesAny } from '../core/links.js';
 import { attributeMemory, chooseToSleep } from '../core/memory.js';
@@ -113,6 +113,8 @@ export class Desk {
   readonly offline: Offline;
   /** Last click or key in the app, or its return to the front. */
   #lastInput = Date.now();
+  /** Window before it was fitted to an offline page, and its width since then. */
+  #fitted: { before: Bounds; wasMaximized: boolean; width: number } | null = null;
   readonly #ownUserAgent = app.userAgentFallback;
   readonly #userAgent = cleanUserAgent(app.userAgentFallback);
   /** Ten links in ten seconds: more than a person, less than a broken page. */
@@ -379,6 +381,34 @@ export class Desk {
     if (!matchesAny(url, service.keep)) return this.#openExternal(url);
     this.select(service.id);
     this.#views.get(service.id)?.open(url);
+  }
+
+  /**
+   * Makes the window as wide as an offline page needs, so it is read as it was
+   * saved. Then it goes back, unless the user has changed it in the meantime.
+   */
+  async fitWindow(width: unknown): Promise<void> {
+    const { window } = this;
+    if (width === null) {
+      const fitted = this.#fitted;
+      this.#fitted = null;
+      if (!fitted || window.isMaximized() || window.isFullScreen() || window.getBounds().width !== fitted.width) return;
+      window.setBounds(fitted.before);
+      if (fitted.wasMaximized) window.maximize();
+      return;
+    }
+    if (typeof width !== 'number' || !Number.isFinite(width) || width < 300 || width > 5_000) return;
+    // On some systems the window leaves the whole screen little by little.
+    const leave = (name: 'leave-full-screen' | 'unmaximize', go: () => void): Promise<unknown> =>
+      within(1_500, new Promise<void>((done) => { window.once(name as 'unmaximize', () => done()); go(); }), null);
+    const wasMaximized = window.isMaximized();
+    if (window.isFullScreen()) await leave('leave-full-screen', () => window.setFullScreen(false));
+    if (window.isMaximized()) await leave('unmaximize', () => window.unmaximize());
+    if (window.isDestroyed()) return;
+    const bounds = window.getBounds();
+    const frame = bounds.width - window.getContentSize()[0]!;
+    window.setBounds(withWidth(bounds, width + frame, screen.getDisplayMatching(bounds).workArea));
+    this.#fitted = { before: this.#fitted?.before ?? bounds, wasMaximized: this.#fitted?.wasMaximized ?? wasMaximized, width: window.getBounds().width };
   }
 
   /** Reads a picture of a copy for the interface. Nothing while the app is covered. */
@@ -1558,7 +1588,8 @@ export class Desk {
 
   /** Remembers the window size. Called while the window is closing. */
   saveWindow(): void {
-    const { width, height } = this.window.getNormalBounds();
+    // The width of an offline page is not the one that the user chose.
+    const { width, height } = this.#fitted?.before ?? this.window.getNormalBounds();
     this.#config = { ...this.#config, window: { width, height } };
     this.#save();
   }

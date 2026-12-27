@@ -2,7 +2,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { defaultConfig, parseConfig, removeService, removeWorkspace } from '../src/core/config.js';
-import { editionsToDelete, excerpt, isDue, isHumanCheck, isPageToSave, isSameSite, mayUpdate, OfflineQueue, pageKey, readOfflineRule, readOfflineSettings, UNUSED_MS, type OfflineRule } from '../src/core/offline.js';
+import { withWidth } from '../src/core/layout.js';
+import { editionsToDelete, excerpt, isDue, isHumanCheck, isPageToSave, isSameSite, isTooMuch, mayUpdate, OfflineQueue, pageKey, progressOf, readOfflineRule, readOfflineSettings, restMs, UNUSED_MS, type OfflineRule } from '../src/core/offline.js';
 import { sampleConfig } from './sample.js';
 
 const START = 'https://www.news.example/economy';
@@ -74,7 +75,7 @@ test('pages are taken by levels, articles before menus, each one once', () => {
   assert.equal(third.url, 'https://news.example/long');
   queue.add([{ url: 'https://news.example/deeper', text: 'Too far from the first page to be saved' }], third);
   // One that cannot be saved leaves its place to another.
-  queue.drop();
+  queue.drop(third);
   assert.equal(queue.next()!.url, 'https://news.example/sport');
   assert.equal(queue.next()!.url, 'https://news.example/z');
   assert.equal(queue.next(), null);
@@ -92,7 +93,7 @@ test('updates by themselves happen only when nobody uses the app', () => {
   const hour = 3_600_000;
   assert.ok(isDue(rule({ every: 2 }), 0, 0, 2 * hour));
   assert.ok(!isDue(rule({ every: 2 }), 0, 0, hour));
-  assert.ok(!isDue(rule({ every: 2 }), 0, 5 * hour - 1, 5 * hour), 'it has just been tried');
+  assert.ok(!isDue(rule({ every: 2 }), 0, 5 * hour + 1, 5 * hour), 'it has just been tried');
   assert.ok(!isDue(rule({ every: 0 }), 0, 0, 99 * hour));
 });
 
@@ -107,8 +108,51 @@ test('old editions go away, never the last whole one', () => {
 });
 
 test('a check that asks whether you are human stops the update', () => {
-  assert.ok(isHumanCheck(403, 'x') && isHumanCheck(429, '') && isHumanCheck(200, 'Just a moment...'));
+  assert.ok(isHumanCheck(403, 'x') && isHumanCheck(200, 'Just a moment...'));
   assert.ok(!isHumanCheck(200, 'A moment of peace') && !isHumanCheck(404, 'Not found'));
+});
+
+test('a site that asks to slow down is not one that asks who is reading', () => {
+  assert.ok(isTooMuch(429) && !isTooMuch(403) && !isHumanCheck(429, ''));
+  assert.deepEqual([restMs(0), restMs(0.5), restMs(1)], [2000, 4000, 6000]);
+});
+
+test('progress: the bar never goes back while links are still being found', () => {
+  const deep = rule({ depth: 2, maxPages: 10 });
+  const queue = new OfflineQueue(deep);
+  const shares: number[] = [];
+  const read = (paths: string[]): void => {
+    const page = queue.next()!;
+    queue.add(paths.map((path) => ({ url: `https://news.example/${path}`, text: path })), page);
+    shares.push(progressOf(shares.length + 1, queue, 10, 60_000).share);
+  };
+  read(['a', 'b']);
+  assert.deepEqual(progressOf(1, queue, 10, 60_000), { done: 1, total: 3, isSure: false, share: 0.1, minutesLeft: null, levels: [
+    { done: 1, total: 1, isSure: true }, { done: 0, total: 2, isSure: true }, { done: 0, total: 0, isSure: false }] });
+  read(['c', 'd']);
+  read([]);
+  // Only pages of the last level are left: now the total is known.
+  assert.deepEqual(progressOf(3, queue, 10, 180_000), { done: 3, total: 5, isSure: true, share: 0.6, minutesLeft: 2, levels: [
+    { done: 1, total: 1, isSure: true }, { done: 2, total: 2, isSure: true }, { done: 0, total: 2, isSure: true }] });
+  read([]);
+  read([]);
+  assert.deepEqual(shares, [...shares].sort((a, b) => a - b));
+  assert.equal(shares.at(-1), 1);
+  assert.equal(progressOf(0, new OfflineQueue(deep), 10, 0).share, 0);
+});
+
+test('the pages of each level add up to the total, also when there is no room for all', () => {
+  const queue = new OfflineQueue(rule({ depth: 2, maxPages: 3 }));
+  queue.add(['a', 'b', 'c', 'd'].map((path) => ({ url: `https://news.example/${path}`, text: path })), queue.next()!);
+  assert.deepEqual(queue.levels.map((level) => [level.total, level.isSure]), [[1, true], [2, true], [0, true]]);
+  const asked = new OfflineQueue(rule({ depth: 0, extra: ['https://news.example/asked'] }));
+  assert.deepEqual(asked.levels.map((level) => level.total), [1, 1]);
+});
+
+test('a window takes the width of a page and stays on its screen', () => {
+  const screen = { x: 100, y: 0, width: 1000, height: 700 };
+  assert.deepEqual(withWidth({ x: 700, y: 20, width: 300, height: 500 }, 600, screen), { x: 500, y: 20, width: 600, height: 500 });
+  assert.deepEqual(withWidth({ x: 150, y: 20, width: 300, height: 500 }, 3000, screen), { x: 100, y: 20, width: 1000, height: 500 });
 });
 
 test('a search ignores capitals and accents and shows the words around', () => {
