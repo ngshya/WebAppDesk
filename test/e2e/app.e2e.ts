@@ -924,10 +924,23 @@ test('states are icons, visible also in the narrow bar', async () => {
   await call('updateSettings', { bar: { position: 'left', size: 68 } });
   await ui.locator('body[data-compact]').waitFor();
   assert.equal(await tile('Site work').locator('.i-mute').isVisible(), true);
-  assert.equal(await tile('Site work').locator('.i-sleep').isVisible(), true);
+  // Asleep with something to read: the count turns gray, in place of the icon.
+  assert.equal(await tile('Site work').locator('.unread.asleep').isVisible(), true);
+  assert.equal(await tile('Site work').locator('.i-sleep').count(), 0);
   assert.match(await tile('Site work').getAttribute('title') ?? '', /asleep, muted/);
   await call('updateService', 'sw', { muted: false });
   await call('updateSettings', { bar: { position: 'left', size: 236 } });
+
+  // With nothing to read there is the icon, and awake the count has its color.
+  const before = title;
+  title = 'Site';
+  await open('Site work');
+  await until(state, (value) => value.status.sw?.unread === 0, 'nothing to read');
+  await open('Site personal');
+  await call('hibernate', 'sw');
+  await tile('Site work').locator('.i-sleep').waitFor();
+  assert.equal(await tile('Site personal').locator('.unread:not(.asleep)').count(), 1);
+  title = before;
 });
 
 test('find in page counts the matches', async () => {

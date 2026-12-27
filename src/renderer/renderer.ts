@@ -109,9 +109,10 @@ function drawService(service: Service): HTMLElement {
   tile.classList.toggle('hibernated', Boolean(status?.hibernated));
   tile.setAttribute('aria-current', String(isActive));
   tile.setAttribute('aria-label', status?.unread ? t('{name}, {count} unread', { name: service.name, count: status.unread }) : service.name);
-  const states: Array<[icon: string, words: string]> = [];
+  const states: Array<[icon: string | null, words: string]> = [];
   if (status?.checking) states.push(['check', t('looking for news')]);
-  else if (status?.hibernated) states.push(['sleep', t('asleep')]);
+  // With a count, its gray says the same: an icon more would be out of line with the others.
+  else if (status?.hibernated) states.push([status.unread ? null : 'sleep', t('asleep')]);
   if (service.muted) states.push(['mute', t('muted')]);
   else if (status?.audible) states.push(['sound', t('playing sound')]);
   if (status?.detached) states.push(['window', t('in its own window')]);
@@ -121,8 +122,9 @@ function drawService(service: Service): HTMLElement {
   tile.addEventListener('pointerenter', () => void drawForecast(tile));
   tile.append(code(service), make('span', 'name', service.name));
   // The words are in the title of the tile, read also by screen readers.
-  if (states.length) tile.append(make('span', 'state', ...states.map(([name]) => icon(name))));
-  if (status?.unread) tile.append(make('span', 'unread', status.unread > 99 ? '99+' : String(status.unread)));
+  const icons = states.flatMap(([name]) => (name ? [icon(name)] : []));
+  if (icons.length) tile.append(make('span', 'state', ...icons));
+  if (status?.unread) tile.append(make('span', status.hibernated ? 'unread asleep' : 'unread', status.unread > 99 ? '99+' : String(status.unread)));
   tile.addEventListener('contextmenu', () => void desk.serviceMenu(service.id));
   if (!status?.opened) {
     // A pointer that stops here is about to click. One that passes by is not.

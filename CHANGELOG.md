@@ -17,6 +17,9 @@ What changes for who uses the app. Versions are numbered as in
 - Pages are read one at a time, with a rest of 2 to 6 seconds. If the site asks to slow down, the app stops at once and does not try again by itself for 6 hours.
 - A site that does not open offers its last copy. A search looks in the text of all the copies.
 
+### Changed
+- A sleeping service with unread messages shows its count in gray, in place of the sleep icon.
+
 ### Fixed
 - When a service wakes up, its last view stays until the page is really back. Before, WhatsApp and others showed their own loading screen first.
 
