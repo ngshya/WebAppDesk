@@ -22,8 +22,12 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
+  # A push to develop and its pull request check the same commit. The push skips
+  # some jobs, and GitHub counts a skipped one as passed: with the same name it
+  # would open the way to `main` before the real check has ended. So the names
+  # that protect `main` are used only where the job really runs.
   release-ready:
-    name: Ready for main
+    name: ${{ (github.base_ref == 'main') && 'Ready for main' || 'Ready for main, not needed here' }}
     if: github.base_ref == 'main'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -210,7 +214,7 @@ jobs:
   # One name for the rule that protects `main`. "always" matters: a job that is
   # skipped because another one failed would count as passed.
   mac:
-    name: macOS
+    name: ${{ (github.base_ref == 'main' || github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && 'macOS' || 'macOS, not needed here' }}
     needs: [mac-app, mac-package]
     if: always() && (github.base_ref == 'main' || github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-24.04
@@ -222,7 +226,7 @@ jobs:
         run: test "$RESULTS" = "success success"
 
   windows:
-    name: Windows
+    name: ${{ (github.base_ref == 'main' || github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && 'Windows' || 'Windows, not needed here' }}
     if: github.base_ref == 'main' || github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
     runs-on: windows-2025
     timeout-minutes: 30
