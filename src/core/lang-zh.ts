@@ -580,5 +580,10 @@ const words: Dictionary = {
   'That of the small browser': '小浏览器的登录',
   'Cookies, sign-ins and cache of the small browser': '小浏览器的 Cookie、登录和缓存',
   'Pages are saved as pictures, with links that work. To add a site use + beside "Offline" in the bar, or the menu of a service.': '页面保存为图片，链接可用。要添加网站，请使用栏中“离线”旁的 +，或服务的菜单。',
+  'Wait between two pages': '两个页面之间的等待',
+  'No wait': '不等待',
+  '{from} to {to} seconds': '{from} 到 {to} 秒',
+  'Pages read at the same time': '同时读取的页面数',
+  'From 1 to {max}. Each page uses memory while it is read: above 4 the gain is often small. A site may also ask to slow down: the app then stops that update by itself.': '从 1 到 {max}。每个页面在读取时都会占用内存：超过 4 个时提升往往很小。网站也可能要求放慢：此时应用会自动停止该更新。',
 };
 export default words;

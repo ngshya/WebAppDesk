@@ -89,7 +89,9 @@ export class ServiceView {
     this.#options = options;
     this.service = options.service;
     this.status = { loading: true, unread: 0, url: options.url, error: null, audible: false, waking: options.waking };
-    this.view = new WebContentsView({ webPreferences: this.#preferences() });
+    // A page that loads by itself, to look for news or to reload, must not take
+    // the cursor from where the user is writing. `Desk` gives it to a page that is opened.
+    this.view = new WebContentsView({ webPreferences: { ...this.#preferences(), focusOnNavigation: false } });
     this.contents = this.view.webContents;
     this.view.setBackgroundColor('#ffffff');
     // Set before the first load: changing it later would reload the page.

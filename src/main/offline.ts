@@ -198,82 +198,113 @@ export class Offline {
     const edition: Edition = { id, at: Number(id), complete: false, pages: [] };
     const limit = rule.maxMb * 1_000_000;
     const { session, userAgent } = await this.hooks.open(rule);
-    let camera: Camera | null = null;
+    const { parallel } = this.hooks.settings();
+    /** Addresses that led to a page known with another one. */
+    const twins: Array<{ key: string; to: string }> = [];
     let problem: string | null = null;
+    /** Nobody begins another page. */
+    let isOver = false;
+    let isBroken = false;
     let failures = 0;
     let bytes = 0;
     /** Time spent on pages and rests, without the waits for the user. */
     let activeMs = 0;
-    try {
-      while (!run.stopped) {
-        const next = queue.next();
-        if (!next) { edition.complete = true; break; }
-        if (bytes > limit) {
-          problem = t('The space for one copy is over: the last pages are missing.');
-          edition.complete = true;
-          break;
-        }
-        if (!run.byHand && !this.hooks.mayUpdate()) {
-          queue.giveBack(next);
-          camera?.close();
-          camera = null;
-          await this.#wait(run);
-          continue;
-        }
-        if (run.abort.signal.aborted) run.abort = new AbortController();
-        const start = performance.now();
-        camera ??= new Camera(session, userAgent);
-        let capture: Capture;
-        try {
-          capture = await camera.capture(next.url, { width: rule.width, looks: looksOf(rule), signal: run.abort.signal });
-        } catch (error) {
-          if (!(error instanceof CameraError)) {
-            if (!run.abort.signal.aborted) throw error;
-            queue.giveBack(next);
-            continue;
-          }
-          failures = error.kind === 'skip' ? 0 : failures + 1;
-          // Asking again at once would only make it worse.
-          if (error.kind === 'busy' || error.kind === 'human') this.#notBefore.set(rule.id, Date.now() + REFUSED_MS);
-          const isFirst = edition.pages.length === 0 && next.depth === 0;
-          if (isFirst || error.kind === 'busy' || failures >= MAX_FAILURES || (error.kind === 'network' && !net.isOnline())) {
-            problem = { busy: t('The site asks to slow down. The app stopped and leaves it in peace for some hours.'), skip: (rule.serviceId ? t('The first page could not be opened. Open the service and check that you are signed in.') : t('The first page could not be opened. Check its address.')), network: t('The network did not answer.'), human: t('The site asks to check that you are a person. Open it, answer, then try again.') }[error.kind];
+
+    /** Something that concerns all the pages: those being read are left. */
+    const breakOff = (): void => {
+      isOver = true;
+      isBroken = true;
+      run.abort.abort();
+    };
+    /** Reads one page after the other. Several of these work side by side. */
+    const work = async (): Promise<void> => {
+      let camera: Camera | null = null;
+      try {
+        while (!run.stopped && !isOver) {
+          if (bytes > limit && !queue.isEmpty) {
+            problem = t('The space for one copy is over: the last pages are missing.');
+            isOver = true;
             break;
           }
-          queue.drop(next);
-          await pause(restMs(Math.random()), run.abort.signal);
-          activeMs += performance.now() - start;
-          continue;
+          const next = queue.next();
+          if (!next) {
+            if (!queue.isReading) break;
+            await pause(100);
+            continue;
+          }
+          if (!run.byHand && !this.hooks.mayUpdate()) {
+            queue.giveBack(next);
+            camera?.close();
+            camera = null;
+            await this.#wait(run);
+            continue;
+          }
+          if (run.abort.signal.aborted) run.abort = new AbortController();
+          // Its own: another one can take its place while this page is read.
+          const { signal } = run.abort;
+          const start = performance.now();
+          camera ??= new Camera(session, userAgent);
+          let capture: Capture;
+          try {
+            capture = await camera.capture(next.url, { width: rule.width, looks: looksOf(rule), signal });
+          } catch (error) {
+            if (!(error instanceof CameraError)) {
+              if (!signal.aborted) throw error;
+              queue.giveBack(next);
+              continue;
+            }
+            failures = error.kind === 'skip' ? 0 : failures + 1;
+            // Asking again at once would only make it worse.
+            if (error.kind === 'busy' || error.kind === 'human') this.#notBefore.set(rule.id, Date.now() + REFUSED_MS);
+            const isFirst = edition.pages.length === 0 && next.depth === 0;
+            if (isFirst || error.kind === 'busy' || failures >= MAX_FAILURES || (error.kind === 'network' && !net.isOnline())) {
+              problem = { busy: t('The site asks to slow down. The app stopped and leaves it in peace for some hours.'), skip: (rule.serviceId ? t('The first page could not be opened. Open the service and check that you are signed in.') : t('The first page could not be opened. Check its address.')), network: t('The network did not answer.'), human: t('The site asks to check that you are a person. Open it, answer, then try again.') }[error.kind];
+              breakOff();
+              break;
+            }
+            queue.drop(next);
+            await pause(restMs(Math.random(), this.hooks.settings().rest), signal);
+            activeMs += (performance.now() - start) / parallel;
+            continue;
+          }
+          failures = 0;
+          // Two links can lead to the same page.
+          if (pageKey(capture.url) !== next.key && queue.know(capture.url)) {
+            twins.push({ key: next.key, to: pageKey(capture.url)! });
+            queue.drop(next);
+          } else {
+            const keys = [...new Set([next.key, pageKey(capture.url)!])];
+            const page: StoredPage = { n: edition.pages.length, url: capture.url, keys, title: capture.title || capture.url, looks: LOOKS.filter((look) => capture.pictures[look]), pinned: false, read: false, depth: next.depth };
+            // Before it is written: the number of its files is taken from now on.
+            edition.pages.push(page);
+            bytes += await this.#savePage(folder, rule.id, page, capture);
+            queue.add(capture.links, next);
+          }
+          const show = (): void => {
+            run.progress = progressOf(edition.pages.length, queue, rule.maxPages, activeMs + (performance.now() - start) / parallel);
+            this.hooks.onChange();
+          };
+          show();
+          // Nobody waits for a rest after the last page. One being read could still add others.
+          if (queue.isEmpty && (queue.isSure || !queue.isReading)) continue;
+          await pause(restMs(Math.random(), this.hooks.settings().rest, performance.now() - capture.leftAt), signal);
+          // With the rest in it, the time left is the right one.
+          show();
+          activeMs += (performance.now() - start) / parallel;
         }
-        failures = 0;
-        // Two links can lead to the same page.
-        const isTwin = pageKey(capture.url) !== next.key && queue.know(capture.url);
-        const twin = isTwin ? edition.pages.find((page) => page.keys.includes(pageKey(capture.url)!)) : undefined;
-        if (isTwin) {
-          twin?.keys.push(next.key);
-          queue.drop(next);
-        } else {
-          const keys = [...new Set([next.key, pageKey(capture.url)!])];
-          const page: StoredPage = { n: edition.pages.length, url: capture.url, keys, title: capture.title || capture.url, looks: LOOKS.filter((look) => capture.pictures[look]), pinned: false, read: false, depth: next.depth };
-          bytes += await this.#savePage(folder, rule.id, page, capture);
-          edition.pages.push(page);
-          queue.add(capture.links, next);
-        }
-        const show = (): void => {
-          run.progress = progressOf(edition.pages.length, queue, rule.maxPages, activeMs + performance.now() - start);
-          this.hooks.onChange();
-        };
-        show();
-        // Nobody waits for a rest after the last page.
-        if (run.progress.isSure && run.progress.done >= run.progress.total) continue;
-        await pause(restMs(Math.random()), run.abort.signal);
-        // With the rest in it, the time left is the right one.
-        show();
-        activeMs += performance.now() - start;
+      } catch (error) {
+        // A full disk, for example: the others must not go on writing.
+        breakOff();
+        throw error;
+      } finally {
+        camera?.close();
       }
-    } finally {
-      camera?.close();
-    }
+    };
+    const ends = await Promise.allSettled(Array.from({ length: parallel }, work));
+    const failed = ends.find((end) => end.status === 'rejected');
+    if (failed) throw failed.reason;
+    edition.complete = !run.stopped && !isBroken;
+    for (const { key, to } of twins) edition.pages.find((page) => page.keys.includes(to))?.keys.push(key);
     // Removed in the meantime, with its folder.
     if (this.#closed || edition.pages.length === 0 || !existsSync(folder)) {
       await rm(folder, { recursive: true, force: true });

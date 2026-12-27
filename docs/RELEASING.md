@@ -32,7 +32,11 @@ Merge it with **"Create a merge commit"**. With "Squash" or "Rebase", `main` and
 `develop` would no longer share their history, and the next pull request would
 be full of false conflicts.
 
-About 15 minutes later the release is on GitHub, with its tag, its notes and:
+The files are those that the pull request has checked, so a minute or two later the
+release is on GitHub. If `main` has changed in the meantime, or more than 7 days have
+passed, they are checked and built again, and it takes longer.
+
+The release comes with its tag, its notes and:
 
 | File | For |
 |---|---|

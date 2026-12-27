@@ -15,7 +15,9 @@ test('a rule has sensible values, and wrong ones take the default', () => {
   assert.equal(readOfflineRule({ ...rule(), id: '../x' }), null);
   const odd = readOfflineRule({ ...rule(), depth: 9, keep: 5, every: 1, width: 10, look: 'x', extra: ['javascript:1', 'https://a.b/c'] })!;
   assert.deepEqual([odd.depth, odd.keep, odd.every, odd.width, odd.look, odd.extra], [1, 3, 0, 1200, 'light', ['https://a.b/c']]);
-  assert.deepEqual(readOfflineSettings({ limitMb: 1 }), { limitMb: 2048, onBattery: false, showLinks: false, folded: false });
+  assert.deepEqual(readOfflineSettings({ limitMb: 1 }), { limitMb: 2048, onBattery: false, showLinks: false, folded: false, rest: 6, parallel: 4 });
+  assert.deepEqual([{ parallel: 64 }, { parallel: 65 }, { parallel: 0 }, { parallel: 1.5 }].map((value) => readOfflineSettings(value).parallel), [64, 4, 4, 4]);
+  assert.deepEqual([{ rest: 0 }, { rest: 15 }, { rest: 4 }, { rest: '0' }].map((value) => readOfflineSettings(value).rest), [0, 15, 6, 6]);
 });
 
 test('older files have no rules, and rules go away with their service', () => {
@@ -101,6 +103,27 @@ test('pages are taken by levels, articles before menus, each one once', () => {
   assert.equal(queue.next(), null);
 });
 
+test('several pages at the same time: the first one alone, and the end only when all are read', () => {
+  const link = (path: string) => ({ url: `https://news.example/${path}`, text: path });
+  const queue = new OfflineQueue(rule({ depth: 2, maxPages: 5, extra: ['https://news.example/asked'] }));
+  const first = queue.next()!;
+  assert.deepEqual([queue.next(), queue.isReading], [null, true], 'its links decide what comes next');
+  queue.add([link('a')], first);
+  assert.equal(queue.isReading, false);
+  const [asked, a] = [queue.next()!, queue.next()!];
+  assert.deepEqual([asked.url, a.url], ['https://news.example/asked', 'https://news.example/a']);
+  // Nothing to do now, but the pages being read can still add some.
+  assert.deepEqual([queue.next(), queue.isReading, queue.isSure], [null, true, false]);
+  assert.deepEqual(queue.levels.map((level) => [level.done, level.total, level.isSure]), [[1, 1, true], [0, 2, true], [0, 0, false]], 'a page is done when it is saved');
+  queue.add([link('b'), link('c')], a);
+  const b = queue.next()!;
+  queue.giveBack(b);
+  assert.equal(queue.next()!.url, b.url);
+  queue.drop(asked);
+  assert.equal(queue.next()!.url, 'https://news.example/c');
+  assert.deepEqual([queue.isReading, queue.isSure], [true, true]);
+});
+
 test('updates by themselves happen only when nobody uses the app', () => {
   const settings = readOfflineSettings({});
   const facts = { now: UNUSED_MS, lastInput: 0, isPlaying: false, onBattery: false, isLow: false };
@@ -134,7 +157,9 @@ test('a check that asks whether you are human stops the update', () => {
 
 test('a site that asks to slow down is not one that asks who is reading', () => {
   assert.ok(isTooMuch(429) && !isTooMuch(403) && !isHumanCheck(429, ''));
-  assert.deepEqual([restMs(0), restMs(0.5), restMs(1)], [2000, 4000, 6000]);
+  assert.deepEqual([restMs(0, 6), restMs(0.5, 6), restMs(1, 6)], [2000, 4000, 6000]);
+  assert.deepEqual([restMs(0, 15), restMs(1, 15), restMs(0.5, 0)], [5000, 15000, 0], 'the user chooses');
+  assert.deepEqual([restMs(1, 6, 3500), restMs(0, 6, 3500)], [2500, 0], 'the site already rests while the pictures are taken');
 });
 
 test('progress: the bar never goes back while links are still being found', () => {

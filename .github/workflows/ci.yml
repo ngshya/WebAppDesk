@@ -2,6 +2,7 @@
 #
 # Linux: always. macOS and Windows cost more, so they are used only for what is
 # going to `main`. The release takes the very files that were checked here.
+# What can go on at the same time does: the app tests are in three parts.
 name: CI
 
 on:
@@ -21,8 +22,12 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
+  # A push to develop and its pull request check the same commit. The push skips
+  # some jobs, and GitHub counts a skipped one as passed: with the same name it
+  # would open the way to `main` before the real check has ended. So the names
+  # that protect `main` are used only where the job really runs.
   release-ready:
-    name: Ready for main
+    name: ${{ (github.base_ref == 'main') && 'Ready for main' || 'Ready for main, not needed here' }}
     if: github.base_ref == 'main'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -45,10 +50,45 @@ jobs:
       - name: New version, with its notes
         run: npm run release:check
 
-  linux:
-    name: Linux
+  linux-app:
+    name: Linux app, part ${{ matrix.part }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - name: Prepare Electron
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends xvfb libgtk-3-0t64 libnss3 libasound2t64 libgbm1 libxss1 libxtst6 libnotify4
+          node node_modules/electron/install.js
+          # This system limits user namespaces: the sandbox needs its helper, as in the .deb.
+          sudo chown root node_modules/electron/dist/chrome-sandbox
+          sudo chmod 4755 node_modules/electron/dist/chrome-sandbox
+          # One test makes a page crash on purpose. The machine would then spend two
+          # minutes writing its whole memory on disk, and the page would not end.
+          sudo sysctl --write kernel.core_pattern=core
+      - name: Real app
+        env:
+          E2E_PART: ${{ matrix.part }}
+        run: |
+          ulimit -c 0
+          xvfb-run --auto-servernum --server-args="-screen 0 1300x840x24" npm run test:e2e
+
+  linux-package:
+    name: Linux package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -62,37 +102,73 @@ jobs:
         run: npm audit --audit-level=high
       - name: Rules
         run: npm test
-      - name: Prepare Electron
+      - name: Prepare the screen
         run: |
           sudo apt-get update
-          sudo apt-get install --yes --no-install-recommends xvfb libgtk-3-0t64 libnss3 libasound2t64 libgbm1 libxss1 libxtst6 libnotify4
-          node node_modules/electron/install.js
-          # This system limits user namespaces: the sandbox needs its helper, as in the .deb.
-          sudo chown root node_modules/electron/dist/chrome-sandbox
-          sudo chmod 4755 node_modules/electron/dist/chrome-sandbox
-          # One test makes a page crash on purpose. The machine would then spend two
-          # minutes writing its whole memory on disk, and the page would not end.
-          sudo sysctl --write kernel.core_pattern=core
-      - name: Real app
-        run: |
-          ulimit -c 0
-          xvfb-run --auto-servernum --server-args="-screen 0 1300x840x24" npm run test:e2e
+          sudo apt-get install --yes --no-install-recommends xvfb
       - name: Package
         run: npm run package:deb
       - name: Install and open the package
         run: |
           sudo apt-get install --yes ./release/*.deb
           xvfb-run --auto-servernum npm run smoke -- /opt/WebAppDesk/webappdesk
+      # Names the files after the content they are made from: see release.yml.
+      - id: content
+        shell: bash
+        run: echo "tree=$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: github.base_ref == 'main' || github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
         with:
-          name: package-linux
+          name: package-linux-${{ steps.content.outputs.tree }}
           path: release/*.deb
           if-no-files-found: error
           retention-days: 7
 
-  mac:
-    name: macOS
+  # One name for the rule that protects `main`. "always" matters: a job that is
+  # skipped because another one failed would count as passed.
+  linux:
+    name: Linux
+    needs: [linux-app, linux-package]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Every part has passed
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: test "$RESULTS" = "success success"
+
+  mac-app:
+    name: macOS app, part ${{ matrix.part }}
+    if: github.base_ref == 'main' || github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
+    runs-on: macos-15
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      # These tests were written and tried on Linux. Until they have passed here
+      # too, a failure is reported but does not stop the rest.
+      - name: Real app (for information)
+        continue-on-error: true
+        timeout-minutes: 12
+        env:
+          E2E_PART: ${{ matrix.part }}
+        run: |
+          node node_modules/electron/install.js
+          npm run test:e2e
+
+  mac-package:
+    name: macOS package
     if: github.base_ref == 'main' || github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
     runs-on: macos-15
     timeout-minutes: 30
@@ -107,14 +183,6 @@ jobs:
       - run: npm ci
       - name: Rules
         run: npm test
-      # These tests were written and tried on Linux. Until they have passed here
-      # too, a failure is reported but does not stop the rest.
-      - name: Real app (for information)
-        continue-on-error: true
-        timeout-minutes: 12
-        run: |
-          node node_modules/electron/install.js
-          npm run test:e2e
       - name: Package for Apple chips
         run: npm run package:mac
       - name: Open the package
@@ -130,17 +198,35 @@ jobs:
       # Built here too: machines with an Intel processor are being retired.
       - name: Package for Intel processors
         run: npm run package:mac -- --arch=x64
+      # Names the files after the content they are made from: see release.yml.
+      - id: content
+        shell: bash
+        run: echo "tree=$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: package-mac
+          name: package-mac-${{ steps.content.outputs.tree }}
           path: |
             release/*.zip
             release/*.dmg
           if-no-files-found: error
           retention-days: 7
 
+  # One name for the rule that protects `main`. "always" matters: a job that is
+  # skipped because another one failed would count as passed.
+  mac:
+    name: ${{ (github.base_ref == 'main' || github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && 'macOS' || 'macOS, not needed here' }}
+    needs: [mac-app, mac-package]
+    if: always() && (github.base_ref == 'main' || github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Every part has passed
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: test "$RESULTS" = "success success"
+
   windows:
-    name: Windows
+    name: ${{ (github.base_ref == 'main' || github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && 'Windows' || 'Windows, not needed here' }}
     if: github.base_ref == 'main' || github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
     runs-on: windows-2025
     timeout-minutes: 30
@@ -161,9 +247,13 @@ jobs:
         run: npm run package:setup
       - name: Install, open, update and remove
         run: ./scripts/test-setup.ps1
+      # Names the files after the content they are made from: see release.yml.
+      - id: content
+        shell: bash
+        run: echo "tree=$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: package-windows
+          name: package-windows-${{ steps.content.outputs.tree }}
           path: release/*-setup.exe
           if-no-files-found: error
           retention-days: 7

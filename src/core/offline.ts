@@ -39,6 +39,10 @@ export interface OfflineSettings {
   showLinks: boolean;
   /** Their section in the bar shows only its title. */
   folded: boolean;
+  /** Longest rest between two pages, in seconds: one of `REST_CHOICES`. */
+  rest: number;
+  /** Pages read at the same time, up to `PARALLEL_MAX`. */
+  parallel: number;
 }
 
 /** Rectangle in the page: left, top, width, height. */
@@ -153,10 +157,20 @@ export const UNUSED_MS = 5 * 60_000;
 export const RETRY_MS = 30 * 60_000;
 /** After a site has asked to slow down, or who is reading, it is left in peace for longer. */
 export const REFUSED_MS = 6 * 3_600_000;
-/** Rest between two pages, never the same: a person reads, and the site must not feel the app. */
-export const restMs = (random: number): number => Math.round(2_000 + random * 4_000);
+/** Each page that is read is a whole window, with its memory: a computer rarely gains from more than a few. */
+export const PARALLEL_MAX = 64;
+/** Longest rests between two pages that can be chosen, in seconds. */
+export const REST_CHOICES = [0, 3, 6, 15];
+/** The shortest rest is a third of the longest. */
+export const shortestRest = (longest: number): number => longest / 3;
+/**
+ * Rest between two pages, never the same: the site must not feel the app.
+ * What has passed since the last page asked something to the site counts too.
+ */
+export const restMs = (random: number, longest: number, passed = 0): number =>
+  Math.max(0, Math.round((shortestRest(longest) + random * (longest - shortestRest(longest))) * 1_000 - passed));
 
-export const defaultOfflineSettings = (): OfflineSettings => ({ limitMb: 2048, onBattery: false, showLinks: false, folded: false });
+export const defaultOfflineSettings = (): OfflineSettings => ({ limitMb: 2048, onBattery: false, showLinks: false, folded: false, rest: 6, parallel: 4 });
 
 export function readOfflineSettings(value: unknown): OfflineSettings {
   const base = defaultOfflineSettings();
@@ -166,6 +180,8 @@ export function readOfflineSettings(value: unknown): OfflineSettings {
     onBattery: readBoolean(value.onBattery, base.onBattery),
     showLinks: readBoolean(value.showLinks, base.showLinks),
     folded: readBoolean(value.folded, base.folded),
+    rest: REST_CHOICES.find((most) => most === value.rest) ?? base.rest,
+    parallel: Number.isInteger(value.parallel) ? readNumber(value.parallel, 1, PARALLEL_MAX, base.parallel) : base.parallel,
   };
 }
 
@@ -270,11 +286,17 @@ export function isPageToSave(address: string, start: string): boolean {
 export interface FoundLink { url: string; text: string }
 interface Wanted { url: string; key: string; depth: number }
 
-/** Pages still to save, the nearest to the first one before the others. */
+/**
+ * Pages still to save, the nearest to the first one before the others. Several
+ * can be read at the same time: each is given out by `next`, and comes back
+ * with `add` when it is saved, or with `drop` or `giveBack`.
+ */
 export class OfflineQueue {
   readonly #levels: Wanted[][] = [[], [], [], []];
   readonly #known = new Set<string>();
   readonly #takenAt = [0, 0, 0, 0];
+  /** Given out, and not back yet. */
+  readonly #open = new Set<Wanted>();
 
   constructor(private readonly rule: OfflineRule) {
     for (const url of [rule.url, ...rule.extra]) this.#put(url, url === rule.url ? 0 : 1);
@@ -292,7 +314,8 @@ export class OfflineQueue {
     // Pages asked by the user are at level 1 also when no link is followed.
     const last = Math.max(this.rule.depth, this.rule.extra.length > 0 ? 1 : 0);
     for (let level = 0; level <= last; level += 1) {
-      const [done, waiting] = [this.#takenAt[level]!, this.#levels[level]!.length];
+      const open = [...this.#open].filter((page) => page.depth === level).length;
+      const [done, waiting] = [this.#takenAt[level]! - open, this.#levels[level]!.length + open];
       // The nearest pages are read first: the others get the places that are left.
       const total = Math.min(room, done + waiting);
       levels.push({ done, total, isSure });
@@ -316,13 +339,28 @@ export class OfflineQueue {
 
   /** Nothing more can be added: only pages without followed links are left, or there is no room. */
   get isSure(): boolean {
-    return this.total >= this.rule.maxPages || this.#levels.flat().every((page) => page.depth >= this.rule.depth);
+    return this.total >= this.rule.maxPages || [...this.#levels.flat(), ...this.#open].every((page) => page.depth >= this.rule.depth);
   }
 
+  /** No page is left to give out. Those being read can still add some. */
+  get isEmpty(): boolean {
+    return this.#taken >= this.rule.maxPages || this.#levels.every((level) => level.length === 0);
+  }
+
+  /** Some pages are being read: they can still add others, or leave their place. */
+  get isReading(): boolean {
+    return this.#open.size > 0;
+  }
+
+  /** @returns A page to read, or null when there is none for now: it is the end only if none is being read. */
   next(): Wanted | null {
-    if (this.#taken >= this.rule.maxPages) return null;
+    // The first page alone: if it does not open there is nothing to save.
+    if (this.#taken >= this.rule.maxPages || [...this.#open].some((page) => page.depth === 0)) return null;
     const next = this.#levels.find((level) => level.length > 0)?.shift() ?? null;
-    if (next) this.#takenAt[next.depth]! += 1;
+    if (next) {
+      this.#takenAt[next.depth]! += 1;
+      this.#open.add(next);
+    }
     return next;
   }
 
@@ -333,7 +371,10 @@ export class OfflineQueue {
   }
 
   /** The page cannot be saved: another one takes its place. */
-  drop(page: Wanted): void { this.#takenAt[page.depth]! -= 1; }
+  drop(page: Wanted): void {
+    this.#open.delete(page);
+    this.#takenAt[page.depth]! -= 1;
+  }
 
   /** Another address turned out to be this page. */
   know(url: string): boolean {
@@ -343,8 +384,9 @@ export class OfflineQueue {
     return false;
   }
 
-  /** Adds the links of a page. Those with a long text come first: they are articles, the others are menus. */
+  /** The page is saved: adds its links. Those with a long text come first: they are articles, the others are menus. */
   add(links: readonly FoundLink[], from: Wanted): void {
+    this.#open.delete(from);
     if (from.depth >= this.rule.depth) return;
     const wanted = links.filter((link) => isPageToSave(link.url, this.rule.url));
     const isArticle = (link: FoundLink): boolean => link.text.trim().length >= 25;

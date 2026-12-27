@@ -10,11 +10,28 @@ import { createServer as createSecureServer } from 'node:https';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { after, before, test } from 'node:test';
+import { after, before, test as run } from 'node:test';
 import electronPath from 'electron';
 import { _electron, type ElectronApplication, type Locator, type Page } from 'playwright-core';
 import type { AppState, Config, DeskActions, Service } from '../../src/core/model.js';
 import { defaultSettings } from '../../src/core/settings.js';
+
+/**
+ * The tests are in three parts of about two minutes, each of which starts from
+ * a new app. `E2E_PART=2` runs only the second, so that more computers can work
+ * at the same time. Without it, all of them run one after the other.
+ */
+const PARTS = 3;
+const wanted = process.env.E2E_PART ? Number(process.env.E2E_PART) : null;
+if (wanted !== null && !(Number.isInteger(wanted) && wanted >= 1 && wanted <= PARTS)) throw new Error(`E2E_PART goes from 1 to ${PARTS}`);
+/** Part of the tests that follow. The last test belongs to every part. */
+let part: number | 'every' = 1;
+type Body = () => Promise<void>;
+function test(name: string, ...rest: [Body] | [{ timeout: number }, Body]): void {
+  if (wanted !== null && part !== 'every' && part !== wanted) return;
+  const [body, options] = rest.length === 1 ? [rest[0], {}] : [rest[1], rest[0]];
+  void run(name, options, body);
+}
 
 const folder = mkdtempSync(join(tmpdir(), 'wad-e2e-'));
 const configPath = join(folder, 'config.json');
@@ -59,8 +76,8 @@ const listen = async (server: Server): Promise<number> => {
 };
 
 /** Waits for a condition, because pages load in their own time. */
-async function until<T>(read: () => Promise<T>, wanted: (value: T) => boolean, what: string): Promise<T> {
-  const deadline = Date.now() + 10_000;
+async function until<T>(read: () => Promise<T>, wanted: (value: T) => boolean, what: string, limit = 10_000): Promise<T> {
+  const deadline = Date.now() + limit;
   for (;;) {
     const value = await read();
     if (wanted(value)) return value;
@@ -113,6 +130,17 @@ async function open(name: string): Promise<void> {
     const status = value.status[service.id];
     return value.config.activeServiceId === service.id && status?.opened === true && !status.loading;
   }, `opening ${name}`);
+}
+
+/** Runs code in the page of "Site work". That of "Site personal" has the same address, so the session decides. */
+const inWork = (code: string): Promise<unknown> =>
+  app.evaluate(({ session, webContents }, [address, script]) => webContents.getAllWebContents()
+    .find((item) => item.getURL().startsWith(address!) && item.session === session.fromPartition('persist:workspace-w'))!.executeJavaScript(script!, true), [site, code]);
+
+/** Leaves on the page of work what a sign-in leaves. Later it must be there, or be gone. */
+async function signIn(): Promise<void> {
+  await open('Site work');
+  await inWork(`document.cookie = 'account=work; max-age=9999'; localStorage.account = 'work'`);
 }
 
 async function launch({ locked = false } = {}): Promise<void> {
@@ -170,8 +198,7 @@ after(async () => {
 });
 
 test('the same site has separate sign-ins in two workspaces', async () => {
-  await open('Site work');
-  await inPage(site, `document.cookie = 'account=work; max-age=9999'; localStorage.account = 'work'`);
+  await signIn();
   await open('Site personal');
   // The newest page is the personal one: ask both, one must be empty.
   const seen = await app.evaluate(({ webContents }, address) => Promise.all(
@@ -516,6 +543,11 @@ test('a sleeping service is checked out of sight, and its unread count is kept',
   assert.equal((await state()).status.sp?.unread, 4);
   title = '(9) Site';
   const before = (await state()).notifications[0]?.id ?? 0;
+  // The user is writing here: nothing of the check may take the cursor away.
+  const active = () => app.evaluate(({ webContents }) => webContents.getFocusedWebContents()?.getURL() ?? '');
+  const writing = (await state()).status.sw!.url;
+  await app.evaluate(({ webContents }, url) => webContents.getAllWebContents().find((item) => item.getURL() === url)!.focus(), writing);
+  await inPage(writing, "const box = document.createElement('input'); box.id = 'writing'; document.body.append(box); box.focus(); window.lost = 0; addEventListener('blur', () => { window.lost += 1; });");
   await app.evaluate(({ Menu }) => {
     // The menu of the service is the way to ask for a check at once.
     const popup = Menu.prototype.popup;
@@ -530,6 +562,7 @@ test('a sleeping service is checked out of sight, and its unread count is kept',
   assert.equal(value.status.sp?.unread, 9);
   assert.equal(value.status.sp?.hibernated, true);
   assert.equal(value.notifications.find((item) => item.id > before)?.body, '9 unread');
+  assert.deepEqual([await active(), await inPage(writing, "[document.hasFocus(), document.activeElement.id, window.lost]")], [writing, [true, 'writing', 0]], 'the cursor stays where it was');
   title = '(4) Site';
 });
 
@@ -640,6 +673,8 @@ test('energy saver: on battery chats sleep, favorites stay, low battery stops al
   assert.equal((await state()).power.saving, 'normal');
   await ui.locator('#energy').waitFor({ state: 'hidden' });
 });
+
+part = 2;
 
 test('the label under the pointer tells when a service sleeps or is checked, and follows the battery', { timeout: 60_000 }, async () => {
   const battery = (value: boolean) => app.evaluate(({ powerMonitor }, on) => { powerMonitor.isOnBatteryPower = () => on; }, value);
@@ -1080,6 +1115,7 @@ test('the screen cannot be recorded without a choice of the user', async () => {
 });
 
 test('backup: saved, refused when wrong, restored', async () => {
+  await signIn();
   const path = join(folder, 'backup.json');
   await app.evaluate(({ dialog }, file) => {
     dialog.showSaveDialog = (async () => ({ canceled: false, filePath: file })) as unknown as typeof dialog.showSaveDialog;
@@ -1100,10 +1136,12 @@ test('backup: saved, refused when wrong, restored', async () => {
   assert.deepEqual((await state()).config.services, config.services);
   // Sign-ins of the workspaces that stay are not touched.
   await open('Site work');
-  assert.equal(await inPage(site, 'localStorage.account'), 'work');
+  assert.equal(await inWork('localStorage.account'), 'work');
 });
 
 /** A small news site. It can be switched off, and remembers what was asked. */
+part = 3;
+
 const news = { isOn: true, isBusy: false, slow: 0, asked: [] as string[] };
 const newsPage: RequestListener = (request, response) => {
   const path = request.url!;
@@ -1337,6 +1375,64 @@ test('offline: a site is looked at in the small browser, then saved, apart from 
   await part.getByRole('button', { name: 'Gazette' }).waitFor({ state: 'detached' });
 });
 
+test('offline: the wait between two pages is chosen in the settings, and pages can be read together', { timeout: 90_000 }, async () => {
+  await ui.getByRole('button', { name: 'Settings', exact: true }).click();
+  await ui.getByRole('tab', { name: 'Offline reading' }).click();
+  const wait = ui.getByLabel('Wait between two pages');
+  assert.deepEqual([await wait.inputValue(), await wait.locator('option').allInnerTexts()], ['6', ['No wait', '1 to 3 seconds', '2 to 6 seconds', '5 to 15 seconds']]);
+  await wait.selectOption('0');
+  await until(state, (value) => value.config.settings.offline.rest === 0, 'no wait');
+  const together = ui.getByLabel('Pages read at the same time');
+  assert.equal(await together.inputValue(), '4');
+  // Any number up to 64. A wrong one goes to the nearest that is allowed.
+  const write = async (text: string, expected: number) => {
+    await together.fill(text);
+    await together.press('Tab');
+    await until(state, (value) => value.config.settings.offline.parallel === expected, `${text} together`);
+    assert.equal(await together.inputValue(), String(expected));
+  };
+  await write('900', 64);
+  await write('0', 1);
+  await write('2', 2);
+  await write('', 2);
+  await ui.locator('#settings-dialog [data-close]').click();
+
+  // Each page takes its time: with two together some must overlap.
+  let [now, most, asked] = [0, 0, 0];
+  const host = `127.0.0.1:${await listen(createServer((request, response) => {
+    if (request.url === '/favicon.ico') return void response.writeHead(404).end();
+    asked += 1;
+    most = Math.max(most, now += 1);
+    setTimeout(() => {
+      now -= 1;
+      const links = request.url === '/' ? [1, 2, 3, 4, 5, 6].map((n) => `<a href="/page${n}">Page ${n}</a>`).join(' ') : '<a href="/">Home</a>';
+      response.writeHead(200, { 'content-type': 'text/html' }).end(`<title>Title ${request.url}</title><h1>${request.url}</h1>${links}`);
+    }, 600);
+  }))}`;
+  await call('saveOfflineRule', { id: 'together', serviceId: '', name: 'Together', url: `http://${host}/`, depth: 1, maxPages: 20, width: 800, look: 'light', keep: 3 });
+  await call('updateOffline', 'together');
+  const saved = await until(state, (value) => value.offline.run === null && value.offline.editions.together?.length === 1, 'saved', 40_000);
+  const [edition] = saved.offline.editions.together!;
+  assert.deepEqual([edition!.complete, edition!.pages, edition!.levels, asked, most], [true, 7, [1, 6], 7, 2]);
+  // The first is the first, and every page has its own pictures.
+  const shots = await Promise.all([null, 1, 2, 3, 4, 5, 6].map((n) => call<{ title: string; shots: { light: { strips: Array<{ address: string }> } } }>('offlinePage', 'together', edition!.id, n && `http://${host}/page${n}`)));
+  assert.deepEqual(shots.map((shot) => shot.title), ['Title /', ...[1, 2, 3, 4, 5, 6].map((n) => `Title /page${n}`)]);
+  assert.equal(new Set(shots.map((shot) => shot.shots.light.strips[0]!.address)).size, 7);
+
+  // Stopped while several are being read: all of them stop, and what was saved stays.
+  // The answer comes only at the end.
+  void call('updateOffline', 'together');
+  await until(state, (value) => (value.offline.run?.done ?? 0) >= 2, 'some pages', 20_000);
+  await call('stopOffline');
+  const stopped = await until(state, (value) => value.offline.run === null && value.offline.editions.together?.length === 2, 'stopped');
+  assert.equal(stopped.offline.editions.together![0]!.complete, false);
+  const before = asked;
+  await new Promise((done) => setTimeout(done, 1500));
+  assert.equal(asked, before, 'nobody goes on');
+  await call('removeOfflineRule', 'together');
+  await call('updateSettings', { offline: { ...stopped.config.settings.offline, rest: 6, parallel: 4 } });
+});
+
 test('offline: a page that does not open offers its copy', async () => {
   await tile('News').click();
   await call('reload');
@@ -1378,6 +1474,9 @@ test('offline: a site without a dark theme gets one, and a check for robots is l
   assert.match((await preview('/robots-check')).error!, /check that you are a person/);
 
   // "Too many requests" stops at the first answer, and what was read stays.
+  // One page at a time, to know which one gets that answer.
+  const { offline: chosen } = (await state()).config.settings;
+  await call('updateSettings', { offline: { ...chosen, parallel: 1 } });
   news.isBusy = true;
   news.asked = [];
   await call('saveOfflineRule', { ...rule, id: 'busy', every: 2 });
@@ -1387,6 +1486,7 @@ test('offline: a site without a dark theme gets one, and a check for robots is l
   assert.match(offline.problems.busy!, /asks to slow down/);
   assert.deepEqual(offline.editions.busy!.map((item) => [item.pages, item.complete]), [[2, false]]);
   assert.ok(!news.asked.includes('/article-3?utm_source=home') && !news.asked.includes('/article-3'), 'nothing more is asked');
+  await call('updateSettings', { offline: chosen });
   await answerDialogs(0);
   await call('removeOfflineRule', 'busy');
 });
@@ -1465,12 +1565,14 @@ test('after a restart, services to keep awake open without a click', { timeout: 
 });
 
 test('services, workspaces and sign-ins survive a restart', async () => {
+  await signIn();
+  await call('updateService', 'bad', { name: 'New name' });
   await app.close();
   assert.doesNotMatch(readFileSync(configPath, 'utf8'), /account=work/);
   await launch();
-  await tile('Forum').waitFor();
+  await tile('New name').waitFor();
   await open('Site work');
-  assert.equal(await inPage(site, 'localStorage.account + document.cookie'), 'workaccount=work');
+  assert.equal(await inWork('localStorage.account + document.cookie'), 'workaccount=work');
 });
 
 test('the app starts on Home when the user wants it', async () => {
@@ -1504,13 +1606,13 @@ test('lock: starts locked, shows and does nothing until the PIN is right', async
 
 test('forgot PIN: signs out everywhere and keeps the services', async () => {
   await open('Site work');
-  assert.equal(await inPage(site, 'localStorage.account'), 'work');
+  assert.equal(await inWork('localStorage.account'), 'work');
   await call('lock');
   await answerDialogs(0);
   await ui.getByRole('button', { name: 'Forgot PIN' }).click();
   await until(state, (value) => !value.locked && !value.hasPin, 'open again');
   await open('Site work');
-  assert.equal(await inPage(site, 'String(localStorage.account) + document.cookie'), 'undefined');
+  assert.equal(await inWork('String(localStorage.account) + document.cookie'), 'undefined');
 });
 
 test('a new user is asked which services to use', async () => {
@@ -1552,6 +1654,8 @@ test('the language changes at once, in the interface and in the menus, and names
   assert.ok((await labels()).includes('Service'));
   await ui.locator('#settings-dialog [data-close]').click();
 });
+
+part = 'every';
 
 test('nothing went wrong behind the scenes', async () => {
   const path = join(folder, 'errors.log');

@@ -571,6 +571,7 @@ export class Desk {
     this.#shownAt = Date.now();
     for (const id of this.#views.keys()) if (this.isOnScreen(id) && !isOnScreen(next, id)) void this.#leave(id);
     if (serviceId !== this.#config.activeServiceId) this.stopFind();
+    const isNew = !this.#views.has(serviceId) || this.#checking === serviceId;
     // Being checked at this very moment: it simply stays open.
     if (this.#checking === serviceId) this.#keepOpen(serviceId);
     // The page is created at the first click: unused services cost no memory.
@@ -581,6 +582,8 @@ export class Desk {
       services: service.used ? this.#config.services : this.#config.services.map((item) => (item === service ? { ...item, used: true } : item)),
     });
     this.#windows.get(serviceId)?.focus();
+    // Pages never take the keyboard by themselves: see `focusOnNavigation`.
+    if (isNew && !this.covered && !this.#panelOpen) this.#views.get(serviceId)?.contents.focus();
     this.#publish();
     void this.#autoCheck(serviceId);
   }
