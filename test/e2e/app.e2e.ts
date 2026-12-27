@@ -155,7 +155,7 @@ before(async () => {
     checkEvery: null, icon: 'site', used: false, awakeOnBattery: false,
   });
   const config: Config = {
-    version: 1, activeServiceId: null, split: null, favorites: [], offline: [], window: null, settings: { ...defaultSettings(), language: 'en', startWith: 'last', showAddress: true },
+    version: 1, activeServiceId: null, split: null, favorites: [], offline: [], window: null, settings: { ...defaultSettings(), language: 'en', startWith: 'last' },
     workspaces: [{ id: 'w', name: 'Work', color: '#F4B942', proxy: { mode: 'direct', address: '', bypass: '' }, collapsed: false, scheduleId: null }, { id: 'p', name: 'Personal', color: '#7FD0BA', proxy: { mode: 'direct', address: '', bypass: '' }, collapsed: false, scheduleId: null }],
     services: [service('sw', 'Site work', 'w', site), service('sp', 'Site personal', 'p', site), service('bad', 'Broken certificate', 'w', secure)],
   };
@@ -760,33 +760,30 @@ test('the bar of the window has room to move it, and the page is under it', asyn
   await until(() => app.evaluate(() => (globalThis as unknown as { shown?: string[] }).shown ?? []), (labels) => labels.includes('Service'), 'menu');
 });
 
-test('one button beside Home hides and shows the address, for all the services', async () => {
-  const toggle = ui.getByRole('button', { name: 'Address bar' });
+test('the address is always there, unless the settings hide it', async () => {
   const address = ui.locator('#address');
-  assert.equal(await toggle.count(), 1);
-  if (await address.isVisible()) await toggle.click();
-  await address.waitFor({ state: 'hidden' });
+  await open('Site work');
+  assert.equal(await address.isVisible(), true);
+  // It has the color of the bar that it is in.
+  assert.equal(await ui.locator('#place').evaluate((item) => getComputedStyle(item).backgroundColor), 'rgba(0, 0, 0, 0)');
   const place = await placeOfPage();
+  await ui.locator('#settings').click();
+  await ui.getByRole('tab', { name: 'General' }).click();
+  await ui.getByRole('checkbox', { name: /^Show the address/ }).uncheck();
+  await ui.locator('#settings-dialog [data-close]').click();
+  await address.waitFor({ state: 'hidden' });
+  await until(placeOfPage, (now) => JSON.stringify(now) === JSON.stringify(place), 'the page does not move');
   // The name stays, and so does a problem with the connection.
   assert.equal(await ui.locator('#title').isVisible(), true);
   assert.equal(await ui.getByRole('button', { name: /not encrypted/i }).isVisible(), true);
-  await toggle.click();
+  // The shortcut shows it for a moment, without changing the choice.
+  await app.evaluate(({ webContents }) => webContents.getAllWebContents().find((item) => item.getURL().includes('index.html'))!.send('command', { name: 'address' }));
   await address.waitFor();
-  assert.equal(await toggle.getAttribute('aria-pressed'), 'true');
-  assert.deepEqual(await placeOfPage(), place, 'the page does not move');
-  // One for all, and there is nothing to show on Home.
-  const { activeServiceId } = (await state()).config;
-  await call('goHome');
-  await until(() => toggle.isDisabled(), Boolean, 'Home');
-  await open(activeServiceId === 'sw' ? 'Site personal' : 'Site work');
-  assert.equal(await address.isVisible(), true);
-  await open(activeServiceId === 'sw' ? 'Site work' : 'Site personal');
-  assert.equal(JSON.parse(readFileSync(configPath, 'utf8')).settings.showAddress, true, 'remembered');
-  // Also in the narrow bar.
-  await call('updateSettings', { bar: { position: 'left', size: 68 } });
-  await ui.locator('body[data-compact]').waitFor();
-  assert.equal(await toggle.isVisible(), true);
-  await call('updateSettings', { bar: { position: 'left', size: 236 } });
+  await address.evaluate((item) => item.blur());
+  await address.waitFor({ state: 'hidden' });
+  assert.equal((await state()).config.settings.addressBar, false);
+  await call('updateSettings', { addressBar: true });
+  await address.waitFor();
 });
 
 test('split view: two services side by side, and a click makes one the active', async () => {

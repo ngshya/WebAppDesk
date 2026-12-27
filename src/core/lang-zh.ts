@@ -4,8 +4,6 @@ import type { Dictionary } from './i18n.js';
 const words: Dictionary = {
   'Home': '主页',
   'Menu': '菜单',
-  'Hide the address bar': '隐藏地址栏',
-  'Show the address bar': '显示地址栏',
   'Previous': '上一个',
   'Next': '下一个',
   'Close': '关闭',
@@ -560,5 +558,6 @@ const words: Dictionary = {
   'Level {level}: {done} of at least {total}': '第 {level} 层：{done}，至少共 {total}',
   'Level {level}: not known yet': '第 {level} 层：尚未确定',
   'Level {level}: {count}': '第 {level} 层：{count}',
+  'Show the address of the page and its buttons, in the bar of the window': '在窗口栏中显示页面地址及其按钮',
 };
 export default words;

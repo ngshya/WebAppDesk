@@ -49,6 +49,7 @@ export function drawSettings(desk: DeskApi, getState: () => AppState): void {
         (value) => save({ startWith: value as Settings['startWith'] }))),
       row(t('Position of the bar'), choice(t('Position of the bar'), [['left', t('Left')], ['right', t('Right')], ['top', t('Top')]], settings.bar.position,
         async (value) => save({ bar: { ...(await desk.getState()).config.settings.bar, position: value as Settings['bar']['position'] } }))),
+      check(t('Show the address of the page and its buttons, in the bar of the window'), settings.addressBar, (addressBar) => save({ addressBar })),
       check(t('Keep running when the window is closed, to receive notifications'), settings.keepRunning, (keepRunning) => save({ keepRunning })),
       state.openAtLogin !== null && check(t('Start when I log in to the computer'), state.openAtLogin, (on) => report(desk.setOpenAtLogin(on))),
       check(t('Mute all services'), settings.muted, (muted) => save({ muted })),

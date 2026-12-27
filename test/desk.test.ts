@@ -104,14 +104,14 @@ test('the loading screen of a site is not taken for its page', () => {
 
 test('the new choices are saved, and older files get the defaults', () => {
   const old = JSON.parse(JSON.stringify(sampleConfig(ids())));
-  for (const key of ['quietUntil', 'showAddress', 'memoryLimit', 'graceAfter']) delete old.settings[key];
+  for (const key of ['quietUntil', 'addressBar', 'memoryLimit', 'graceAfter']) delete old.settings[key];
   assert.deepEqual(parseConfig(old), sampleConfig(ids()));
-  const read = parseSettings({ quietUntil: 0, showAddress: true, memoryLimit: 3072 });
-  assert.deepEqual([read.quietUntil, read.showAddress, read.memoryLimit], [0, true, 3072]);
-  const wrong = parseSettings({ quietUntil: 'x', showAddress: 'x', memoryLimit: 1 });
-  assert.deepEqual([wrong.quietUntil, wrong.showAddress, wrong.memoryLimit], [null, false, 1536]);
-  // Up to 0.9.1 the toolbar was always visible, or only when needed.
-  assert.deepEqual([parseSettings({ toolbar: 'fixed' }).showAddress, parseSettings({ toolbar: 'auto' }).showAddress], [true, false]);
+  const read = parseSettings({ quietUntil: 0, addressBar: false, memoryLimit: 3072 });
+  assert.deepEqual([read.quietUntil, read.addressBar, read.memoryLimit], [0, false, 3072]);
+  const wrong = parseSettings({ quietUntil: 'x', addressBar: 'x', memoryLimit: 1 });
+  assert.deepEqual([wrong.quietUntil, wrong.addressBar, wrong.memoryLimit], [null, true, 1536]);
+  // Up to 0.9.2 it was hidden until a button was pressed: now everybody sees it.
+  assert.deepEqual([parseSettings({ showAddress: false }).addressBar, parseSettings({ toolbar: 'auto' }).addressBar], [true, true]);
   // "Automatic" of version 0.5.0 becomes the new default.
   assert.equal(parseSettings({ memoryLimit: -1 }).memoryLimit, 1536);
   assert.equal(parseSettings({ graceAfter: 30 }).graceAfter, 30);

@@ -14,7 +14,7 @@ export function defaultSettings(): Settings {
     theme: 'system',
     palettes: { light: 'forest', dark: 'forest', black: 'graphite' },
     bar: { position: 'left', size: 236 },
-    showAddress: false,
+    addressBar: true,
     keepRunning: true,
     globalShortcut: true,
     muted: false,
@@ -82,7 +82,8 @@ export function parseSettings(value: unknown): Settings {
       size: readNumber(bar.size, BAR_MIN, BAR_MAX, base.bar.size),
     },
     // Up to 0.9.1 the toolbar could be always visible.
-    showAddress: readBoolean(value.showAddress, value.toolbar === 'fixed'),
+    // Up to 0.9.2 it was `showAddress`, off unless a button was pressed: that is not a choice to keep.
+    addressBar: readBoolean(value.addressBar, base.addressBar),
     keepRunning: readBoolean(value.keepRunning, base.keepRunning),
     globalShortcut: readBoolean(value.globalShortcut, base.globalShortcut),
     muted: readBoolean(value.muted, base.muted),

@@ -156,16 +156,9 @@ function drawService(service: Service): HTMLElement {
   return line;
 }
 
-/** The button beside Home that shows or hides the address and what goes with it. */
-function drawToggle(): void {
-  const { showAddress } = state.config.settings;
-  document.body.toggleAttribute('data-address', showAddress);
-  const toggle = find<HTMLButtonElement>('#address-toggle');
-  toggle.hidden = services().length === 0;
-  // On Home there is no address. The button keeps its place, so that nothing moves.
-  toggle.disabled = !activeService();
-  toggle.title = showAddress ? t('Hide the address bar') : t('Show the address bar');
-  toggle.setAttribute('aria-pressed', String(showAddress && !toggle.disabled));
+/** Shows the address as chosen in the settings, or while it is in use after its shortcut. */
+function drawAddress(): void {
+  document.body.toggleAttribute('data-address', state.config.settings.addressBar || document.activeElement === find('#address'));
 }
 
 function drawGroup(workspace: Workspace): HTMLElement {
@@ -224,7 +217,7 @@ darkScheme.addEventListener('change', drawColors);
 function drawBar(): void {
   const { config, status } = state;
   drawColors();
-  drawToggle();
+  drawAddress();
   // Replacing the tiles during a drag would cancel it.
   if (dragged || draggedGroup) return;
   const live = config.services.map((item) => {
@@ -946,7 +939,7 @@ onClick('#memory', () => {
 onClick('#mute', () => desk.updateSettings({ muted: false }));
 onClick('#quiet', () => desk.updateSettings({ quietUntil: state.quiet ? null : 0 }));
 find('#quiet').addEventListener('contextmenu', () => void desk.quietMenu());
-onClick('#address-toggle', () => desk.updateSettings({ showAddress: !state.config.settings.showAddress }));
+find('#address').addEventListener('blur', () => drawAddress());
 onClick('#app-menu', () => desk.appMenu());
 const openSettings = (): void => { openDialog('#settings-dialog'); drawSettings(desk, () => state); };
 onClick('#settings', openSettings);
@@ -1060,7 +1053,6 @@ desk.onCommand((command) => {
     // At once: a hidden field cannot take the focus.
     document.body.setAttribute('data-address', '');
     find('#address').focus();
-    void desk.updateSettings({ showAddress: true });
   }
   if (command.name === 'settings') openSettings();
   if (command.name === 'edit') openServiceForm(serviceById(command.serviceId) ?? null);

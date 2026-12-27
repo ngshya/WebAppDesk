@@ -105,7 +105,7 @@ export interface Settings {
   palettes: Record<ThemeLook, string>;
   bar: BarSettings;
   /** The address and its buttons are in the bar of the window. */
-  showAddress: boolean;
+  addressBar: boolean;
   /** Keep running, with notifications, after the window is closed. */
   keepRunning: boolean;
   /** Shortcut for Privacy mode that works in every app. */

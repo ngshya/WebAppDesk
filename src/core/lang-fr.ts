@@ -4,8 +4,6 @@ import type { Dictionary } from './i18n.js';
 const words: Dictionary = {
   'Home': 'Accueil',
   'Menu': 'Menu',
-  'Hide the address bar': 'Masquer la barre d\'adresse',
-  'Show the address bar': 'Afficher la barre d\'adresse',
   'Previous': 'Précédent',
   'Next': 'Suivant',
   'Close': 'Fermer',
@@ -560,5 +558,6 @@ const words: Dictionary = {
   'Level {level}: {done} of at least {total}': 'Niveau {level} : {done} sur au moins {total}',
   'Level {level}: not known yet': 'Niveau {level} : pas encore connu',
   'Level {level}: {count}': 'Niveau {level} : {count}',
+  'Show the address of the page and its buttons, in the bar of the window': 'Montrer l’adresse de la page et ses boutons dans la barre de la fenêtre',
 };
 export default words;

@@ -18,6 +18,7 @@ What changes for who uses the app. Versions are numbered as in
 - A site that does not open offers its last copy. A search looks in the text of all the copies.
 
 ### Changed
+- The address is always shown, with the color of the bar. You can hide it in Settings, General. The button beside Home is gone.
 - A sleeping service with unread messages shows its count in gray, in place of the sleep icon.
 
 ### Fixed

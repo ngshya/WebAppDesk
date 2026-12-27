@@ -13,7 +13,7 @@ macOS and Windows are to be checked by hand.
 | Services | New try by itself without network or after a crash | Tested; wake-up of the computer to be checked by hand |
 | Workspaces | Hours: outside them, silent and asleep | Tested |
 | Notifications | "Unread" list in the panel of the bell | Tested |
-| Look | One button beside Home shows or hides the address, also Ctrl or Cmd+L to go to it | Button tested |
+| Look | The address is always shown, unless the settings hide it; Ctrl or Cmd+L goes to it | Tested |
 | Installation | Releases on GitHub, installed with `npm run update` | Tested with a simulated release on Linux; to be tried on GitHub and on macOS |
 | Installation | Installers for Windows, macOS (Apple and Intel) and Linux Mint, Ubuntu, Debian in each release | Installed, opened and removed by the checks on GitHub; the warnings of macOS and Windows, only by hand |
 | Installation | Start at login | Written and removed on Linux by hand; to be checked on macOS |

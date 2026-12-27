@@ -112,7 +112,7 @@ header :is(button, input, form) { app-region: no-drag; }
 header > button:not(.icon), #find button { background: none; border-color: transparent; padding: 4px 10px; }
 header > button:not(.icon):hover:not(:disabled), #find button:hover { background: var(--nav-hover); border-color: transparent; }
 .icon svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
-#place { flex: 1; min-width: 60px; display: flex; align-items: center; gap: 2px; background: var(--nav-hover); border-radius: 8px; padding-left: 4px; }
+#place { flex: 1; min-width: 60px; display: flex; align-items: center; gap: 2px; }
 #address { flex: 1; min-width: 0; border-color: transparent; background: none; color: var(--nav-ink); padding: 3px 6px; text-overflow: ellipsis; }
 #certificate { max-width: 230px; overflow: hidden; text-overflow: ellipsis; flex-shrink: 1; }
 header #certificate.warn { background: var(--warn-bg); border-color: var(--warn); color: var(--warn); font-weight: 600; }
@@ -158,15 +158,14 @@ main { grid-area: main; display: grid; grid-template-columns: minmax(0, 1fr); mi
 
 /* Home */
 #start { flex: none; display: flex; align-items: center; gap: 4px; margin: 12px 10px 0; }
-:is(#address-toggle, #offline-ring) { flex: none; display: grid; place-items: center; width: 30px; height: 30px; padding: 0; background: none; border-color: transparent; }
-:is(#address-toggle, #offline-ring):hover:not(:disabled) { background: var(--nav-hover); }
-#address-toggle[aria-pressed=true]:not(:disabled) { background: var(--pop); color: var(--on-pop); }
+#offline-ring { flex: none; display: grid; place-items: center; width: 30px; height: 30px; padding: 0; background: none; border-color: transparent; }
+#offline-ring:hover { background: var(--nav-hover); }
 #go-home { flex: 1; display: flex; align-items: center; gap: 10px; padding: 7px 13px; background: none; border-color: transparent; text-align: left; }
 #go-home:hover { background: var(--nav-hover); border-color: transparent; }
 #go-home[aria-current=true] { background: var(--nav-on); box-shadow: inset 4px 0 var(--pop); }
 :is(#start, #home-page) svg { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 [data-compact] #start { flex-direction: column; align-items: stretch; }
-[data-compact] :is(#address-toggle, #offline-ring) { align-self: center; }
+[data-compact] #offline-ring { align-self: center; }
 [data-compact] #go-home { justify-content: center; padding-inline: 0; }
 :is([data-compact], [data-bar=top]) #go-home span { display: none; }
 [data-bar=top] #start { margin: 0 0 0 10px; }
