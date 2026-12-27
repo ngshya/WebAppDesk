@@ -367,13 +367,13 @@ export function setUpOffline({ desk, state, openDialog, finish, release, icon }:
       if (done === 0) return t('Opening the first page');
       if (!run.isSure) return t('Saving: {done} pages of at least {total}', { done, total });
       const left = count === null || done >= total ? null : count <= 1 ? t('about a minute left') : t('about {count} minutes left', { count });
-      return [t('Saving: {done} of {total} pages', { done, total }), left].filter(Boolean).join(' · ');
+      return [t('Saving: {done} of {total} pages', { done, total }), left].filter(Boolean).join(' | ');
     }
     const [newest] = editions[rule.id] ?? [];
     const facts = [newest ? t('{count} pages, saved on {date}', { count: newest.pages, date: whenSaved(newest.at) }) : t('No copy yet'),
       rule.extra.length > 0 && t('{count} pages asked for the next update', { count: rule.extra.length }),
       late.includes(rule.id) && t('The update waits until you do not use the app.'), problems[rule.id]];
-    return facts.filter(Boolean).join(' · ');
+    return facts.filter(Boolean).join(' | ');
   }
 
   /** Which pages the total is made of, level by level. */
@@ -384,7 +384,7 @@ export function setUpOffline({ desk, state, openDialog, finish, release, icon }:
       const level = index + 1;
       if (isSure) return t('Level {level}: {done} of {total}', { level, done, total });
       return total === 0 ? t('Level {level}: not known yet', { level }) : t('Level {level}: {done} of at least {total}', { level, done, total });
-    })].join(' · ');
+    })].join(' | ');
   }
 
   /** The bar of the update of this rule, if there is one. */
@@ -414,7 +414,7 @@ export function setUpOffline({ desk, state, openDialog, finish, release, icon }:
       ...editions.map((edition) => make('div', 'item',
         make('div', 'text', whenSaved(edition.at), make('div', 'hint', [t('{count} pages', { count: edition.pages }),
           ...edition.levels.map((count, level) => count > 0 && (level === 0 ? t('First page') : t('Level {level}: {count}', { level, count }))),
-          !edition.complete && t('Not whole'), edition.pinned > 0 && t('{count} kept', { count: edition.pinned })].filter(Boolean).join(' · '))),
+          !edition.complete && t('Not whole'), edition.pinned > 0 && t('{count} kept', { count: edition.pinned })].filter(Boolean).join(' | '))),
         button(t('Read'), () => show({ ruleId: rule.id, editionId: edition.id, url: null, top: 0 })),
         button(t('Delete'), () => desk.removeEdition(rule.id, edition.id)))));
   }

@@ -1110,7 +1110,9 @@ test('offline: a site is saved from its menu, and read without the site', { time
   const form = ui.locator('#offline-form');
   assert.equal(await form.locator('[name=name]').inputValue(), 'Daily news');
   await form.locator('[name=look]').selectOption('both');
-  await form.locator('[name=widthKind]').selectOption('read');
+  await form.locator('[name=widthKind]').selectOption('own');
+  // Narrow enough for the small screens of the machines that run these tests.
+  await form.locator('[name=width]').fill('600');
   await ui.getByRole('button', { name: 'Preview' }).click();
   await ui.getByText('The first page has 3 links that can be followed.').waitFor();
   assert.equal(await ui.locator('#offline-previews img').count(), 2);
@@ -1121,15 +1123,15 @@ test('offline: a site is saved from its menu, and read without the site', { time
   const { run } = (await state()).offline;
   assert.deepEqual([run!.total, run!.byHand, run!.share], [4, true, run!.done / 4]);
   assert.equal(await ui.locator('#copies-list progress').count(), 1);
-  assert.match(await ui.locator('#copies-list .levels').innerText(), /^First page · Level 1: \d of 3$/);
+  assert.match(await ui.locator('#copies-list .levels').innerText(), /^First page \| Level 1: \d of 3$/);
   assert.match((await ui.locator('#offline-ring').getAttribute('title'))!, /^Daily news: Saving: \d of 4 pages/);
   for (let tries = 0; tries < 60 && (await state()).offline.run; tries += 1) await new Promise((done) => setTimeout(done, 500));
   const { offline, config } = await state();
   const rule = config.offline[0]!;
   await ui.locator('#offline-ring').waitFor({ state: 'hidden' });
-  assert.deepEqual([rule.width, rule.look, offline.problems], [800, 'both', {}]);
+  assert.deepEqual([rule.width, rule.look, offline.problems], [600, 'both', {}]);
   assert.deepEqual(offline.editions[rule.id]!.map((item) => [item.pages, item.levels, item.complete]), [[4, [1, 3], true]]);
-  await ui.getByText('4 pages · First page · Level 1: 3').waitFor();
+  await ui.getByText('4 pages | First page | Level 1: 3').waitFor();
   assert.ok(offline.bytes > 1000);
   assert.ok(!news.asked.some((path) => /logout|paper|deep/.test(path)), 'sign out, files and far pages are never opened');
 
@@ -1137,7 +1139,7 @@ test('offline: a site is saved from its menu, and read without the site', { time
   await ui.locator('#copies-list').getByRole('button', { name: 'Read', exact: true }).click();
   await ui.locator('#reader-title').getByText('Daily news').waitFor();
   // The first strip has been drawn at twice the size.
-  await until(() => ui.locator('#reader-sheet img').first().evaluate((item) => (item as HTMLImageElement).naturalWidth), (width) => width === 1600, 'picture');
+  await until(() => ui.locator('#reader-sheet img').first().evaluate((item) => (item as HTMLImageElement).naturalWidth), (width) => width === 1200, 'picture');
   assert.equal(await placeOfPage(), undefined, 'the page of the service does not cover it');
   assert.equal(await ui.locator('#reader-sheet img').count(), 2, 'in two strips');
   // Picture and title are one link, and the sign out is not saved.
@@ -1166,7 +1168,7 @@ test('offline: a site is saved from its menu, and read without the site', { time
   const widthOf = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.getBounds().width);
   const before = await widthOf();
   await ui.locator('#reader-fit').click();
-  await until(() => ui.locator('#reader-page').evaluate((item) => item.clientWidth), (width) => width === 800, 'saved width');
+  await until(() => ui.locator('#reader-page').evaluate((item) => item.clientWidth), (width) => width === 600, 'saved width');
   await until(() => ui.locator('#reader-fit').isDisabled(), (is) => is, 'nothing more to fit');
   assert.notEqual(await widthOf(), before);
   await until(state, (value) => value.offline.editions[rule.id]![0]!.pinned === 1, 'kept page');
