@@ -58,7 +58,7 @@ Settings, cookies and sign-ins are in the user data folder of the system:
 - Linux: `~/.config/WebAppDesk`
 - Windows: `%APPDATA%\WebAppDesk`
 
-`config.json` holds services, workspaces and settings. `pin.json` holds the hash of the PIN, `icons` the icons of the services, `errors.log` the unexpected errors: send it when something goes wrong. To start again
+`config.json` holds services, workspaces and settings. `pin.json` holds the hash of the PIN, `icons` the icons of the services, `offline` the copies for offline reading, `errors.log` the unexpected errors: send it when something goes wrong. To start again
 from zero, quit the app and delete the folder: you will be signed out everywhere.
 
 ## Code map

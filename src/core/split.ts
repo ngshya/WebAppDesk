@@ -62,7 +62,7 @@ export const closeSplit = (config: Config): Config => (config.split ? { ...confi
 
 /** Brings active service, split view and favorites in step after some services have gone. */
 export function withoutMissing(before: Config): Config {
-  const config = { ...before, favorites: readFavorites(before.favorites, before.services.map((item) => item.id)) };
+  const config = { ...before, favorites: readFavorites(before.favorites, before.services.map((item) => item.id)), offline: before.offline.filter((rule) => before.services.some((item) => item.id === rule.serviceId)) };
   const exists = (id: string | null | undefined): boolean => config.services.some((item) => item.id === id);
   if (!config.split) return exists(config.activeServiceId) ? config : { ...config, activeServiceId: null };
   const left = [config.split.left, config.split.right].filter(exists);

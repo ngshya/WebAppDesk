@@ -155,7 +155,7 @@ before(async () => {
     checkEvery: null, icon: 'site', used: false, awakeOnBattery: false,
   });
   const config: Config = {
-    version: 1, activeServiceId: null, split: null, favorites: [], window: null, settings: { ...defaultSettings(), language: 'en', startWith: 'last', showAddress: true },
+    version: 1, activeServiceId: null, split: null, favorites: [], offline: [], window: null, settings: { ...defaultSettings(), language: 'en', startWith: 'last', showAddress: true },
     workspaces: [{ id: 'w', name: 'Work', color: '#F4B942', proxy: { mode: 'direct', address: '', bypass: '' }, collapsed: false, scheduleId: null }, { id: 'p', name: 'Personal', color: '#7FD0BA', proxy: { mode: 'direct', address: '', bypass: '' }, collapsed: false, scheduleId: null }],
     services: [service('sw', 'Site work', 'w', site), service('sp', 'Site personal', 'p', site), service('bad', 'Broken certificate', 'w', secure)],
   };
@@ -1069,6 +1069,170 @@ test('backup: saved, refused when wrong, restored', async () => {
   // Sign-ins of the workspaces that stay are not touched.
   await open('Site work');
   assert.equal(await inPage(site, 'localStorage.account'), 'work');
+});
+
+/** A small news site. It can be switched off, and remembers what was asked. */
+const news = { isOn: true, slow: 0, asked: [] as string[] };
+const newsPage: RequestListener = (request, response) => {
+  const path = request.url!;
+  if (path !== '/favicon.ico') news.asked.push(path);
+  if (!news.isOn) return void request.socket.destroy();
+  if (path === '/robots-check') return void response.writeHead(403, { 'content-type': 'text/html' }).end('<title>Just a moment...</title>');
+  if (path === '/plain') return void response.writeHead(200, { 'content-type': 'text/html' }).end('<title>Plain</title><body style="background:white">No dark theme');
+  const article = (n: number): string => `<p><a href="/article-${n}?utm_source=home"><img alt="" width="200" height="60" src="/picture.svg"></a>
+    <a href="/article-${n}">A long title of the article number ${n} of today</a></p>`;
+  if (path.endsWith('.svg')) {
+    response.setHeader('content-type', 'image/svg+xml');
+    return void response.end('<svg xmlns="http://www.w3.org/2000/svg" width="200" height="60"><rect width="200" height="60" fill="teal"/></svg>');
+  }
+  const number = /^\/article-(\d)/.exec(path)?.[1];
+  const body = path === '/news' ? `<h1>Front page</h1>${[1, 2, 3].map(article).join('')}<a href="/logout">Sign out</a> <a href="/paper.pdf">Paper</a>
+      <a href="https://outside.example/">Outside</a><div style="height:2000px"></div><p>Città bottom</p><div style="position:fixed;bottom:0;width:100%;height:60px;background:red">cookies</div>`
+    : `<h1>Article ${number}</h1><p>Text of article ${number}</p><a href="/deep-${number}">Another long title that goes deeper</a> <a href="/news">Front page</a>`;
+  setTimeout(() => {
+    response.setHeader('content-type', 'text/html');
+    response.end(`<title>${path === '/news' ? 'Daily news' : `Article ${number}`}</title><style>@media (prefers-color-scheme: dark) { body { background: #111; color: #eee } }</style>${body}`);
+  }, news.slow);
+};
+const link = (name: string | RegExp) => ui.locator('#reader-sheet').getByRole('link', { name });
+
+test('offline: a site is saved from its menu, and read without the site', { timeout: 90_000 }, async () => {
+  const base = `http://localhost:${await listen(createServer(newsPage))}`;
+  await call('addService', { name: 'News', code: 'NE', workspaceId: 'w', startUrl: `${base}/news`, keep: [`${new URL(base).host}/*`], auth: [] });
+  await open('News');
+  const id = (await state()).config.services.find((item) => item.name === 'News')!.id;
+  news.asked = [];
+  await app.evaluate(({ webContents }, message) => webContents.getAllWebContents().find((item) => item.getURL().includes('index.html'))!.send('command', message),
+    { name: 'offline', serviceId: id, url: `${base}/news`, title: 'Daily news' });
+  const form = ui.locator('#offline-form');
+  assert.equal(await form.locator('[name=name]').inputValue(), 'Daily news');
+  await form.locator('[name=look]').selectOption('both');
+  await form.locator('[name=widthKind]').selectOption('read');
+  await ui.getByRole('button', { name: 'Preview' }).click();
+  await ui.getByText('The first page has 3 links that can be followed.').waitFor();
+  assert.equal(await ui.locator('#offline-previews img').count(), 2);
+  await ui.getByRole('button', { name: 'Save and download' }).click();
+  await until(state, (value) => value.offline.run !== null, 'the update starts at once');
+  for (let tries = 0; tries < 60 && (await state()).offline.run; tries += 1) await new Promise((done) => setTimeout(done, 500));
+  const { offline, config } = await state();
+  const rule = config.offline[0]!;
+  assert.deepEqual([rule.width, rule.look, offline.problems], [800, 'both', {}]);
+  assert.deepEqual(offline.editions[rule.id]!.map((item) => [item.pages, item.complete]), [[4, true]]);
+  assert.ok(offline.bytes > 1000);
+  assert.ok(!news.asked.some((path) => /logout|paper|deep/.test(path)), 'sign out, files and far pages are never opened');
+
+  news.isOn = false;
+  await ui.locator('#copies-list').getByRole('button', { name: 'Read', exact: true }).click();
+  await ui.locator('#reader-title').getByText('Daily news').waitFor();
+  // The first strip has been drawn at twice the size.
+  await until(() => ui.locator('#reader-sheet img').first().evaluate((item) => (item as HTMLImageElement).naturalWidth), (width) => width === 1600, 'picture');
+  assert.equal(await placeOfPage(), undefined, 'the page of the service does not cover it');
+  assert.equal(await ui.locator('#reader-sheet img').count(), 2, 'in two strips');
+  // Picture and title are one link, and the sign out is not saved.
+  assert.equal(await link(/^Article 2$/).count(), 1);
+  assert.equal(await link(/^Article 2$/).locator('rect').count(), 2);
+  await link(/^Article 2$/).locator('rect').last().click();
+  await ui.locator('#reader-title').getByText('Article 2').waitFor();
+  assert.match(await ui.locator('#reader-date').innerText(), /^Copy of /);
+
+  await link(/^Not in the copy/).locator('rect').first().click();
+  await ui.getByRole('button', { name: 'Save it with the next update' }).click();
+  await until(state, (value) => value.config.offline[0]!.extra.some((url) => url.endsWith('/deep-2')), 'asked page');
+  await ui.locator('#reader-back').click();
+  await ui.locator('#reader-title').getByText('Daily news').waitFor();
+  assert.equal(await link(/^✓ Article 2$/).count(), 1, 'already read');
+
+  await ui.locator('#reader-links').click();
+  await until(() => ui.locator('#reader-sheet').evaluate((item) => item.classList.contains('all')), (is) => is, 'all the links');
+  await ui.locator('#reader-links').click();
+  const first = await ui.locator('#reader-sheet img').first().getAttribute('src');
+  await ui.locator('#reader-look').click();
+  assert.notEqual(await ui.locator('#reader-sheet img').first().getAttribute('src'), first, 'the other theme');
+  await ui.locator('#reader-pin').click();
+  await until(state, (value) => value.offline.editions[rule.id]![0]!.pinned === 1, 'kept page');
+  await ui.locator('#reader-close').click();
+  await until(placeOfPage, (place) => place !== undefined, 'the service is back');
+
+  await call('goHome');
+  await ui.locator('#home-copies').click();
+  await ui.getByRole('searchbox', { name: 'Search in the copies' }).fill('CITTA');
+  await ui.locator('#copies-found').getByRole('button', { name: /Daily news/ }).click();
+  await ui.locator('#reader-title').getByText('Daily news').waitFor();
+  assert.equal(await ui.locator('#reader-sheet .match').count(), 1);
+  assert.ok(await ui.locator('#reader-page').evaluate((item) => item.scrollTop) > 500, 'it opens where the words are');
+  await ui.keyboard.press('Escape');
+  await ui.locator('#home-page').waitFor();
+});
+
+test('offline: a page that does not open offers its copy', async () => {
+  await tile('News').click();
+  await call('reload');
+  const copy = ui.getByRole('button', { name: /^Read the copy of / });
+  await copy.waitFor();
+  await copy.click();
+  await ui.locator('#reader-title').getByText('Daily news').waitFor();
+  // A click on a service leaves the copy.
+  await open('Site work');
+  await ui.locator('#reader').waitFor({ state: 'hidden' });
+});
+
+test('offline: updates start by themselves only while the app is not used, and give way', { timeout: 120_000 }, async () => {
+  news.isOn = true;
+  const [rule] = (await state()).config.offline;
+  assert.deepEqual(await call('saveOfflineRule', { ...rule, look: 'light', every: 2, keep: 1 }), { ok: true });
+  // Three hours later: the copy is old, and nobody touched the app.
+  await app.evaluate(() => { const now = Date.now.bind(Date); Date.now = () => now() + 3 * 3_600_000; });
+  assert.deepEqual((await state()).offline.late, [rule!.id]);
+  news.slow = 700;
+  for (let tries = 0; tries < 80 && !(await state()).offline.run?.done; tries += 1) await new Promise((done) => setTimeout(done, 500));
+  await tile('Site personal').click();
+  const paused = await until(state, (value) => value.offline.run?.waiting === true, 'it waits');
+  assert.ok(paused.offline.run!.done < 5);
+  news.slow = 0;
+  await call('updateOffline', rule!.id);
+  for (let tries = 0; tries < 60 && (await state()).offline.run; tries += 1) await new Promise((done) => setTimeout(done, 500));
+  const { offline, config } = await state();
+  // The new copy has the page that was asked. Of the old one only the kept page is left.
+  assert.deepEqual(offline.editions[rule!.id]!.map((item) => [item.pages, item.pinned, item.complete]), [[5, 0, true], [1, 1, false]]);
+  assert.deepEqual([config.offline[0]!.extra, offline.problems, offline.late], [[], {}, []]);
+});
+
+test('offline: a site without a dark theme gets one, and a check for robots is left to the user', async () => {
+  const [rule] = (await state()).config.offline;
+  const preview = (path: string) => call<{ error: string | null; pictures: Array<{ look: string; forced: boolean }> }>('previewOffline', { ...rule, look: 'both', url: new URL(path, rule!.url).href });
+  assert.deepEqual((await preview('/plain')).pictures.map((item) => [item.look, item.forced]), [['light', false], ['dark', true]]);
+  assert.deepEqual((await preview('/news')).pictures.map((item) => item.forced), [false, false]);
+  assert.match((await preview('/robots-check')).error!, /check that you are a person/);
+});
+
+test('offline: the lock hides the copies, and they can all be deleted', async () => {
+  const [rule] = (await state()).config.offline;
+  const shown = await call<{ shots: { light: { strips: Array<{ address: string }> } } }>('offlinePage', rule!.id, (await state()).offline.editions[rule!.id]![0]!.id, null);
+  const { address } = shown.shots.light.strips[0]!;
+  const isServed = () => ui.evaluate((url) => new Promise<boolean>((done) => {
+    const image = new Image();
+    image.onload = () => done(true);
+    image.onerror = () => done(false);
+    // A different address each time: the one before could still be in memory.
+    image.src = `${url}?${performance.now()}`;
+  }), address);
+  assert.equal(await isServed(), true);
+  await call('setPin', '', '2468');
+  await call('lock');
+  assert.deepEqual([(await state()).config.offline, (await state()).offline.bytes], [[], 0]);
+  await assert.rejects(call('searchOffline', 'news'), /Refused/);
+  assert.equal(await isServed(), false);
+  await call('unlock', '2468');
+  await call('setPin', '2468', null);
+  await answerDialogs(0);
+  await call('emptyOffline');
+  const empty = await until(state, (value) => value.offline.bytes === 0, 'empty');
+  assert.deepEqual([empty.config.offline.length, empty.offline.editions[rule!.id]], [1, []]);
+  // With the service go its choices and copies.
+  await call('removeService', rule!.serviceId);
+  await until(state, (value) => value.config.offline.length === 0, 'rule removed');
+  assert.ok(!existsSync(join(folder, 'offline', rule!.id)));
+  await open('Site work');
 });
 
 test('deleting a workspace deletes its sign-ins', async () => {

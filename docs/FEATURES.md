@@ -50,6 +50,10 @@ macOS and Windows are to be checked by hand.
 | Daily use | Quick switch, find in page, downloads, zoom, right-click menu | First three tested |
 | Daily use | Spell check | Not tested |
 | Daily use | Backup and restore | Tested |
+| Offline | A page and those that it links to saved as pictures with links, by hand, in the chosen width and theme (dark also for sites that have none), with a preview | Tested with a local site; no real news site tried |
+| Offline | Reader: links marked on request, pages already read, zoom, light and dark, pages to keep, search in all the copies | Tested, except the zoom |
+| Offline | Automatic updates only while the app is not used; they wait when the user is back and then go on | Tested, with the clock moved forward |
+| Offline | Number of copies and space chosen by the user, all deleted with one button | Tested; the limit of the space only as a rule |
 | Look | English, German, Spanish, French, Italian and Simplified Chinese: that of the computer, or one chosen in the settings | Tested; the translations are still to be read by native speakers |
 | Look | Toolbar in the bar of the window, with empty space on the left to move it | Tested on Linux, except moving the window with the mouse; on macOS and Windows, only by hand |
 | Look | Sound, mute and sleep shown as icons, also in the narrow bar | Tested |
@@ -73,6 +77,9 @@ macOS and Windows are to be checked by hand.
 - After leaving a service through a redirect, links stay in the window until "Back to start".
 - Unread counts exist only for sites that give them, on their icon or in their title.
 - No sites that need a personal certificate.
+- Offline copies are pictures: videos, menus, comments that open and the search of the site do not work in them. Pages longer than 20,000 points are cut.
+- Offline updates need the app open and the computer awake: with the lid closed nothing is saved.
+- Some sites forbid automatic reading, or stop it. The app does not go around it.
 
 - Spotify cannot play music inside the app: it needs a copy protection that standard Electron does not have.
 - WeChat does not allow the web version for every account.

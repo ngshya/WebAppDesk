@@ -1,4 +1,5 @@
 /** Data model shared by the main process, the interface and the tests. */
+import type { OfflineMatch, OfflinePage, OfflinePreview, OfflineRule, OfflineSettings, OfflineState } from './offline.js';
 import type { Language } from './i18n.js';
 import type { ThemeLook } from './palettes.js';
 import type { PowerState, Saving } from './power.js';
@@ -134,6 +135,7 @@ export interface Settings {
   /** What is on the screen when the app starts. */
   startWith: 'home' | 'last';
   power: PowerSettings;
+  offline: OfflineSettings;
 }
 
 /** Two services side by side. The active one is one of them. */
@@ -156,6 +158,8 @@ export interface Config {
   activeServiceId: string | null;
   split: SplitView | null;
   favorites: Favorite[];
+  /** What to save for offline reading. The copies are in files of their own. */
+  offline: OfflineRule[];
   /** Last size of the window, or null for the default one. */
   window: { width: number; height: number } | null;
   settings: Settings;
@@ -277,6 +281,7 @@ export interface AppState {
   quiet: boolean;
   power: PowerState & { saving: Saving };
   login: LoginRequest | null;
+  offline: OfflineState;
   /** Result of the search in the page, or null when it is closed. */
   find: { matches: number; current: number } | null;
   /** Dictionaries that can be chosen. Empty where the system decides. */
@@ -301,8 +306,10 @@ export type Result = { ok: true } | { ok: false; error: string };
 
 /** Requests sent by the menus to the interface. */
 export type Command = { name: 'find' | 'switch' | 'settings' | 'beside' | 'address' }
-  /** The pointer reached the top edge of the page, or left it. */
-  | { name: 'edit'; serviceId: string };
+  | { name: 'edit'; serviceId: string }
+  /** Opens the choices to save the page of a service. */
+  | { name: 'offline'; serviceId: string; url: string; title: string }
+  | { name: 'copies' };
 
 /** Actions of the interface. The preload script offers exactly these. */
 export interface DeskActions {
@@ -361,7 +368,6 @@ export interface DeskActions {
   setPrivacy(on: boolean): Promise<void>;
   /** Opens the menu with the durations of do not disturb. */
   quietMenu(): Promise<void>;
-  /** `shown` moves the page down, `fixed` gives it less room, `hidden` neither. */
   /** Opens the menu of the app, where the system has no place for it. */
   appMenu(): Promise<void>;
   /** Copies the address of the open page. */
@@ -384,6 +390,29 @@ export interface DeskActions {
   /** What the browser knows of the battery: Electron does not know the charge. */
   reportBattery(charging: boolean, level: number): Promise<void>;
   answerLogin(id: number, user: string | null, password: string): Promise<void>;
+  /** Adds or changes what to save for offline reading. */
+  saveOfflineRule(rule: OfflineRule): Promise<Result>;
+  /** Asks, then deletes a rule with its copies. */
+  removeOfflineRule(ruleId: string): Promise<void>;
+  /** Shows how the first page would be saved. */
+  previewOffline(rule: OfflineRule): Promise<OfflinePreview>;
+  /** Makes a new edition now, also while the app is in use. */
+  updateOffline(ruleId: string): Promise<void>;
+  /** Ends the update. What has been saved until now stays. */
+  stopOffline(): Promise<void>;
+  /** Deletes one edition. */
+  removeEdition(ruleId: string, editionId: string): Promise<void>;
+  /** Asks, then deletes all the copies. The rules stay. */
+  emptyOffline(): Promise<void>;
+  /** A page of a copy: the first one without an address, or null when it is not there. */
+  offlinePage(ruleId: string, editionId: string, url: string | null): Promise<OfflinePage | null>;
+  /** Keeps a page also when its edition goes away. */
+  pinOffline(ruleId: string, editionId: string, url: string, on: boolean): Promise<void>;
+  searchOffline(text: string): Promise<OfflineMatch[]>;
+  /** Saves a page with the next update of a rule. */
+  askOffline(ruleId: string, url: string): Promise<void>;
+  /** Opens a page of a copy on its site. */
+  openOnline(ruleId: string, url: string): Promise<void>;
   exportBackup(): Promise<Result>;
   importBackup(): Promise<Result>;
 }

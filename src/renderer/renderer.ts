@@ -14,6 +14,7 @@ import { openUntil } from '../core/schedule.js';
 import type { AppState, DeskApi, Forecast, NewService, NotificationReason, Result, Service, Workspace } from '../core/model.js';
 import { explain } from './certificate-text.js';
 import { button, find, make, minutes } from './dom.js';
+import { newestCopy, setUpOffline, whenSaved } from './offline.js';
 import { drawSettings, showTab } from './settings.js';
 
 const desk = (window as unknown as { desk: DeskApi }).desk;
@@ -344,6 +345,10 @@ function drawMessage(pane: HTMLElement, service: Service | undefined): void {
   again.hidden = !error && !status?.hibernated;
   again.textContent = error ? t('Try again') : t('Wake up');
   find('.bring-back', box).hidden = !status?.detached;
+  const copy = service && error ? newestCopy(state, service.id) : null;
+  const read = find('.offline-copy', box);
+  read.hidden = !copy;
+  read.textContent = copy ? t('Read the copy of {date}', { date: whenSaved(copy.edition.at) }) : '';
 
   // The last view is asked for only when it is needed: it is a whole picture.
   const wanted = service && (status?.hibernated || status?.waking) && !error ? service.id : null;
@@ -373,6 +378,7 @@ for (const [index, pane] of panes.entries()) {
     if (isAsleep || service.id !== state.config.activeServiceId) await desk.select(service.id);
     if (!isAsleep) await desk.reload();
   });
+  find('.offline-copy', pane).addEventListener('click', () => { const service = onScreen()[index]; if (service) offline.openNewest(service.id); });
   find('.bring-back', pane).addEventListener('click', () => { const service = onScreen()[index]; if (service) void desk.attach(service.id); });
 }
 
@@ -590,6 +596,7 @@ function draw(next: AppState): void {
   drawToolbar();
   drawSplit();
   drawHome();
+  offline.draw();
   onScreen().forEach((service, index) => drawMessage(panes[index]!, service));
   drawLists();
   drawCertificate();
@@ -611,11 +618,16 @@ function openDialog(id: string): HTMLDialogElement {
   return dialog;
 }
 
+/** Shows the pages again, unless something else still needs their place. */
+const releasePanel = (): void => { if (!document.querySelector('dialog[open]') && !offline.isReading) void desk.setPanelOpen(false); };
+
 for (const dialog of document.querySelectorAll('dialog')) {
   // `close` also covers the Esc key. It arrives later: another may be open by then.
-  dialog.addEventListener('close', () => { if (!document.querySelector('dialog[open]')) void desk.setPanelOpen(false); });
+  dialog.addEventListener('close', () => { releasePanel(); });
   find('[data-close]', dialog).addEventListener('click', () => dialog.close());
 }
+
+const offline = setUpOffline({ desk, state: () => state, openDialog, finish, release: () => releasePanel(), icon });
 
 /** Shows the reason in the dialog, or closes it when all went well. */
 function finish(form: HTMLElement, result: Result): void {
@@ -979,7 +991,7 @@ function follow(line: HTMLElement, pointerId: number, move: (x: number) => void,
   const stop = (): void => {
     if (events.signal.aborted) return;
     events.abort();
-    void end().then(() => desk.setPanelOpen(false));
+    void end().then(releasePanel);
   };
   // On the window, not on the line: hiding the page can release the pointer.
   // Without a button pressed it is not a movement of the user: the system sends it when the page is hidden.
@@ -1036,7 +1048,10 @@ document.documentElement.style.setProperty('--mark', `${PANE_MARK}px`);
 document.documentElement.style.setProperty('--topbar', `${TOP_BAR_HEIGHT}px`);
 desk.onState((next) => void receive(next));
 desk.onCommand((command) => {
-  if (command.name === 'find') openFind();
+  // The reader has no search of its own: that of all the copies finds more.
+  if (command.name === 'find') { if (offline.isReading) offline.openCopies(); else openFind(); }
+  if (command.name === 'offline') offline.openForm({ serviceId: command.serviceId, url: command.url, name: command.title });
+  if (command.name === 'copies') offline.openCopies();
   if (command.name === 'switch') openSwitch();
   if (command.name === 'beside') openSwitch('beside');
   if (command.name === 'address' && activeService()) {

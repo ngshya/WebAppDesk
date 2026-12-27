@@ -5,6 +5,13 @@ What changes for who uses the app. Versions are numbered as in
 
 ## [Unreleased]
 
+### Added
+- Offline reading, for news and other sites to read. "Save for offline reading" in the menu of a service saves a page and those that it links to, up to 3 levels, always inside the same site. Pages are pictures with links that work: they look as they did, also without network.
+- Before saving you choose the width of the pages and the theme: light, dark or both, with a preview.
+- Copies can be updated by hand or by themselves every 2, 6 or 24 hours. By themselves they start only when you have not used the app for 5 minutes, and stop as soon as you come back.
+- You choose how many copies to keep (1, 3, 7 or 14) and the space for all of them. "Keep" saves a single page from the cleaning, and one button deletes all the copies.
+- A site that does not open offers its last copy. A search looks in the text of all the copies.
+
 ### Fixed
 - When a service wakes up, its last view stays until the page is really back. Before, WhatsApp and others showed their own loading screen first.
 

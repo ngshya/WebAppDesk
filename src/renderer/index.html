@@ -11,6 +11,7 @@
   <svg hidden>
     <symbol id="i-search" viewBox="0 0 20 20"><circle cx="9" cy="9" r="5.5"/><path d="M13 13l4 4"/></symbol>
     <symbol id="i-add" viewBox="0 0 20 20"><path d="M10 4v12M4 10h12"/></symbol>
+    <symbol id="i-less" viewBox="0 0 20 20"><path d="M4 10h12"/></symbol>
     <symbol id="i-bell" viewBox="0 0 20 20"><path d="M5 14V9a5 5 0 0110 0v5l1.5 1.5h-13zM8.5 17.5h3"/></symbol>
     <symbol id="i-down" viewBox="0 0 20 20"><path d="M10 3v9M6 8.5l4 4 4-4M4 16.5h12"/></symbol>
     <symbol id="i-gear" viewBox="0 0 20 20"><path d="M3 6h7M14 6h3M3 14h3M10 14h7"/><circle cx="12" cy="6" r="2"/><circle cx="8" cy="14" r="2"/></symbol>
@@ -25,6 +26,7 @@
     <symbol id="i-copy" viewBox="0 0 20 20"><path d="M7 7h9v9H7zM13 7V4H4v9h3"/></symbol>
     <symbol id="i-leaf" viewBox="0 0 20 20"><path d="M4 16C3 8 8 4 16 4c0 8-4 12.5-10 10.5M4 17c1.5-4 4-6.5 7.5-8.5"/></symbol>
     <symbol id="i-address" viewBox="0 0 20 20"><path d="M3 4h14v12H3zM3 8h14M5.5 6h.1M8 6h6"/></symbol>
+    <symbol id="i-offline" viewBox="0 0 20 20"><path d="M10 5.5C8 4 5.5 3.8 3 4.2v11c2.5-.4 5-.2 7 1.300 2-1.5 4.5-1.7 7-1.3v-11c-2.5-.4-5-.2-7 1.3zM10 5.5v11"/></symbol>
     <symbol id="i-menu" viewBox="0 0 20 20"><path d="M3.5 5.5h13M3.5 10h13M3.5 14.5h13"/></symbol>
     <symbol id="i-split" viewBox="0 0 20 20"><path d="M3 4h14v12H3zM10 4v12"/></symbol>
     <symbol id="i-hide" viewBox="0 0 20 20"><path d="M2.5 10S5.5 5 10 5s7.5 5 7.5 5-3 5-7.5 5-7.5-5-7.5-5zM4 17L16 3"/></symbol>
@@ -79,11 +81,11 @@
     <!-- One place for each page; the second only in split view. -->
     <section class="pane">
       <img class="last-view" alt="" hidden>
-      <div class="message"><h1></h1><p></p><div class="actions"><button class="primary choose">Choose your services</button><button class="retry">Try again</button><button class="bring-back">Bring back here</button></div></div>
+      <div class="message"><h1></h1><p></p><div class="actions"><button class="primary choose">Choose your services</button><button class="retry">Try again</button><button class="offline-copy"></button><button class="bring-back">Bring back here</button></div></div>
     </section>
     <section class="pane" hidden>
       <img class="last-view" alt="" hidden>
-      <div class="message"><h1></h1><p></p><div class="actions"><button class="primary choose">Choose your services</button><button class="retry">Try again</button><button class="bring-back">Bring back here</button></div></div>
+      <div class="message"><h1></h1><p></p><div class="actions"><button class="primary choose">Choose your services</button><button class="retry">Try again</button><button class="offline-copy"></button><button class="bring-back">Bring back here</button></div></div>
     </section>
   </main>
 
@@ -97,6 +99,11 @@
       <div id="home-unread"></div>
       <h2>Favorites</h2>
       <div id="home-favorites"></div>
+      <div id="home-offline" hidden>
+        <h2>Read offline</h2>
+        <div id="home-offline-list"></div>
+        <button id="home-copies" class="quiet">All the copies and search</button>
+      </div>
       <div id="home-status"></div>
     </div>
   </section>
@@ -107,6 +114,24 @@
     <div id="divider" role="separator" aria-orientation="vertical" aria-label="Width of the two pages" tabindex="0"></div>
     <i class="mark"></i>
   </div>
+
+  <!-- A page saved for offline reading: a picture, with its links and its text over it. -->
+  <section id="reader" aria-label="Offline copy" hidden>
+    <div id="reader-bar">
+      <button id="reader-back">Back</button>
+      <div class="text"><strong id="reader-title"></strong><div id="reader-date" class="hint"></div></div>
+      <button id="reader-links" title="Marks what can be opened. The Alt key does it while it is pressed">Show links</button>
+      <button id="reader-look"></button>
+      <button id="reader-smaller" aria-label="Smaller" title="Smaller"><svg><use href="#i-less"/></svg></button>
+      <button id="reader-larger" aria-label="Larger" title="Larger"><svg><use href="#i-add"/></svg></button>
+      <button id="reader-pin" title="This page stays also when its copy is deleted by the app">Keep</button>
+      <button id="reader-online">Open online</button>
+      <button id="reader-close">Close</button>
+    </div>
+    <div id="reader-page" tabindex="0"><div id="reader-sheet"></div></div>
+    <div id="reader-target" hidden></div>
+    <div id="reader-missing" role="status" hidden></div>
+  </section>
 
   <!-- Covers everything in Privacy mode and while locked. -->
   <section id="cover" hidden aria-live="polite">
@@ -185,6 +210,47 @@
     <div id="notifications-list" class="list"></div>
     <p class="error" role="alert"></p>
     <div class="actions"><button id="notifications-system">System settings</button><button id="notifications-test">Test</button><button id="notifications-clear">Clear</button><button class="primary" data-close>Close</button></div>
+  </dialog>
+
+  <dialog id="offline-dialog" aria-labelledby="offline-title">
+    <form id="offline-form">
+      <h2 id="offline-title"></h2>
+      <p class="hint">The app takes a picture of each page, with links that work. Check that the site allows it.</p>
+      <label>Name <input name="name" required maxlength="100"></label>
+      <label>First page <input name="url" type="url" required></label>
+      <div class="pair">
+        <label>Follow the links <select name="depth"><option value="0">Only this page</option><option value="1">1 level</option><option value="2">2 levels</option><option value="3">3 levels</option></select></label>
+        <label>Theme <select name="look"><option value="light">Light</option><option value="dark">Dark</option><option value="both">Both, about twice the space</option></select></label>
+      </div>
+      <div class="pair">
+        <label>Width of the pages <select name="widthKind"><option value="now"></option><option value="read">For reading, 800 px</option><option value="own">Another width</option></select></label>
+        <label id="offline-width">Width in pixels <input name="width" type="number" min="400" max="1600"></label>
+      </div>
+      <div class="pair">
+        <label>Update by itself <select name="every"><option value="0">Never, only by hand</option><option value="2">Every 2 hours</option><option value="6">Every 6 hours</option><option value="24">Every day</option></select></label>
+        <label>Copies to keep <select name="copies"></select></label>
+      </div>
+      <details>
+        <summary>Limits of each copy</summary>
+        <div class="pair">
+          <label>Pages <input name="maxPages" type="number" min="1" max="500" required></label>
+          <label>Space in MB <input name="maxMb" type="number" min="50" max="5000" required></label>
+        </div>
+      </details>
+      <p id="offline-note" class="hint" role="status"></p>
+      <div id="offline-previews"></div>
+      <p class="error" role="alert"></p>
+      <div class="actions"><button type="button" id="offline-preview">Preview</button><span class="space"></span><button type="button" data-close>Cancel</button><button class="primary" id="offline-save"></button></div>
+    </form>
+  </dialog>
+
+  <dialog id="copies-dialog" aria-labelledby="copies-title">
+    <h2 id="copies-title">Offline reading</h2>
+    <input id="copies-search" type="search" aria-label="Search in the copies" placeholder="Search in the copies" autocomplete="off">
+    <div id="copies-found"></div>
+    <div id="copies-list"></div>
+    <p class="error" role="alert"></p>
+    <div class="actions"><button id="copies-empty">Delete all the copies</button><span id="copies-space" class="hint"></span><span class="space"></span><button class="primary" data-close>Close</button></div>
   </dialog>
 
   <dialog id="downloads-dialog" aria-labelledby="downloads-title">

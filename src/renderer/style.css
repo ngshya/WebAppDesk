@@ -170,7 +170,8 @@ main { grid-area: main; display: grid; grid-template-columns: minmax(0, 1fr); mi
 :is([data-compact], [data-bar=top]) #go-home span { display: none; }
 [data-bar=top] #start { margin: 0 0 0 10px; }
 /* Empty, they would still take the clicks. */
-[data-home] :is(main, header > :not(#drag)) { display: none; }
+:is([data-home], [data-reading]) :is(main, header > :not(#drag)) { display: none; }
+[data-reading] :is(#home-page, #panes) { display: none; }
 #home-page { grid-area: main; overflow-y: auto; padding: 48px 32px; }
 #home-page > div { max-width: 640px; margin: 0 auto; }
 #home-page h1 { font-size: 26px; }
@@ -256,3 +257,44 @@ dd { margin: 0; overflow-wrap: anywhere; }
 .cases :is(th, td) { padding: 7px 10px 7px 0; text-align: left; font-weight: 400; border-bottom: 1px solid var(--line); }
 .cases thead th { font-weight: 600; }
 .cases td { width: 21%; }
+
+/* Offline reading */
+#home-offline-list .line { flex-wrap: nowrap; margin-bottom: 6px; }
+#home-offline-list .read { flex: 1; min-width: 0; margin: 0; white-space: normal; }
+#reader { grid-area: main; position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--bg); }
+#reader-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 7px 10px; background: var(--card); border-bottom: 1px solid var(--line); }
+#reader-bar .text { flex: 1; min-width: 140px; overflow: hidden; }
+#reader-bar .text > * { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#reader-bar .hint { font-size: 12px; }
+#reader-bar button { padding: 5px 9px; }
+#reader-bar [aria-pressed=true] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+#reader-bar svg { display: block; width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
+#reader-page { flex: 1; overflow: auto; outline-offset: -2px; }
+#reader-sheet { position: relative; margin: 0 auto; background: #fff; }
+#reader-sheet img { display: block; width: 100%; }
+#reader-sheet svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+#reader-sheet text { fill: transparent; white-space: pre; user-select: text; cursor: text; }
+#reader-sheet text::selection { background: #4a90e266; }
+#reader-sheet .match { fill: #ffd400; opacity: .45; }
+/* Saved links have a full line and the others a dashed one: not only the color tells them apart. */
+.link { cursor: pointer; outline: none; }
+#reader-sheet { --mark: #0b7a5c; }
+#reader-sheet.dark { --mark: #4fd6ae; background: #111; }
+.link rect { fill: transparent; stroke: transparent; stroke-width: 2; }
+.all .link rect { stroke: var(--mark); fill: color-mix(in srgb, var(--mark) 8%, transparent); }
+.link:is(:hover, :focus-visible) rect { stroke: var(--mark); fill: color-mix(in srgb, var(--mark) 22%, transparent); }
+.link.missing { cursor: help; }
+.all .link.missing rect { stroke: #888; fill: transparent; stroke-dasharray: 5 4; }
+.link.missing:is(:hover, :focus-visible) rect { stroke: #777; fill: #8883; stroke-dasharray: 5 4; }
+:is(#reader-target, #reader-missing) { position: absolute; left: 12px; max-width: calc(100% - 40px); background: var(--card); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 6px 20px #0004; }
+#reader-target { bottom: 10px; padding: 4px 10px; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; pointer-events: none; }
+#reader-missing { bottom: 46px; padding: 10px 12px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+:is(#copies-dialog, #offline-dialog) { width: min(720px, 94vw); }
+#copies-list { display: grid; gap: 12px; margin: 12px 0; }
+#copies-dialog :is(.line .text) { flex: 1; min-width: 120px; }
+#copies-search { margin-top: 10px; }
+#copies-found { margin-top: 10px; display: grid; }
+#copies-found .read { white-space: normal; }
+#copies-dialog .actions { align-items: center; }
+#offline-previews { display: flex; gap: 10px; }
+#offline-previews img { flex: 1; min-width: 0; max-width: 100%; height: 170px; object-fit: cover; object-position: top; border: 1px solid var(--line); border-radius: 8px; }

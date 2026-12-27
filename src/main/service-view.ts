@@ -24,7 +24,7 @@ const ANSWER_MS = 5_000;
 const PRIVATE_WORLD = 999;
 const BY_ITSELF = mark('The app tries again by itself.');
 /** Inverts everything, then pictures and videos again. */
-const DARK_CSS = `html { filter: invert(1) hue-rotate(180deg) !important; background: #fff !important; }
+export const DARK_CSS = `html { filter: invert(1) hue-rotate(180deg) !important; background: #fff !important; }
   img, video, canvas, picture, [style*="background-image"] { filter: invert(1) hue-rotate(180deg) !important; }`;
 
 interface Options {
@@ -147,6 +147,11 @@ export class ServiceView {
     } finally {
       if (channel.isAttached()) channel.detach();
     }
+  }
+
+  /** Opens a page of the service. */
+  open(url: string): void {
+    this.#load(url);
   }
 
   /** Opens the preset address. */

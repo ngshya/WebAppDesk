@@ -22,12 +22,15 @@ The sites are treated as untrusted: one of them could be attacked or show hostil
 | Personal certificates | Never sent to a site |
 | Damaged or modified settings | Checked field by field; the damaged file is kept aside |
 | Crash while saving | Written to a temporary file first |
+| Pages opened by themselves for offline reading | Same sandbox, in a window never shown; no permissions, downloads, new windows, sound or questions. Links that sign out or change something are not followed |
+| Hostile content in an offline copy | Only pictures and plain text are kept, no code; the pictures are served only by exact name, and never while the app is locked |
 | Two copies of the app | The second one only shows the first |
 
 ## What it does not protect from
 
 - Anyone who can use your computer account can open the app and its sign-ins. The PIN closes the app but does not encrypt the data: who can read the disk can read the sign-ins, or delete the PIN file.
 - Cookies are not encrypted yet: it needs a signed package. Until then, treat the data folder as secret and keep the disk encrypted.
+- Offline copies are pictures of pages, also private ones, and are not encrypted. The PIN hides them in the app, not on the disk.
 - The certificate button uses a connection of its own, on the same network. It shows the common kinds of interception, not a program reading the screen or the memory.
 - Security fixes of Chromium arrive with Electron: update it often (`npm outdated`).
 

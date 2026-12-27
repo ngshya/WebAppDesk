@@ -10,6 +10,7 @@ import type { ProxyConfig } from '../core/proxy.js';
 import { GOOGLE_SIGN_IN } from '../core/user-agent.js';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isCamera } from './offline-camera.js';
 import { USE_CHROMIUM_RESULT } from './certificate-check.js';
 
 const WORKER_PRELOAD = join(dirname(fileURLToPath(import.meta.url)), 'worker-preload.cjs');
@@ -78,7 +79,10 @@ export function createWorkspaceSession(options: Options): WorkspaceSession {
   });
   // The same session is prepared again after a backup is restored.
   own.removeAllListeners('will-download');
-  own.on('will-download', (_event, item) => options.onDownload(item));
+  own.on('will-download', (event, item, contents) => {
+    if (isCamera(contents)) event.preventDefault();
+    else options.onDownload(item);
+  });
   own.setUserAgent(options.userAgent);
 
   // Google accepts the real identity on its sign-in pages, not the cleaned one.
@@ -105,6 +109,7 @@ export function createWorkspaceSession(options: Options): WorkspaceSession {
 
   // Asked when a page uses a feature.
   own.setPermissionRequestHandler((contents, permission, callback, details) => {
+    if (isCamera(contents)) return callback(false);
     const origin = 'securityOrigin' in details && details.securityOrigin ? details.securityOrigin : details.requestingUrl;
     const decision = decidePermission(permission, origin, keep());
     if (decision !== 'ask') return callback(decision === 'allow');
@@ -129,6 +134,7 @@ export function createWorkspaceSession(options: Options): WorkspaceSession {
 
   // Asked when a page only wants to know whether it could use a feature.
   own.setPermissionCheckHandler((contents, permission, origin) => {
+    if (isCamera(contents)) return false;
     // Pages use the app's own notifications (see page-preload). What arrives
     // here comes from frames and background workers.
     if (permission === 'notifications' && !options.allowsUnread(contents, origin)) return false;

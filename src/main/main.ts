@@ -12,6 +12,7 @@ import { loadConfig } from '../core/store.js';
 import { resolveUiFile, UI_PAGE, UI_SCHEME } from '../core/ui-files.js';
 import { Desk } from './desk.js';
 import { buildFavoriteMenu, buildMenu, buildQuietMenu, buildServiceMenu, buildTrayMenu, buildWorkspaceMenu } from './menu.js';
+import { isCamera } from './offline-camera.js';
 import { introduceToWindows } from './windows-identity.js';
 
 /** Folder with the compiled `main`, `core` and `renderer`. */
@@ -31,6 +32,8 @@ function serveInterface(desk: () => Desk | null): void {
   session.defaultSession.protocol.handle(UI_SCHEME, async (request) => {
     const icon = await desk()?.readIcon(request.url);
     if (icon) return new Response(new Uint8Array(icon), { headers: { 'content-type': 'image/png', 'cache-control': 'max-age=604800' } });
+    const picture = await desk()?.readOffline(request.url);
+    if (picture) return new Response(new Uint8Array(picture), { headers: { 'content-type': 'image/webp', 'cache-control': 'no-store' } });
     const file = resolveUiFile(ROOT, request.url);
     if (!file) return new Response('Not found', { status: 404 });
     return new Response(await readFile(file), {
@@ -42,7 +45,7 @@ function serveInterface(desk: () => Desk | null): void {
 /** Connects the bridge. Every message is refused unless it is from our page. */
 function connectBridge(desk: Desk, window: BrowserWindow): void {
   type Actions = { [Name in keyof DeskActions]: (...args: unknown[]) => unknown };
-  /** Actions on one service: the id is checked once, here. */
+  /** Actions on one item: the id is checked once, here. */
   const onService = (action: (id: string) => unknown) => (id: unknown): unknown => (typeof id === 'string' ? action(id) : undefined);
   const actions: Actions = {
     getState: () => desk.state(),
@@ -97,6 +100,18 @@ function connectBridge(desk: Desk, window: BrowserWindow): void {
     openSystemNotifications: () => desk.openSystemNotifications(),
     clearNotifications: () => desk.clearNotifications(),
     answerLogin: (id, user, password) => desk.answerLogin(id, user, password),
+    saveOfflineRule: (rule) => desk.saveOfflineRule(rule),
+    removeOfflineRule: onService((id) => desk.removeOfflineRule(id)),
+    previewOffline: (rule) => desk.previewOffline(rule),
+    updateOffline: onService((id) => desk.offline.update(id, true)),
+    stopOffline: () => desk.offline.stop(),
+    removeEdition: (ruleId, id) => desk.offline.removeEdition(ruleId, id),
+    emptyOffline: () => desk.emptyOffline(),
+    offlinePage: (ruleId, id, url) => desk.offline.page(ruleId, id, url),
+    pinOffline: (ruleId, id, url, on) => desk.offline.pin(ruleId, id, url, on === true),
+    searchOffline: (text) => desk.offline.search(text),
+    askOffline: (ruleId, url) => desk.askOffline(ruleId, url),
+    openOnline: (ruleId, url) => desk.openOnline(ruleId, url),
     exportBackup: () => desk.exportBackup(),
     importBackup: () => desk.importBackup(),
   };
@@ -175,7 +190,9 @@ async function createWindow(): Promise<Desk> {
   refreshMenus();
   window.webContents.once('did-finish-load', () => desk.start());
 
-  app.on('login', (event, _contents, _details, info, answer) => {
+  app.on('login', (event, contents, _details, info, answer) => {
+    // Offline reading works by itself: it cannot ask, and is refused.
+    if (isCamera(contents)) return;
     // Without this, Electron refuses at once.
     event.preventDefault();
     desk.askLogin(info, answer);

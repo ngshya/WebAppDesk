@@ -19,6 +19,7 @@ import { attributeMemory, chooseToSleep } from '../core/memory.js';
 import { language, loadLanguage, resolveLanguage, t } from '../core/i18n.js';
 import type { AppState, Command, Config, Favorite, Forecast, LoginRequest, MemoryReport, NotificationRecord, Result, Service } from '../core/model.js';
 import { allowsUnread, decideNotification, isQuiet } from '../core/notifications.js';
+import { isPageToSave, mayUpdate, pageKey, readOfflineRule, type OfflinePreview } from '../core/offline.js';
 import { makePalette } from '../core/palettes.js';
 import { readPower, savingFor, sleepTimes, type PowerState, type Saving } from '../core/power.js';
 import { toProxyConfig, type ProxyConfig } from '../core/proxy.js';
@@ -27,12 +28,13 @@ import { isInsideHours } from '../core/schedule.js';
 import { parseSettings } from '../core/settings.js';
 import { closeSplit, isOnScreen, openBeside, paneBounds, RATIO_MAX, RATIO_MIN, show, type Side } from '../core/split.js';
 import { saveConfig } from '../core/store.js';
-import { cleanUserAgent } from '../core/user-agent.js';
+import { cleanUserAgent, usesOwnIdentity } from '../core/user-agent.js';
 import { within } from '../core/wait.js';
 import { checkCertificate } from './certificate-check.js';
 import { Downloads } from './downloads.js';
 import { Icons } from './icons.js';
 import { readOpenAtLogin, setOpenAtLogin } from './login-item.js';
+import { Offline } from './offline.js';
 import { PinStore } from './pin-store.js';
 import { ServiceView } from './service-view.js';
 import { measureProcesses, usesGpu } from './usage.js';
@@ -108,6 +110,9 @@ export class Desk {
   readonly #checkedAt = new Map<string, number>();
   readonly #downloads = new Downloads(() => this.#publish());
   readonly #pin: PinStore;
+  readonly offline: Offline;
+  /** Last click or key in the app, or its return to the front. */
+  #lastInput = Date.now();
   readonly #ownUserAgent = app.userAgentFallback;
   readonly #userAgent = cleanUserAgent(app.userAgentFallback);
   /** Ten links in ten seconds: more than a person, less than a broken page. */
@@ -123,6 +128,27 @@ export class Desk {
     this.#pin = new PinStore(join(dirname(configPath), 'pin.json'));
     this.#icons = new Icons(join(dirname(configPath), 'icons'));
     this.#icons.clean(config.services.map((item) => item.id));
+    this.offline = new Offline(join(dirname(configPath), 'offline'), {
+      rules: () => this.#config.offline,
+      settings: () => this.#config.settings.offline,
+      open: async (rule) => {
+        const service = this.#service(rule.serviceId);
+        if (!service) throw new Error('Unknown service');
+        const own = this.#session(service.workspaceId);
+        await own.ready;
+        return { session: own.session, userAgent: usesOwnIdentity(service.startUrl) ? this.#ownUserAgent : null };
+      },
+      mayUpdate: () => mayUpdate({
+        now: Date.now(), lastInput: this.#lastInput, isPlaying: [...this.#views.values()].some((page) => page.isPlaying),
+        onBattery: this.#power.onBattery, isLow: this.#saving === 'low',
+      }, this.#config.settings.offline),
+      onSaved: (ruleId, urls) => {
+        if (urls.length > 0) this.#changeRule(ruleId, (rule) => ({ ...rule, extra: rule.extra.filter((url) => !urls.includes(url)) }));
+      },
+      onChange: this.#publish,
+    });
+    this.#noteUse(window.webContents);
+    window.on('focus', () => this.#used());
     // Services used before the restart are asleep: they are checked soon.
     for (const service of config.services) if (service.used) this.#hibernated.set(service.id, { at: 0, unread: 0 });
     this.#owed = new Set(config.services.filter((service) => service.awakeOnBattery && service.used).map((service) => service.id));
@@ -143,7 +169,7 @@ export class Desk {
     for (const name of ['show', 'restore'] as const) window.on(name as 'show', () => this.#wakeWithWindow());
     this.updatePower();
     this.#timers = [
-      setInterval(() => { this.updatePower(); void this.#checkIdle(); }, 30_000),
+      setInterval(() => { this.updatePower(); void this.#checkIdle(); this.offline.tick(); }, 30_000),
       setInterval(() => { this.#checkLock(); this.#checkQuiet(); this.#checkNetwork(); }, 5_000),
       setInterval(() => { this.#checkResting(); void this.#openOwed().then(() => this.#checkSleeping()); }, 60_000),
       // Measuring costs something too: it is done often only while its panel is open.
@@ -196,15 +222,15 @@ export class Desk {
       downloads: this.#downloads.list(), notifications: this.#notifications, memory: this.#memory,
       quiet: this.quiet, resting: this.#resting, openAtLogin: this.#openAtLogin, notificationsRefused: this.#refused,
       power: { ...this.#power, saving: this.#saving },
-      login: this.#logins[0]?.request ?? null, find: this.#find,
+      login: this.#logins[0]?.request ?? null, find: this.#find, offline: this.offline.state(),
       dictionaries: process.platform === 'darwin' ? [] : session.defaultSession.availableSpellCheckerLanguages,
     };
     if (!this.#locked) return base;
     // While locked the interface does not even receive what it must not show.
     const { settings } = this.#config;
     return {
-      ...base, status: {}, downloads: [], notifications: [], memory: null, login: null, find: null, resting: [],
-      config: { ...this.#config, workspaces: [], services: [], activeServiceId: null, split: null, favorites: [], settings: { ...settings, filter: { ...settings.filter, rules: [] } } },
+      ...base, status: {}, downloads: [], notifications: [], memory: null, login: null, find: null, resting: [], offline: { editions: {}, bytes: 0, run: null, problems: {}, late: [] },
+      config: { ...this.#config, workspaces: [], services: [], activeServiceId: null, split: null, favorites: [], offline: [], settings: { ...settings, filter: { ...settings.filter, rules: [] } } },
     };
   }
 
@@ -285,6 +311,87 @@ export class Desk {
     this.#shownAt = Date.now();
     this.#apply({ ...this.#config, activeServiceId: null, split: null });
     this.window.webContents.focus();
+  }
+
+  // ---- Offline reading ------------------------------------------------------------
+
+  /** Notices that somebody uses the app. */
+  #noteUse(contents: WebContents): void {
+    // The system also sends movements that nobody made.
+    contents.on('input-event', (_event, input) => { if (!['mouseMove', 'mouseEnter', 'mouseLeave'].includes(input.type)) this.#used(); });
+  }
+
+  #used(): void {
+    this.#lastInput = Date.now();
+    this.offline.giveWay();
+  }
+
+  #changeRule(ruleId: string, change: (rule: Config['offline'][number]) => Config['offline'][number]): void {
+    this.#apply({ ...this.#config, offline: this.#config.offline.map((rule) => (rule.id === ruleId ? change(rule) : rule)) });
+  }
+
+  saveOfflineRule(value: unknown): Result {
+    const rule = readOfflineRule(value);
+    if (!rule || !this.#service(rule.serviceId)) return { ok: false, error: t('Check the name and the address of the first page.') };
+    const { offline } = this.#config;
+    if (offline.some((item) => item.id === rule.id)) this.#changeRule(rule.id, (old) => ({ ...rule, serviceId: old.serviceId, extra: old.extra }));
+    else if (offline.length >= 100) return { ok: false, error: t('There are too many. Remove one first.') };
+    else this.#apply({ ...this.#config, offline: [...offline, rule] });
+    void this.offline.refresh();
+    return { ok: true };
+  }
+
+  async removeOfflineRule(ruleId: string): Promise<void> {
+    const rule = this.#config.offline.find((item) => item.id === ruleId);
+    if (!rule) return;
+    const { response } = await dialog.showMessageBox(this.window, {
+      type: 'question', message: t('Remove {name} from offline reading?', { name: rule.name }), detail: t('Its copies are deleted, also the pages that you keep.'),
+      buttons: [t('Remove'), t('Cancel')], defaultId: 1, cancelId: 1,
+    });
+    if (response !== 0) return;
+    this.#apply({ ...this.#config, offline: this.#config.offline.filter((item) => item.id !== ruleId) });
+    await this.offline.forget(ruleId);
+  }
+
+  async emptyOffline(): Promise<void> {
+    const { response } = await dialog.showMessageBox(this.window, {
+      type: 'warning', message: t('Delete all the offline copies?'),
+      detail: [t('The choices stay: the copies come back with the next update.'), this.offline.hasPinned && t('Also the pages that you keep are deleted.')].filter(Boolean).join(' '),
+      buttons: [t('Delete'), t('Cancel')], defaultId: 1, cancelId: 1,
+    });
+    if (response === 0) await this.offline.empty();
+  }
+
+  async previewOffline(value: unknown): Promise<OfflinePreview> {
+    const rule = readOfflineRule(value);
+    if (!rule || !this.#service(rule.serviceId)) return { error: t('Check the name and the address of the first page.'), links: 0, pictures: [] };
+    return this.offline.preview(rule);
+  }
+
+  askOffline(ruleId: unknown, url: unknown): void {
+    if (typeof ruleId !== 'string' || typeof url !== 'string') return;
+    this.#changeRule(ruleId, (rule) => !isPageToSave(url, rule.url) ? rule : readOfflineRule({ ...rule, extra: [...rule.extra.filter((item) => pageKey(item) !== pageKey(url)), url].slice(-50) }) ?? rule);
+  }
+
+  openOnline(ruleId: unknown, url: unknown): void {
+    const service = this.#service(this.#config.offline.find((rule) => rule.id === ruleId)?.serviceId);
+    if (!service || typeof url !== 'string' || this.covered) return;
+    if (!matchesAny(url, service.keep)) return this.#openExternal(url);
+    this.select(service.id);
+    this.#views.get(service.id)?.open(url);
+  }
+
+  /** Reads a picture of a copy for the interface. Nothing while the app is covered. */
+  async readOffline(address: string): Promise<Buffer | null> {
+    return this.covered ? null : this.offline.read(address);
+  }
+
+  /** What the interface needs to propose a new copy of the page of a service. */
+  offlineCommand(serviceId: string): void {
+    const service = this.#service(serviceId);
+    if (!service) return;
+    const page = this.#views.get(serviceId);
+    this.command({ name: 'offline', serviceId, url: page?.status.url ?? service.startUrl, title: page?.contents.getTitle().replace(/^\s*\(\d+\+?\)\s*/, '').slice(0, 100) || service.name });
   }
 
   // ---- Favorites -----------------------------------------------------------------
@@ -416,6 +523,7 @@ export class Desk {
       },
       onIcons: (declared) => void this.#updateIcon(service.id, declared),
     });
+    this.#noteUse(page.contents);
     page.contents.on('found-in-page', (_event, result) => {
       if (!this.#find) return;
       // The first search in a new page can end before its text is ready:
@@ -1099,6 +1207,8 @@ export class Desk {
     // First the sign-ins, then the PIN: if something fails, the app stays locked.
     for (const workspace of this.#config.workspaces) await this.#clearWorkspace(workspace.id);
     this.#lastViews.clear();
+    // They were made with those sign-ins.
+    await this.offline.empty();
     this.#hibernated.clear();
     this.#notifications = [];
     this.#credentials.clear();
@@ -1282,6 +1392,7 @@ export class Desk {
 
   #forget(serviceId: string): void {
     this.#closePage(serviceId);
+    for (const rule of this.#config.offline) if (rule.serviceId === serviceId) void this.offline.forget(rule.id);
     this.#hibernated.delete(serviceId);
     this.#owed.delete(serviceId);
     this.#lastViews.delete(serviceId);
@@ -1357,6 +1468,8 @@ export class Desk {
     this.#apply({ ...this.#config, settings, services: this.#config.services.map(free), workspaces: this.#config.workspaces.map(free) });
     this.#refresh();
     this.#followLanguage();
+    // The space may be less than before.
+    if ('offline' in change) void this.offline.refresh();
   }
 
   /** Puts the chosen language in use. The interface reads it when it finds it in the state. */
@@ -1435,7 +1548,9 @@ export class Desk {
     this.#hibernated.clear();
     this.#lastViews.clear();
     this.#notifications = [];
+    const lost = this.#config.offline.filter((rule) => !config.offline.some((other) => other.id === rule.id));
     this.#apply({ ...config, window: this.#config.window });
+    for (const rule of lost) await this.offline.forget(rule.id);
     this.#refresh();
     this.#followLanguage();
     return { ok: true };
@@ -1452,6 +1567,7 @@ export class Desk {
   close(): void {
     for (const timer of this.#timers) clearInterval(timer);
     clearTimeout(this.#limitTimer);
+    this.offline.close();
     for (const own of [...this.#windows.values()]) own.close();
     for (const page of this.#views.values()) page.close();
     this.#views.clear();
