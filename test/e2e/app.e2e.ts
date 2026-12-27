@@ -4,7 +4,7 @@
  */
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { createServer, type RequestListener, type Server } from 'node:http';
 import { createServer as createSecureServer } from 'node:https';
 import type { AddressInfo } from 'node:net';
@@ -801,13 +801,18 @@ test('the address is always there, unless the settings hide it', async () => {
   assert.equal(await address.isVisible(), true);
   // It has the color of the bar that it is in.
   assert.equal(await ui.locator('#place').evaluate((item) => getComputedStyle(item).backgroundColor), 'rgba(0, 0, 0, 0)');
-  const place = await placeOfPage();
+  // Measured from the sides of the window: a Mac can change its size by itself.
+  const margins = async () => {
+    const [page, [width, height]] = [await placeOfPage(), await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.getContentSize())];
+    return page ? [page.x, page.y, width! - page.x - page.width, height! - page.y - page.height] : null;
+  };
+  await until(margins, (now) => String(now) === '236,40,0,0', 'the page fills its place');
   await ui.locator('#settings').click();
   await ui.getByRole('tab', { name: 'General' }).click();
   await ui.getByRole('checkbox', { name: /^Show the address/ }).uncheck();
   await ui.locator('#settings-dialog [data-close]').click();
   await address.waitFor({ state: 'hidden' });
-  await until(placeOfPage, (now) => JSON.stringify(now) === JSON.stringify(place), 'the page does not move');
+  await until(margins, (now) => String(now) === '236,40,0,0', 'the page does not move');
   // The name stays, and so does a problem with the connection.
   assert.equal(await ui.locator('#title').isVisible(), true);
   assert.equal(await ui.getByRole('button', { name: /not encrypted/i }).isVisible(), true);
@@ -1195,6 +1200,15 @@ test('offline: a site is saved from its menu, and read without the site', { time
     { name: 'offline', serviceId: id, url: `${base}/news`, title: 'Daily news' });
   const form = ui.locator('#offline-form');
   assert.equal(await form.locator('[name=name]').inputValue(), 'Daily news');
+  // What is proposed, and the time only for once a day.
+  const values = await Promise.all(['depth', 'look', 'every', 'copies', 'maxPages', 'maxMb'].map((name) => form.locator(`[name=${name}]`).inputValue()));
+  assert.deepEqual(values, ['2', 'dark', '0', '1', '1000', '5000']);
+  assert.equal(await form.locator('[name=time]').isVisible(), false);
+  await form.locator('[name=every]').selectOption('24');
+  assert.equal(await form.locator('[name=time]').inputValue(), '07:00');
+  await form.locator('[name=time]').fill('06:45');
+  await form.locator('[name=depth]').selectOption('1');
+  await form.locator('[name=copies]').selectOption('3');
   await form.locator('[name=look]').selectOption('both');
   await form.locator('[name=widthKind]').selectOption('own');
   // Narrow enough for the small screens of the machines that run these tests.
@@ -1217,7 +1231,8 @@ test('offline: a site is saved from its menu, and read without the site', { time
   const { offline, config } = await state();
   const rule = config.offline[0]!;
   await own.locator('.ring').waitFor({ state: 'detached' });
-  assert.deepEqual([rule.width, rule.look, offline.problems], [600, 'both', {}]);
+  assert.deepEqual([rule.width, rule.look, rule.every, rule.time, offline.problems], [600, 'both', 24, '06:45', {}]);
+  await call('saveOfflineRule', { ...rule, every: 0, time: null });
   assert.deepEqual(offline.editions[rule.id]!.map((item) => [item.pages, item.levels, item.complete]), [[4, [1, 3], true]]);
   await ui.getByText('4 pages | First page | Level 1: 3').waitFor();
   assert.ok(offline.bytes > 1000);
@@ -1375,11 +1390,11 @@ test('offline: a site is looked at in the small browser, then saved, apart from 
   await part.getByRole('button', { name: 'Gazette' }).waitFor({ state: 'detached' });
 });
 
-test('offline: the wait between two pages is chosen in the settings, and pages can be read together', { timeout: 90_000 }, async () => {
+test('offline: the wait between two pages is chosen in the settings, and pages can be read together', { timeout: 120_000 }, async () => {
   await ui.getByRole('button', { name: 'Settings', exact: true }).click();
   await ui.getByRole('tab', { name: 'Offline reading' }).click();
   const wait = ui.getByLabel('Wait between two pages');
-  assert.deepEqual([await wait.inputValue(), await wait.locator('option').allInnerTexts()], ['6', ['No wait', '1 to 3 seconds', '2 to 6 seconds', '5 to 15 seconds']]);
+  assert.deepEqual([await wait.inputValue(), await wait.locator('option').allInnerTexts()], ['3', ['No wait', '1 to 3 seconds', '2 to 6 seconds', '5 to 15 seconds']]);
   await wait.selectOption('0');
   await until(state, (value) => value.config.settings.offline.rest === 0, 'no wait');
   const together = ui.getByLabel('Pages read at the same time');
@@ -1395,6 +1410,8 @@ test('offline: the wait between two pages is chosen in the settings, and pages c
   await write('0', 1);
   await write('2', 2);
   await write('', 2);
+  await ui.getByLabel('Read the pages when the app is not used for').selectOption('1');
+  await until(state, (value) => value.config.settings.offline.unused === 1, 'one minute');
   await ui.locator('#settings-dialog [data-close]').click();
 
   // Each page takes its time: with two together some must overlap.
@@ -1419,18 +1436,41 @@ test('offline: the wait between two pages is chosen in the settings, and pages c
   assert.deepEqual(shots.map((shot) => shot.title), ['Title /', ...[1, 2, 3, 4, 5, 6].map((n) => `Title /page${n}`)]);
   assert.equal(new Set(shots.map((shot) => shot.shots.light.strips[0]!.address)).size, 7);
 
+  // A copy made by an older version, with pictures of the other type, still opens.
+  const place = join(folder, 'offline', 'together', edition!.id);
+  renameSync(join(place, '0.light.0.jpg'), join(place, '0.light.0.webp'));
+  const { type, ...older } = JSON.parse(readFileSync(join(place, '0.light.json'), 'utf8'));
+  assert.equal(type, 'jpg');
+  writeFileSync(join(place, '0.light.json'), JSON.stringify(older));
+  const { address } = (await call<{ shots: { light: { strips: Array<{ address: string }> } } }>('offlinePage', 'together', edition!.id, null)).shots.light.strips[0]!;
+  assert.match(address, /\.webp$/);
+  assert.equal(await ui.evaluate((url) => new Promise((done) => { const image = new Image(); image.onload = () => done(image.naturalWidth); image.onerror = () => done(0); image.src = url; }), address), 1600);
+
+  // The app is used: it waits, and goes on by itself when nobody touches it.
+  void call('updateOffline', 'together');
+  await until(state, (value) => (value.offline.run?.done ?? 0) >= 1, 'begun', 20_000);
+  await new Promise((done) => setTimeout(done, 1100));
+  await tile('Site work').click();
+  await until(state, (value) => value.offline.run?.waiting === true, 'it waits');
+  const asleep = asked;
+  await new Promise((done) => setTimeout(done, 1500));
+  assert.equal(asked, asleep, 'nothing is asked meanwhile');
+  await app.evaluate(() => { const now = Date.now.bind(Date); Date.now = () => now() + 61_000; });
+  await until(state, (value) => value.offline.run === null && value.offline.editions.together?.length === 2, 'done by itself', 40_000);
+  assert.equal((await state()).offline.editions.together![0]!.complete, true);
+
   // Stopped while several are being read: all of them stop, and what was saved stays.
   // The answer comes only at the end.
   void call('updateOffline', 'together');
   await until(state, (value) => (value.offline.run?.done ?? 0) >= 2, 'some pages', 20_000);
   await call('stopOffline');
-  const stopped = await until(state, (value) => value.offline.run === null && value.offline.editions.together?.length === 2, 'stopped');
+  const stopped = await until(state, (value) => value.offline.run === null && value.offline.editions.together?.length === 3, 'stopped');
   assert.equal(stopped.offline.editions.together![0]!.complete, false);
   const before = asked;
   await new Promise((done) => setTimeout(done, 1500));
   assert.equal(asked, before, 'nobody goes on');
   await call('removeOfflineRule', 'together');
-  await call('updateSettings', { offline: { ...stopped.config.settings.offline, rest: 6, parallel: 4 } });
+  await call('updateSettings', { offline: { ...stopped.config.settings.offline, rest: 3, parallel: 4, unused: 5 } });
 });
 
 test('offline: a page that does not open offers its copy', async () => {
@@ -1564,6 +1604,32 @@ test('after a restart, services to keep awake open without a click', { timeout: 
   await call('updateService', 'sp', { awakeOnBattery: false });
 });
 
+test('after a restart, the services used before open once without a click, and tell what arrived', { timeout: 60_000 }, async () => {
+  await open('Site work');
+  await app.close();
+  await launch();
+  const asleep = await state();
+  assert.deepEqual([asleep.status.sp?.opened, asleep.status.sp?.hibernated], [false, true], 'until its turn it is asleep, and looks so');
+  assert.match((await tile('Site personal').getAttribute('title'))!, /asleep/);
+  assert.deepEqual(asleep.config.services.filter((item) => !item.used && asleep.status[item.id]!.hibernated), []);
+  await until(state, ({ status }) => status.sp?.opened === true, 'it opens by itself', 25_000);
+  await until(state, ({ notifications }) => notifications.some((item) => item.serviceId === 'sp' && item.body === '4 unread'), 'its count is told', 25_000);
+  // Then it sleeps as the others, and does not open again.
+  await call('hibernate', 'sp');
+  assert.equal((await state()).status.sp?.hibernated, true);
+});
+
+test('after a restart without room in memory, services are only checked', { timeout: 60_000 }, async () => {
+  await call('updateSettings', { memoryLimit: 512 });
+  await app.close();
+  await launch();
+  // As if another process of the app took 9 GB.
+  await app.evaluate(({ app: own }) => { const real = own.getAppMetrics.bind(own); own.getAppMetrics = () => [...real(), { ...real()[0]!, pid: 999_999_999, memory: { ...real()[0]!.memory, workingSetSize: 9e6, privateBytes: 9e6 } }]; });
+  await until(state, ({ status }) => status.sp?.checking === true, 'its turn', 25_000);
+  await until(state, ({ status }) => status.sp?.checking === false && status.sp.opened === false && status.sp.unread === 4, 'closed again', 25_000);
+  await call('updateSettings', { memoryLimit: 1536 });
+});
+
 test('services, workspaces and sign-ins survive a restart', async () => {
   await signIn();
   await call('updateService', 'bad', { name: 'New name' });
@@ -1571,6 +1637,16 @@ test('services, workspaces and sign-ins survive a restart', async () => {
   assert.doesNotMatch(readFileSync(configPath, 'utf8'), /account=work/);
   await launch();
   await tile('New name').waitFor();
+  // The pointer already wakes it up. Nothing speaks of a last view: there is none.
+  await ui.evaluate(() => {
+    const seen: string[] = Object.assign(globalThis, { titles: [] as string[] }).titles;
+    new MutationObserver(() => seen.push(...[...document.querySelectorAll('.message h1')].map((item) => item.textContent ?? ''))).observe(document.body, { subtree: true, childList: true, characterData: true });
+  });
+  await tile('Site personal').hover();
+  await tile('Site personal').click();
+  await until(state, ({ status }) => status.sp?.opened === true && !status.sp.waking, 'awake');
+  const titles = await ui.evaluate(() => (globalThis as unknown as { titles: string[] }).titles);
+  assert.ok(!titles.some((title) => title.includes('last view')), titles.join('|'));
   await open('Site work');
   assert.equal(await inWork('localStorage.account + document.cookie'), 'workaccount=work');
 });

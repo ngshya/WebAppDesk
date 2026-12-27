@@ -82,6 +82,8 @@ test('files are published again only when they are all there, and made from the 
 
 test('the checks run every part of the app tests', () => {
   const parts = Number(/const PARTS = (\d+)/.exec(readFileSync(new URL('../test/e2e/app.e2e.ts', import.meta.url), 'utf8'))[1]);
-  const lists = [...readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8').matchAll(/part: \[(.*)\]/g)].map((match) => match[1]);
-  assert.deepEqual(lists, Array(2).fill(Array.from({ length: parts }, (_, index) => index + 1).join(', ')));
+  const workflow = (name) => readFileSync(new URL(`../.github/workflows/${name}`, import.meta.url), 'utf8');
+  const lists = [...workflow('ci.yml').matchAll(/part: \[(.*)\]/g)].map((match) => match[1]);
+  assert.deepEqual(lists, [Array.from({ length: parts }, (_, index) => index + 1).join(', ')]);
+  assert.doesNotMatch(workflow('macos-app.yml'), /E2E_PART/, 'on macOS they run all together');
 });

@@ -33,7 +33,7 @@ function serveInterface(desk: () => Desk | null): void {
     const icon = await desk()?.readIcon(request.url);
     if (icon) return new Response(new Uint8Array(icon), { headers: { 'content-type': 'image/png', 'cache-control': 'max-age=604800' } });
     const picture = await desk()?.readOffline(request.url);
-    if (picture) return new Response(new Uint8Array(picture), { headers: { 'content-type': 'image/webp', 'cache-control': 'no-store' } });
+    if (picture) return new Response(new Uint8Array(picture), { headers: { 'content-type': request.url.endsWith('.webp') ? 'image/webp' : 'image/jpeg', 'cache-control': 'no-store' } });
     const file = resolveUiFile(ROOT, request.url);
     if (!file) return new Response('Not found', { status: 404 });
     return new Response(await readFile(file), {

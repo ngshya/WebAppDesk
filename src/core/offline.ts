@@ -27,6 +27,8 @@ export interface OfflineRule {
   keep: number;
   /** Hours between two updates. 0 is only by hand. */
   every: number;
+  /** With once a day: at what time, as `HH:MM`. Null is a day after the last one. */
+  time: string | null;
   /** Pages asked by the user, saved once with the next edition. */
   extra: string[];
 }
@@ -43,6 +45,8 @@ export interface OfflineSettings {
   rest: number;
   /** Pages read at the same time, up to `PARALLEL_MAX`. */
   parallel: number;
+  /** Minutes without a click or a key, after which the pages can be read: one of `UNUSED_CHOICES`. */
+  unused: number;
 }
 
 /** Rectangle in the page: left, top, width, height. */
@@ -149,10 +153,16 @@ export interface OfflinePreview {
 
 export const KEEP_CHOICES = [1, 3, 7, 14] as const;
 export const EVERY_CHOICES = [0, 2, 6, 24] as const;
+export const PAGES_MAX = 5_000;
+export const MB_MAX = 20_000;
+/** What is proposed for a new site. */
+export const NEW_RULE = { depth: 2, maxPages: 1_000, maxMb: 5_000, look: 'dark', keep: 1, every: 0, time: '07:00' } as const;
 export const WIDTH_MIN = 400;
 export const WIDTH_MAX = 1600;
-/** Without a click or a key for this time the app is not in use. */
-export const UNUSED_MS = 5 * 60_000;
+/** Without a click or a key for this time the app is not in use, in minutes. */
+export const UNUSED_CHOICES = [1, 2, 5, 10, 30];
+/** The click that starts it ends a moment later. */
+const CLICK_MS = 1_000;
 /** After an update that failed, the next one waits. */
 export const RETRY_MS = 30 * 60_000;
 /** After a site has asked to slow down, or who is reading, it is left in peace for longer. */
@@ -170,7 +180,7 @@ export const shortestRest = (longest: number): number => longest / 3;
 export const restMs = (random: number, longest: number, passed = 0): number =>
   Math.max(0, Math.round((shortestRest(longest) + random * (longest - shortestRest(longest))) * 1_000 - passed));
 
-export const defaultOfflineSettings = (): OfflineSettings => ({ limitMb: 2048, onBattery: false, showLinks: false, folded: false, rest: 6, parallel: 4 });
+export const defaultOfflineSettings = (): OfflineSettings => ({ limitMb: 10_000, onBattery: false, showLinks: false, folded: false, rest: 3, parallel: 4, unused: 5 });
 
 export function readOfflineSettings(value: unknown): OfflineSettings {
   const base = defaultOfflineSettings();
@@ -182,6 +192,7 @@ export function readOfflineSettings(value: unknown): OfflineSettings {
     folded: readBoolean(value.folded, base.folded),
     rest: REST_CHOICES.find((most) => most === value.rest) ?? base.rest,
     parallel: Number.isInteger(value.parallel) ? readNumber(value.parallel, 1, PARALLEL_MAX, base.parallel) : base.parallel,
+    unused: UNUSED_CHOICES.find((minutes) => minutes === value.unused) ?? base.unused,
   };
 }
 
@@ -199,13 +210,14 @@ export function readOfflineRule(value: unknown): OfflineRule | null {
   const pick = (given: unknown, choices: readonly number[], fallback: number): number => (choices.includes(given as number) ? given as number : fallback);
   return {
     id: value.id, serviceId: value.serviceId, name: value.name.trim(), url: url.href,
-    depth: readNumber(value.depth, 0, 3, 1),
-    maxPages: readNumber(value.maxPages, 1, 500, 100),
-    maxMb: readNumber(value.maxMb, 50, 5000, 500),
+    depth: readNumber(value.depth, 0, 3, NEW_RULE.depth),
+    maxPages: readNumber(value.maxPages, 1, PAGES_MAX, NEW_RULE.maxPages),
+    maxMb: readNumber(value.maxMb, 50, MB_MAX, NEW_RULE.maxMb),
     width: readNumber(value.width, WIDTH_MIN, WIDTH_MAX, 1200),
-    look: value.look === 'dark' || value.look === 'both' ? value.look : 'light',
-    keep: pick(value.keep, KEEP_CHOICES, 3),
-    every: pick(value.every, EVERY_CHOICES, 0),
+    look: value.look === 'light' || value.look === 'both' ? value.look : NEW_RULE.look,
+    keep: pick(value.keep, KEEP_CHOICES, NEW_RULE.keep),
+    every: pick(value.every, EVERY_CHOICES, NEW_RULE.every),
+    time: typeof value.time === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(value.time) ? value.time : null,
     extra: readList(value.extra, (item) => webUrl(item)?.href ?? null, 50),
   };
 }
@@ -418,8 +430,20 @@ export function progressOf(done: number, queue: Pick<OfflineQueue, 'total' | 'is
 
 // ---- When and how many --------------------------------------------------------------
 
+/** Last time that the clock has shown this time, as `HH:MM`. */
+function lastAt(time: string, now: number): number {
+  const [hours, minutes] = time.split(':').map(Number) as [number, number];
+  const date = new Date(now);
+  date.setHours(hours, minutes, 0, 0);
+  // By the calendar: two days a year do not have 24 hours.
+  if (date.getTime() > now) date.setDate(date.getDate() - 1);
+  return date.getTime();
+}
+
+/** Tells whether a copy is old. One that could not be made at its time is made as soon as possible. */
 export function isDue(rule: OfflineRule, lastEdition: number, notBefore: number, now: number): boolean {
-  return rule.every > 0 && now - lastEdition >= rule.every * 3_600_000 && now >= notBefore;
+  if (rule.every === 0 || now < notBefore) return false;
+  return rule.every === 24 && rule.time ? lastEdition < lastAt(rule.time, now) : now - lastEdition >= rule.every * 3_600_000;
 }
 
 export interface UseFacts {
@@ -434,8 +458,12 @@ export interface UseFacts {
 
 /** Automatic updates must never be felt: only while nobody uses the app. */
 export function mayUpdate(facts: UseFacts, settings: OfflineSettings): boolean {
-  return facts.now - facts.lastInput >= UNUSED_MS && !facts.isPlaying && !facts.isLow && (!facts.onBattery || settings.onBattery);
+  return facts.now - facts.lastInput >= settings.unused * 60_000 && !facts.isPlaying && !facts.isLow && (!facts.onBattery || settings.onBattery);
 }
+
+/** An update started by hand: it begins at once, but it is not felt either. */
+export const mayGoOn = (now: number, lastInput: number, askedAt: number, settings: OfflineSettings): boolean =>
+  lastInput <= askedAt + CLICK_MS || now - lastInput >= settings.unused * 60_000;
 
 export interface StoredEdition { ruleId: string; id: string; at: number; bytes: number; complete: boolean }
 

@@ -10,6 +10,7 @@ macOS and Windows are to be checked by hand.
 | Services | The same site several times in a workspace, with one sign-in | Tested |
 | Services | Split view: two side by side, on the side chosen from the menu, with a line to drag | Tested |
 | Services | "Always awake" also after a restart | Tested |
+| Services | After a restart, those used before open once by themselves, one at a time, then sleep; above the memory limit they are only checked | Tested |
 | Services | New try by itself without network or after a crash | Tested; wake-up of the computer to be checked by hand |
 | Workspaces | Hours: outside them, silent and asleep | Tested |
 | Notifications | "Unread" list in the panel of the bell | Tested |
@@ -54,7 +55,8 @@ macOS and Windows are to be checked by hand.
 | Offline | Section in the bar: a page opens with one click, its menu updates, changes or removes it | Tested |
 | Offline | Small browser, opened with `+`: a site is looked at, its questions are answered, then it is saved. Cookies, sign-ins and cache of its own, deleted with one button | Tested with a local site; signing in with Google or in a window of its own not tried |
 | Offline | Reader: links marked on request, pages already read, zoom, light and dark, pages to keep, search in all the copies | Tested, except the zoom |
-| Offline | Automatic updates only while the app is not used; they wait when the user is back and then go on | Tested, with the clock moved forward |
+| Offline | Pages are read only while the app is not used for some minutes, chosen by the user; an update started by hand begins at once, then waits too | Tested, with the clock moved forward |
+| Offline | Automatic updates every 2 or 6 hours, or every day at a time | Tested; the time only as a rule |
 | Offline | Pages that load while they are read, down to the end | Tested with a local site |
 | Offline | Window as wide as the saved pages, on request | Tested on Linux, except from a maximized window or the whole screen |
 | Offline | Bar with the pages of each level, the time left, ring on the page in the bar, stop when the site asks to slow down | Tested; the time left only as a rule |
@@ -89,7 +91,7 @@ macOS and Windows are to be checked by hand.
 
 - Spotify cannot play music inside the app: it needs a copy protection that standard Electron does not have.
 - WeChat does not allow the web version for every account.
-- After a restart, services that are not on the screen and have no "Always awake" receive messages only at the periodic checks, or once opened.
+- After a restart, services open one at a time: with many of them, the messages of the last ones arrive some minutes later.
 
 ## Next
 

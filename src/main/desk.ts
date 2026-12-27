@@ -45,6 +45,8 @@ import { applyProxy, applySpellcheck, createWorkspaceSession, type WorkspaceSess
 const CHECK_EVERY_MS = 30 * 60_000;
 /** Time given to a sleeping service to receive its news, once it is loaded. */
 const NEWS_MS = 15_000;
+/** After the start, before the services used the last time open out of sight. */
+const START_MS = 5_000;
 /** How long a service got ready in advance waits for the click. */
 const PREPARE_MS = 15_000;
 /** The network needs a moment after the computer wakes up. */
@@ -73,6 +75,8 @@ export class Desk {
   #shownAt = 0;
   /** Services with "Always awake" that are closed only because of the app: they must open again. */
   readonly #owed: Set<string>;
+  /** Services used before the restart: each opens once, then sleeps as usual. */
+  readonly #toStart: Set<string>;
   #wasQuiet = false;
   #saveFailed = false;
   #publishing = false;
@@ -144,6 +148,7 @@ export class Desk {
         now: Date.now(), lastInput: this.#lastInput, isPlaying: [...this.#views.values()].some((page) => page.isPlaying),
         onBattery: this.#power.onBattery, isLow: this.#saving === 'low',
       }, this.#config.settings.offline),
+      lastInput: () => this.#lastInput,
       onSaved: (ruleId, urls) => {
         if (urls.length > 0) this.#changeRule(ruleId, (rule) => ({ ...rule, extra: rule.extra.filter((url) => !urls.includes(url)) }));
       },
@@ -151,8 +156,9 @@ export class Desk {
     });
     this.#noteUse(window.webContents);
     window.on('focus', () => this.#used());
-    // Services used before the restart are asleep: they are checked soon.
+    // Services used before the restart are asleep until their turn to open.
     for (const service of config.services) if (service.used) this.#hibernated.set(service.id, { at: 0, unread: 0 });
+    this.#toStart = new Set(this.#hibernated.keys());
     this.#owed = new Set(config.services.filter((service) => service.awakeOnBattery && service.used).map((service) => service.id));
     this.#resting = this.#readResting();
     // With a PIN the app always starts locked.
@@ -177,6 +183,8 @@ export class Desk {
       // Measuring costs something too: it is done often only while its panel is open.
       setInterval(() => { if (this.#views.size > 1 || this.window.isFocused()) void this.measure().then(() => this.#respectLimit()); }, 90_000),
       setTimeout(() => void this.measure(), 8_000),
+      // The service on the screen comes first.
+      setTimeout(() => void this.#openOwed(), START_MS),
     ];
   }
 
@@ -207,8 +215,7 @@ export class Desk {
         // While asleep, what counts is what was found at the last check.
         unread: Math.max(page?.status.unread ?? 0, asleep?.unread ?? 0),
         opened: page !== undefined && !checking && !preparing,
-        // Without a last view it is simply closed, as after a restart.
-        hibernated: asleep !== undefined && (checking || preparing || this.#lastViews.has(service.id)),
+        hibernated: asleep !== undefined,
         checking,
         icon: this.#icons.address(service),
         detached: this.#windows.has(service.id),
@@ -474,6 +481,7 @@ export class Desk {
   async fitWindow(width: unknown): Promise<void> {
     const { window } = this;
     if (width === null) {
+      void this.#freePictures();
       const fitted = this.#fitted;
       this.#fitted = null;
       if (!fitted || window.isMaximized() || window.isFullScreen() || window.getBounds().width !== fitted.width) return;
@@ -493,6 +501,24 @@ export class Desk {
     const frame = bounds.width - window.getContentSize()[0]!;
     window.setBounds(withWidth(bounds, width + frame, screen.getDisplayMatching(bounds).workArea));
     this.#fitted = { before: this.#fitted?.before ?? bounds, wasMaximized: this.#fitted?.wasMaximized ?? wasMaximized, width: window.getBounds().width };
+  }
+
+  /**
+   * After an offline page is closed the browser keeps its pictures, hundreds of
+   * MB, until the computer is short of memory. This tells it that it is.
+   */
+  async #freePictures(): Promise<void> {
+    const { debugger: channel } = this.window.webContents;
+    if (channel.isAttached()) return;
+    try {
+      channel.attach();
+      // The first level empties the pictures, the second also what held them.
+      for (const level of ['moderate', 'critical']) await within(2_000, channel.sendCommand('Memory.simulatePressureNotification', { level }), null);
+    } catch {
+      // Only memory that goes back later.
+    } finally {
+      if (!this.window.isDestroyed() && channel.isAttached()) channel.detach();
+    }
   }
 
   /** Reads a picture of a copy for the interface. Nothing while the app is covered. */
@@ -864,16 +890,32 @@ export class Desk {
     this.#publish();
   }
 
-  /** Opens out of sight, one at a time, the services that must stay awake. */
+  /**
+   * Opens out of sight, one at a time, the services that must stay awake, and
+   * after a restart also the others: once, so their messages arrive.
+   */
   async #openOwed(): Promise<void> {
-    for (const id of [...this.#owed]) {
+    for (const id of new Set([...this.#owed, ...this.#toStart])) {
       if (this.#checking || this.#saving === 'low' || this.window.isDestroyed()) return;
       const service = this.#service(id);
-      if (!service?.awakeOnBattery || this.#views.has(id)) {
-        this.#owed.delete(id);
-        continue;
-      }
+      if (!service?.awakeOnBattery || this.#views.has(id)) this.#owed.delete(id);
+      // Opened by the user, or already checked.
+      if (!service || this.#views.has(id) || this.#hibernated.get(id)?.at !== 0) this.#toStart.delete(id);
+      const isStart = this.#toStart.has(id);
+      if (!service || (!this.#owed.has(id) && !isStart)) continue;
       if (this.#resting.includes(service.workspaceId)) continue;
+      if (!this.#owed.has(id)) {
+        await this.measure();
+        const { memoryLimit } = this.#config.settings;
+        // Without room, or without knowing, it only looks for news and closes.
+        if (this.covered || (memoryLimit > 0 && (this.#memory?.totalKb ?? Infinity) > memoryLimit * 1024)) {
+          await this.checkNow(id);
+          this.#toStart.delete(id);
+          continue;
+        }
+        // The user did something while the memory was measured.
+        if (this.#checking || this.#views.has(id) || !this.#service(id)) continue;
+      }
       this.#checking = id;
       this.#isPreparing = true;
       const page = this.#open(service, true);
@@ -882,8 +924,20 @@ export class Desk {
       // Opened or removed by the user in the meantime.
       if (this.#checking !== id || this.#views.get(id) !== page) continue;
       this.#owed.delete(id);
+      this.#toStart.delete(id);
       this.#keepOpen(id);
+      if (isStart) this.#announceStart(service, page);
     }
+  }
+
+  /** Tells what arrived while the app was closed, when the site does not do it itself. */
+  #announceStart(service: Service, page: ServiceView): void {
+    const before = this.#lastNotification;
+    setTimeout(() => {
+      const { unread } = page.status;
+      if (!service.messages || unread === 0 || this.#views.get(service.id) !== page || this.isOnScreen(service.id)) return;
+      if (!this.#notifications.some((item) => item.id > before && item.serviceId === service.id)) this.#announce(service, '', t('{count} unread', { count: unread }), () => undefined);
+    }, NEWS_MS);
   }
 
   // ---- Hours of the workspaces -------------------------------------------------
@@ -1342,6 +1396,7 @@ export class Desk {
     this.#lastViews.clear();
     // They were made with those sign-ins.
     await this.offline.empty();
+    this.#toStart.clear();
     this.#hibernated.clear();
     this.#notifications = [];
     this.#credentials.clear();
@@ -1679,6 +1734,7 @@ export class Desk {
     for (const workspace of gone) await this.#clearWorkspace(workspace.id);
     this.#sessions.clear();
     this.#owed.clear();
+    this.#toStart.clear();
     this.#hibernated.clear();
     this.#lastViews.clear();
     this.#notifications = [];

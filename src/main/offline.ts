@@ -11,7 +11,7 @@ import { join } from 'node:path';
 import { net, type Session } from 'electron';
 import { t } from '../core/i18n.js';
 import {
-  editionsToDelete, excerpt, isDue, isPageToSave, OfflineQueue, pageKey, progressOf, REFUSED_MS, restMs, RETRY_MS, type EditionInfo, type Look, type OfflineMatch, type OfflinePage, type OfflinePreview,
+  mayGoOn, editionsToDelete, excerpt, isDue, isPageToSave, OfflineQueue, pageKey, progressOf, REFUSED_MS, restMs, RETRY_MS, type EditionInfo, type Look, type OfflineMatch, type OfflinePage, type OfflinePreview,
   type OfflineRule, type OfflineSettings, type OfflineShot, type OfflineState, type Progress, type Shot,
 } from '../core/offline.js';
 import { isId, isRecord } from '../core/read.js';
@@ -38,7 +38,8 @@ interface StoredPage {
 }
 interface Edition { id: string; at: number; complete: boolean; pages: StoredPage[] }
 /** What is written for a theme of a page, with the print of each strip to find equal ones. */
-type StoredShot = Shot & { prints: string[] };
+/** Without a type the pictures are webp, as they were until version 0.11. */
+type StoredShot = Shot & { prints: string[]; type?: 'jpg' };
 
 interface Hooks {
   rules: () => readonly OfflineRule[];
@@ -47,12 +48,14 @@ interface Hooks {
   open: (rule: OfflineRule) => Promise<{ session: Session; userAgent: string | null }>;
   /** Nobody uses the app, and the battery allows it. */
   mayUpdate: () => boolean;
+  /** Last time that the user did something in the app. */
+  lastInput: () => number;
   /** Pages asked by the user that are now saved. */
   onSaved: (ruleId: string, urls: string[]) => void;
   onChange: () => void;
 }
 
-interface Run { rule: OfflineRule; byHand: boolean; progress: Progress; waiting: boolean; stopped: boolean; abort: AbortController }
+interface Run { rule: OfflineRule; byHand: boolean; /** When the user asked for it. */ askedAt: number; progress: Progress; waiting: boolean; stopped: boolean; abort: AbortController }
 
 /** Waits, but no longer than the signal allows. */
 const pause = (ms: number, signal?: AbortSignal): Promise<void> => new Promise((done) => {
@@ -134,9 +137,13 @@ export class Offline {
     if (rule) void this.update(rule.id, false);
   }
 
-  /** The user is back: an update started by the app leaves the page that it was reading, and waits. */
+  #mayGoOn(run: Run): boolean {
+    return run.byHand ? mayGoOn(Date.now(), this.hooks.lastInput(), run.askedAt, this.hooks.settings()) : this.hooks.mayUpdate();
+  }
+
+  /** The app is being used: the pages that were being read are left, and read again later. */
   giveWay(): void {
-    if (this.#run && !this.#run.byHand && !this.#run.waiting) this.#run.abort.abort();
+    if (this.#run && !this.#run.waiting && !this.#mayGoOn(this.#run)) this.#run.abort.abort();
   }
 
   stop(ruleId?: string): void {
@@ -164,11 +171,11 @@ export class Offline {
     if (!rule || this.#closed) return;
     if (this.#run) {
       // Waiting for a quiet moment: now it is the user who wants it.
-      if (this.#run.rule.id === ruleId) this.#run.byHand ||= byHand;
+      if (this.#run.rule.id === ruleId && byHand) Object.assign(this.#run, { byHand, askedAt: Date.now() });
       else if (byHand) this.#problems.set(ruleId, t('Another update is running. Try again when it ends.'));
       return this.hooks.onChange();
     }
-    const run: Run = this.#run = { rule, byHand, progress: { done: 0, total: 1, isSure: false, share: 0, minutesLeft: null, levels: [] }, waiting: false, stopped: false, abort: new AbortController() };
+    const run: Run = this.#run = { rule, byHand, askedAt: Date.now(), progress: { done: 0, total: 1, isSure: false, share: 0, minutesLeft: null, levels: [] }, waiting: false, stopped: false, abort: new AbortController() };
     this.#notBefore.set(ruleId, Date.now() + RETRY_MS);
     this.#problems.delete(ruleId);
     this.hooks.onChange();
@@ -180,12 +187,14 @@ export class Offline {
     } catch (error) {
       // A full disk, for example.
       this.#problems.set(ruleId, `${t('The copy was not saved.')} ${error instanceof Error ? error.message : ''}`.trim());
+    }
+    // It ends only when the old copies are gone and the space is counted.
+    try {
+      if (!this.#closed) await this.#clean();
     } finally {
       this.#run = null;
     }
-    if (this.#closed) return;
-    await this.#clean();
-    this.hooks.onChange();
+    if (!this.#closed) this.hooks.onChange();
   }
 
   /** @returns What went wrong, or null. */
@@ -232,7 +241,7 @@ export class Offline {
             await pause(100);
             continue;
           }
-          if (!run.byHand && !this.hooks.mayUpdate()) {
+          if (!this.#mayGoOn(run)) {
             queue.giveBack(next);
             camera?.close();
             camera = null;
@@ -322,7 +331,7 @@ export class Offline {
   async #wait(run: Run): Promise<void> {
     run.waiting = true;
     this.hooks.onChange();
-    while (!run.stopped && !run.byHand && !this.hooks.mayUpdate()) await pause(1_000);
+    while (!run.stopped && !this.#mayGoOn(run)) await pause(1_000);
     run.waiting = false;
     this.hooks.onChange();
   }
@@ -335,18 +344,20 @@ export class Offline {
     for (const look of page.looks) {
       const { shot, strips } = capture.pictures[look]!;
       const oldFolder = before && join(this.folder, ruleId, before.id);
-      const known = old && oldFolder ? (await readShot(oldFolder, old.n, look))?.prints ?? [] : [];
+      const oldShot = old && oldFolder ? await readShot(oldFolder, old.n, look) : null;
+      // Equal strips are of the same type too.
+      const known = oldShot?.type === 'jpg' ? oldShot.prints ?? [] : [];
       const prints = strips.map((strip) => createHash('sha256').update(strip).digest('base64url'));
       for (const [index, strip] of strips.entries()) {
-        const path = join(folder, `${page.n}.${look}.${index}.webp`);
+        const path = join(folder, `${page.n}.${look}.${index}.jpg`);
         const same = known.indexOf(prints[index]!);
         // One file with two names: deleting an edition leaves it to the other.
-        const isShared = same !== -1 && await link(join(oldFolder!, `${old!.n}.${look}.${same}.webp`), path).then(() => true, () => false);
+        const isShared = same !== -1 && await link(join(oldFolder!, `${old!.n}.${look}.${same}.jpg`), path).then(() => true, () => false);
         if (isShared) continue;
         await writeFile(path, strip, { mode: 0o600 });
         bytes += strip.length;
       }
-      const text = JSON.stringify({ ...shot, prints } satisfies StoredShot);
+      const text = JSON.stringify({ ...shot, prints, type: 'jpg' } satisfies StoredShot);
       await writeFile(join(folder, `${page.n}.${look}.json`), text, { mode: 0o600 });
       bytes += text.length;
     }
@@ -365,7 +376,7 @@ export class Offline {
         error: null, links: new Set(capture.links.filter((item) => isPageToSave(item.url, rule.url)).map((item) => pageKey(item.url))).size,
         pictures: LOOKS.flatMap((look) => {
           const picture = capture.pictures[look];
-          return picture ? [{ look, forced: picture.forced, image: `data:image/webp;base64,${picture.strips[0]!.toString('base64')}` }] : [];
+          return picture ? [{ look, forced: picture.forced, image: `data:image/jpeg;base64,${picture.strips[0]!.toString('base64')}` }] : [];
         }),
       };
     } catch (error) {
@@ -495,7 +506,7 @@ export class Offline {
       }
       shots[look] = {
         width: shot.width, height: shot.height, runs: shot.runs, links: [...links.values()],
-        strips: shot.strips.map((height, index) => ({ height, address: `${UI_ORIGIN}/offline/${found.ruleId}/${edition.id}/${page.n}.${look}.${index}.webp` })),
+        strips: shot.strips.map((height, index) => ({ height, address: `${UI_ORIGIN}/offline/${found.ruleId}/${edition.id}/${page.n}.${look}.${index}.${shot.type === 'jpg' ? 'jpg' : 'webp'}` })),
       };
     }
     if (!page.read) {
@@ -507,7 +518,7 @@ export class Offline {
 
   /** Reads a picture, from the address given with its page. */
   async read(address: string): Promise<Buffer | null> {
-    const match = /^\/offline\/([A-Za-z0-9-]{1,64})\/(\d{1,16})\/(\d{1,4}\.(?:light|dark)\.\d{1,3}\.webp)$/.exec(new URL(address).pathname);
+    const match = /^\/offline\/([A-Za-z0-9-]{1,64})\/(\d{1,16})\/(\d{1,4}\.(?:light|dark)\.\d{1,3}\.(?:jpg|webp))$/.exec(new URL(address).pathname);
     return match ? readFile(join(this.folder, match[1]!, match[2]!, match[3]!)).catch(() => null) : null;
   }
 

@@ -2,7 +2,8 @@
 #
 # Linux: always. macOS and Windows cost more, so they are used only for what is
 # going to `main`. The release takes the very files that were checked here.
-# What can go on at the same time does: the app tests are in three parts.
+# What can go on at the same time does: the app tests are in three parts. Those on
+# macOS are apart, in macos-app.yml: nothing waits for them.
 name: CI
 
 on:
@@ -138,35 +139,6 @@ jobs:
           RESULTS: ${{ join(needs.*.result, ' ') }}
         run: test "$RESULTS" = "success success"
 
-  mac-app:
-    name: macOS app, part ${{ matrix.part }}
-    if: github.base_ref == 'main' || github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
-    runs-on: macos-15
-    timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        part: [1, 2, 3]
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version-file: .nvmrc
-          cache: npm
-      - run: npm ci
-      # These tests were written and tried on Linux. Until they have passed here
-      # too, a failure is reported but does not stop the rest.
-      - name: Real app (for information)
-        continue-on-error: true
-        timeout-minutes: 12
-        env:
-          E2E_PART: ${{ matrix.part }}
-        run: |
-          node node_modules/electron/install.js
-          npm run test:e2e
-
   mac-package:
     name: macOS package
     if: github.base_ref == 'main' || github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
@@ -215,7 +187,7 @@ jobs:
   # skipped because another one failed would count as passed.
   mac:
     name: ${{ (github.base_ref == 'main' || github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && 'macOS' || 'macOS, not needed here' }}
-    needs: [mac-app, mac-package]
+    needs: [mac-package]
     if: always() && (github.base_ref == 'main' || github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -223,7 +195,7 @@ jobs:
       - name: Every part has passed
         env:
           RESULTS: ${{ join(needs.*.result, ' ') }}
-        run: test "$RESULTS" = "success success"
+        run: test "$RESULTS" = "success"
 
   windows:
     name: ${{ (github.base_ref == 'main' || github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && 'Windows' || 'Windows, not needed here' }}

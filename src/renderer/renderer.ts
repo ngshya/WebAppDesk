@@ -326,6 +326,24 @@ function drawMessage(pane: HTMLElement, service: Service | undefined): void {
   const index = panes.indexOf(pane);
   const status = service && state.status[service.id];
   const error = status?.error;
+  // The last view is asked for only when it is needed: it is a whole picture.
+  const wanted = service && (status?.hibernated || status?.waking) && !error ? service.id : null;
+  const { blurLastView } = state.config.settings;
+  whenChanged(`last-view-${index}`, [wanted, blurLastView], () => {
+    const image = find<HTMLImageElement>('.last-view', pane);
+    image.hidden = true;
+    image.removeAttribute('src');
+    image.classList.toggle('blur', blurLastView);
+    if (!wanted) return;
+    void desk.lastView(wanted).then((address) => {
+      // Another service may have been chosen in the meantime.
+      if (!address || drawn.get(`last-view-${index}`) !== JSON.stringify([wanted, blurLastView])) return;
+      image.src = address;
+      image.hidden = false;
+      drawMessage(pane, onScreen()[index]);
+    });
+  });
+
   const isNew = services().length === 0;
   let [title, text] = ['', ''];
   // Without a service there is the Home page, drawn apart.
@@ -334,7 +352,7 @@ function drawMessage(pane: HTMLElement, service: Service | undefined): void {
   else if (error) [title, text] = [t('{name} is not available', { name: service.name }), error];
   else if (status?.detached) [title, text] = [t('{name} is in its own window', { name: service.name }), ''];
   else if (status?.hibernated) [title, text] = [t('{name} is hibernated', { name: service.name }), t('It uses no memory and receives no messages.')];
-  else if (status?.waking) [title, text] = [t('Waking up. This is the last view.'), ''];
+  else if (status?.waking) [title, text] = [find('.last-view', pane).hidden ? t('Waking up') : t('Waking up. This is the last view.'), ''];
 
   const box = find('.message', pane);
   box.hidden = !title;
@@ -350,23 +368,6 @@ function drawMessage(pane: HTMLElement, service: Service | undefined): void {
   const read = find('.offline-copy', box);
   read.hidden = !copy;
   read.textContent = copy ? t('Read the copy of {date}', { date: whenSaved(copy.edition.at) }) : '';
-
-  // The last view is asked for only when it is needed: it is a whole picture.
-  const wanted = service && (status?.hibernated || status?.waking) && !error ? service.id : null;
-  const { blurLastView } = state.config.settings;
-  whenChanged(`last-view-${index}`, [wanted, blurLastView], () => {
-    const image = find<HTMLImageElement>('.last-view', pane);
-    image.hidden = true;
-    image.removeAttribute('src');
-    image.classList.toggle('blur', blurLastView);
-    if (!wanted) return;
-    void desk.lastView(wanted).then((address) => {
-      // Another service may have been chosen in the meantime.
-      if (!address || drawn.get(`last-view-${index}`) !== JSON.stringify([wanted, blurLastView])) return;
-      image.src = address;
-      image.hidden = false;
-    });
-  });
 }
 
 for (const [index, pane] of panes.entries()) {

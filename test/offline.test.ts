@@ -3,21 +3,24 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { defaultConfig, parseConfig, removeService, removeWorkspace } from '../src/core/config.js';
 import { withWidth } from '../src/core/layout.js';
-import { editionsToDelete, excerpt, isDue, isHumanCheck, isPageToSave, isSameSite, isTooMuch, mayUpdate, OfflineQueue, ownAddress, pageKey, progressOf, readOfflineRule, readOfflineSettings, restMs, typedAddress, UNUSED_MS, type OfflineRule } from '../src/core/offline.js';
+import { editionsToDelete, excerpt, isDue, isHumanCheck, isPageToSave, isSameSite, isTooMuch, mayGoOn, mayUpdate, OfflineQueue, ownAddress, pageKey, progressOf, readOfflineRule, readOfflineSettings, restMs, typedAddress, type OfflineRule } from '../src/core/offline.js';
 import { sampleConfig } from './sample.js';
 
 const START = 'https://www.news.example/economy';
-const rule = (change: Partial<OfflineRule> = {}): OfflineRule => ({ ...readOfflineRule({ id: 'r', serviceId: 's', name: 'Economy', url: START })!, ...change });
+const fresh = readOfflineRule({ id: 'r', serviceId: 's', name: 'Economy', url: START })!;
+const rule = (change: Partial<OfflineRule> = {}): OfflineRule => ({ ...fresh, depth: 1, maxPages: 100, ...change });
 
 test('a rule has sensible values, and wrong ones take the default', () => {
-  assert.deepEqual(rule(), { id: 'r', serviceId: 's', name: 'Economy', url: START, depth: 1, maxPages: 100, maxMb: 500, width: 1200, look: 'light', keep: 3, every: 0, extra: [] });
+  assert.deepEqual(fresh, { id: 'r', serviceId: 's', name: 'Economy', url: START, depth: 2, maxPages: 1000, maxMb: 5000, width: 1200, look: 'dark', keep: 1, every: 0, time: null, extra: [] });
+  assert.deepEqual([{ time: '07:30' }, { time: '24:00' }, { time: '7:30' }, { time: '' }].map((change) => readOfflineRule({ ...fresh, ...change })!.time), ['07:30', null, null, null]);
+  assert.deepEqual([5000, 5001].map((maxPages) => readOfflineRule({ ...fresh, maxPages })!.maxPages), [5000, 1000]);
   assert.equal(readOfflineRule({ ...rule(), url: 'file:///etc/passwd' }), null);
   assert.equal(readOfflineRule({ ...rule(), id: '../x' }), null);
   const odd = readOfflineRule({ ...rule(), depth: 9, keep: 5, every: 1, width: 10, look: 'x', extra: ['javascript:1', 'https://a.b/c'] })!;
-  assert.deepEqual([odd.depth, odd.keep, odd.every, odd.width, odd.look, odd.extra], [1, 3, 0, 1200, 'light', ['https://a.b/c']]);
-  assert.deepEqual(readOfflineSettings({ limitMb: 1 }), { limitMb: 2048, onBattery: false, showLinks: false, folded: false, rest: 6, parallel: 4 });
+  assert.deepEqual([odd.depth, odd.keep, odd.every, odd.width, odd.look, odd.extra], [2, 1, 0, 1200, 'dark', ['https://a.b/c']]);
+  assert.deepEqual(readOfflineSettings({ limitMb: 1 }), { limitMb: 10_000, onBattery: false, showLinks: false, folded: false, rest: 3, parallel: 4, unused: 5 });
   assert.deepEqual([{ parallel: 64 }, { parallel: 65 }, { parallel: 0 }, { parallel: 1.5 }].map((value) => readOfflineSettings(value).parallel), [64, 4, 4, 4]);
-  assert.deepEqual([{ rest: 0 }, { rest: 15 }, { rest: 4 }, { rest: '0' }].map((value) => readOfflineSettings(value).rest), [0, 15, 6, 6]);
+  assert.deepEqual([{ rest: 0 }, { rest: 15 }, { rest: 4 }, { rest: '0' }].map((value) => readOfflineSettings(value).rest), [0, 15, 3, 3]);
 });
 
 test('older files have no rules, and rules go away with their service', () => {
@@ -126,7 +129,7 @@ test('several pages at the same time: the first one alone, and the end only when
 
 test('updates by themselves happen only when nobody uses the app', () => {
   const settings = readOfflineSettings({});
-  const facts = { now: UNUSED_MS, lastInput: 0, isPlaying: false, onBattery: false, isLow: false };
+  const facts = { now: 5 * 60_000, lastInput: 0, isPlaying: false, onBattery: false, isLow: false };
   assert.ok(mayUpdate(facts, settings));
   assert.ok(!mayUpdate({ ...facts, lastInput: 1 }, settings));
   assert.ok(!mayUpdate({ ...facts, isPlaying: true }, settings));
@@ -138,6 +141,31 @@ test('updates by themselves happen only when nobody uses the app', () => {
   assert.ok(!isDue(rule({ every: 2 }), 0, 0, hour));
   assert.ok(!isDue(rule({ every: 2 }), 0, 5 * hour + 1, 5 * hour), 'it has just been tried');
   assert.ok(!isDue(rule({ every: 0 }), 0, 0, 99 * hour));
+});
+
+test('every day at a certain time: once, and later when the app was closed or in use', () => {
+  const at = (day: number, hours: number, minutes = 0): number => new Date(2026, 11, day, hours, minutes).getTime();
+  const daily = rule({ every: 24, time: '07:30' });
+  assert.ok(!isDue(daily, at(27, 7, 40), 0, at(28, 7, 29)));
+  assert.ok(isDue(daily, at(27, 7, 40), 0, at(28, 7, 30)), 'less than a whole day later');
+  assert.ok(isDue(daily, at(27, 7, 40), 0, at(28, 15)), 'nobody could do it before');
+  assert.ok(!isDue(daily, at(28, 15), 0, at(28, 23)), 'done for today');
+  assert.ok(isDue(daily, at(28, 6), 0, at(28, 8)), 'a copy made before the time does not count');
+  assert.ok(isDue(rule({ every: 24, time: '23:00' }), at(27, 22), 0, at(28, 1)), 'after midnight it is still that of yesterday');
+  assert.ok(isDue(rule({ every: 2, time: '23:00' }), at(28, 10), 0, at(28, 12)), 'the time is only for once a day');
+  assert.ok(!isDue(rule({ every: 24 }), at(27, 12), 0, at(28, 11)), 'older files have no time');
+});
+
+test('an update started by hand begins at once, stops while the app is used and goes on by itself', () => {
+  const asked = 100_000;
+  const settings = readOfflineSettings({ unused: 2 });
+  const later = (ms: number, input: number): boolean => mayGoOn(asked + ms, asked + input, asked, settings);
+  assert.ok(later(0, -50), 'the click that starts it');
+  assert.ok(later(900, 300), 'the key or the button that goes up');
+  assert.ok(!later(5_000, 5_000));
+  assert.ok(!later(124_000, 5_000));
+  assert.ok(later(125_000, 5_000), 'after the minutes that the user has chosen');
+  assert.deepEqual([{ unused: 30 }, { unused: 0 }, {}].map((value) => readOfflineSettings(value).unused), [30, 5, 5]);
 });
 
 test('old editions go away, never the last whole one', () => {
