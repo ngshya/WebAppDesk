@@ -41,7 +41,7 @@ export class CameraError extends Error {
 }
 
 export interface Picture { shot: Shot; strips: Buffer[]; forced: boolean }
-export interface Capture { url: string; title: string; links: FoundLink[]; pictures: Partial<Record<Look, Picture>> }
+export interface Capture { url: string; title: string; links: FoundLink[]; pictures: Partial<Record<Look, Picture>>; /** When the site was left in peace, on the clock of `performance`. */ leftAt: number }
 
 interface Options { width: number; looks: readonly Look[]; signal: AbortSignal; /** Only the first screen, small. */ preview?: boolean }
 
@@ -62,7 +62,8 @@ export class Camera {
     markQuiet(contents);
     if (userAgent) contents.setUserAgent(userAgent);
     contents.setAudioMuted(true);
-    contents.setFrameRate(10);
+    // Each step waits for a frame: with few of them the pictures are slow.
+    contents.setFrameRate(30);
     contents.setWindowOpenHandler(() => ({ action: 'deny' }));
     // Here "prevent" means: ignore the refusal of the page to go away.
     contents.on('will-prevent-unload', (event) => event.preventDefault());
@@ -101,6 +102,7 @@ export class Camera {
       await this.#open(url, signal);
       signal.throwIfAborted();
       await this.#orStop(signal, this.#run(preview ? SETTLE : SCROLL, SCROLL_MS + STEP_MS));
+      const leftAt = performance.now();
       if (!preview) await contents.insertCSS(STILL_CSS);
       const pictures: Capture['pictures'] = {};
       let first: Collected | null = null;
@@ -128,7 +130,7 @@ export class Camera {
         }
         pictures[look] = { forced, strips, shot: { width, height: found.height, strips: heights, links: found.links.map(({ url: to, boxes }) => ({ url: to, boxes })), runs: found.runs } };
       }
-      return { url: ownAddress(contents.getURL(), first?.canonical ?? null), title: contents.getTitle().slice(0, 300), links: first?.links ?? [], pictures };
+      return { url: ownAddress(contents.getURL(), first?.canonical ?? null), title: contents.getTitle().slice(0, 300), links: first?.links ?? [], pictures, leftAt };
     } catch (error) {
       signal.throwIfAborted();
       if (error instanceof CameraError) throw error;

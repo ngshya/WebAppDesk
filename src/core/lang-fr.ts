@@ -580,5 +580,10 @@ const words: Dictionary = {
   'That of the small browser': 'Celle du petit navigateur',
   'Cookies, sign-ins and cache of the small browser': 'Cookies, connexions et cache du petit navigateur',
   'Pages are saved as pictures, with links that work. To add a site use + beside "Offline" in the bar, or the menu of a service.': 'Les pages sont enregistrées en images, avec des liens qui fonctionnent. Pour ajouter un site, utilisez + à côté de « Hors ligne » dans la barre, ou le menu d’un service.',
+  'Wait between two pages': 'Attente entre deux pages',
+  'No wait': 'Aucune attente',
+  '{from} to {to} seconds': 'De {from} à {to} secondes',
+  'Pages read at the same time': 'Pages lues en même temps',
+  'More pages and a shorter wait are faster, but use more memory, and a site may ask to slow down: the app then stops that update by itself.': 'Plus de pages et une attente plus courte vont plus vite, mais utilisent plus de mémoire, et un site peut demander de ralentir : l’app arrête alors cette mise à jour d’elle-même.',
 };
 export default words;

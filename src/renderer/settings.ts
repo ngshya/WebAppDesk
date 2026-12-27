@@ -2,6 +2,7 @@
 import type { AppState, DeskApi, Result, Rule, Schedule, Settings, Workspace } from '../core/model.js';
 import { LANGUAGES, locale, mark, t } from '../core/i18n.js';
 import { makePalette, PALETTES, type ThemeLook } from '../core/palettes.js';
+import { PARALLEL_MAX, REST_CHOICES, shortestRest } from '../core/offline.js';
 import { button, check, choice, field, find, make, minutes } from './dom.js';
 import { space } from './offline.js';
 
@@ -91,6 +92,9 @@ export function drawSettings(desk: DeskApi, getState: () => AppState): void {
         make('p', 'hint', t('Pages are saved as pictures, with links that work. To add a site use + beside "Offline" in the bar, or the menu of a service.')),
         make('p', 'hint', t('Updates start by themselves only when you have not used the app for 5 minutes, and stop as soon as you come back.')),
         row(t('Space for all the copies'), choice(t('Space for all the copies'), sizes.map((mb): [string, string] => [String(mb), space(mb * 1e6)]), String(own.limitMb), (value) => change({ limitMb: Number(value) }))),
+        row(t('Wait between two pages'), choice(t('Wait between two pages'), REST_CHOICES.map((most): [string, string] => [String(most), most === 0 ? t('No wait') : t('{from} to {to} seconds', { from: shortestRest(most), to: most })]), String(own.rest), (value) => change({ rest: Number(value) }))),
+        row(t('Pages read at the same time'), choice(t('Pages read at the same time'), Array.from({ length: PARALLEL_MAX }, (_, index): [string, string] => [String(index + 1), String(index + 1)]), String(own.parallel), (value) => change({ parallel: Number(value) }))),
+        make('p', 'hint', t('More pages and a shorter wait are faster, but use more memory, and a site may ask to slow down: the app then stops that update by itself.')),
         check(t('Update also on battery'), own.onBattery, (onBattery) => change({ onBattery })),
         check(t('Always mark the links in the copies'), own.showLinks, (showLinks) => change({ showLinks })),
         row(t('Cookies, sign-ins and cache of the small browser'), button(t('Reset'), () => desk.resetBrowser())),

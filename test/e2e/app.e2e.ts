@@ -76,8 +76,8 @@ const listen = async (server: Server): Promise<number> => {
 };
 
 /** Waits for a condition, because pages load in their own time. */
-async function until<T>(read: () => Promise<T>, wanted: (value: T) => boolean, what: string): Promise<T> {
-  const deadline = Date.now() + 10_000;
+async function until<T>(read: () => Promise<T>, wanted: (value: T) => boolean, what: string, limit = 10_000): Promise<T> {
+  const deadline = Date.now() + limit;
   for (;;) {
     const value = await read();
     if (wanted(value)) return value;
@@ -1367,6 +1367,53 @@ test('offline: a site is looked at in the small browser, then saved, apart from 
   await answerDialogs(0);
   await call('removeOfflineRule', rule.id);
   await part.getByRole('button', { name: 'Gazette' }).waitFor({ state: 'detached' });
+});
+
+test('offline: the wait between two pages is chosen in the settings, and pages can be read together', { timeout: 90_000 }, async () => {
+  await ui.getByRole('button', { name: 'Settings', exact: true }).click();
+  await ui.getByRole('tab', { name: 'Offline reading' }).click();
+  const wait = ui.getByLabel('Wait between two pages');
+  assert.deepEqual([await wait.inputValue(), await wait.locator('option').allInnerTexts()], ['6', ['No wait', '1 to 3 seconds', '2 to 6 seconds', '5 to 15 seconds']]);
+  await wait.selectOption('0');
+  await until(state, (value) => value.config.settings.offline.rest === 0, 'no wait');
+  await ui.getByLabel('Pages read at the same time').selectOption('3');
+  await until(state, (value) => value.config.settings.offline.parallel === 3, 'three together');
+  await ui.locator('#settings-dialog [data-close]').click();
+
+  // Each page takes its time: with three together some must overlap.
+  let [now, most, asked] = [0, 0, 0];
+  const host = `127.0.0.1:${await listen(createServer((request, response) => {
+    if (request.url === '/favicon.ico') return void response.writeHead(404).end();
+    asked += 1;
+    most = Math.max(most, now += 1);
+    setTimeout(() => {
+      now -= 1;
+      const links = request.url === '/' ? [1, 2, 3, 4, 5, 6].map((n) => `<a href="/page${n}">Page ${n}</a>`).join(' ') : '<a href="/">Home</a>';
+      response.writeHead(200, { 'content-type': 'text/html' }).end(`<title>Title ${request.url}</title><h1>${request.url}</h1>${links}`);
+    }, 600);
+  }))}`;
+  await call('saveOfflineRule', { id: 'together', serviceId: '', name: 'Together', url: `http://${host}/`, depth: 1, maxPages: 20, width: 800, look: 'light', keep: 3 });
+  await call('updateOffline', 'together');
+  const saved = await until(state, (value) => value.offline.run === null && value.offline.editions.together?.length === 1, 'saved', 40_000);
+  const [edition] = saved.offline.editions.together!;
+  assert.deepEqual([edition!.complete, edition!.pages, edition!.levels, asked, most], [true, 7, [1, 6], 7, 3]);
+  // The first is the first, and every page has its own pictures.
+  const shots = await Promise.all([null, 1, 2, 3, 4, 5, 6].map((n) => call<{ title: string; shots: { light: { strips: Array<{ address: string }> } } }>('offlinePage', 'together', edition!.id, n && `http://${host}/page${n}`)));
+  assert.deepEqual(shots.map((shot) => shot.title), ['Title /', ...[1, 2, 3, 4, 5, 6].map((n) => `Title /page${n}`)]);
+  assert.equal(new Set(shots.map((shot) => shot.shots.light.strips[0]!.address)).size, 7);
+
+  // Stopped while several are being read: all of them stop, and what was saved stays.
+  // The answer comes only at the end.
+  void call('updateOffline', 'together');
+  await until(state, (value) => (value.offline.run?.done ?? 0) >= 2, 'some pages', 20_000);
+  await call('stopOffline');
+  const stopped = await until(state, (value) => value.offline.run === null && value.offline.editions.together?.length === 2, 'stopped');
+  assert.equal(stopped.offline.editions.together![0]!.complete, false);
+  const before = asked;
+  await new Promise((done) => setTimeout(done, 1500));
+  assert.equal(asked, before, 'nobody goes on');
+  await call('removeOfflineRule', 'together');
+  await call('updateSettings', { offline: { ...stopped.config.settings.offline, rest: 6, parallel: 1 } });
 });
 
 test('offline: a page that does not open offers its copy', async () => {
