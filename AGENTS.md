@@ -74,6 +74,7 @@ compiler complains when one is missing.
 - The state reaches the interface up to 40 ms after a change. In app tests wait with `until`, do not read at once.
 - `npm test` passing says nothing about the interface: run the app tests too, and look at a picture of what you changed.
 - An invisible element above another one takes its clicks. A picture does not show it, a test with a real click does.
+- A page that loads takes the keyboard, even out of sight, unless `focusOnNavigation` is off.
 - `Date.now` is moved forward by some app tests: do not count on it between tests.
 - macOS shows notifications only for a signed app, also with a local signature. The answer arrives only as an event.
 

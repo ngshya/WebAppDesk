@@ -15,8 +15,8 @@ test('a rule has sensible values, and wrong ones take the default', () => {
   assert.equal(readOfflineRule({ ...rule(), id: '../x' }), null);
   const odd = readOfflineRule({ ...rule(), depth: 9, keep: 5, every: 1, width: 10, look: 'x', extra: ['javascript:1', 'https://a.b/c'] })!;
   assert.deepEqual([odd.depth, odd.keep, odd.every, odd.width, odd.look, odd.extra], [1, 3, 0, 1200, 'light', ['https://a.b/c']]);
-  assert.deepEqual(readOfflineSettings({ limitMb: 1 }), { limitMb: 2048, onBattery: false, showLinks: false, folded: false, rest: 6, parallel: 1 });
-  assert.deepEqual([{ parallel: 4 }, { parallel: 5 }, { parallel: 0 }, { parallel: 1.5 }].map((value) => readOfflineSettings(value).parallel), [4, 1, 1, 1]);
+  assert.deepEqual(readOfflineSettings({ limitMb: 1 }), { limitMb: 2048, onBattery: false, showLinks: false, folded: false, rest: 6, parallel: 3 });
+  assert.deepEqual([{ parallel: 64 }, { parallel: 65 }, { parallel: 0 }, { parallel: 1.5 }].map((value) => readOfflineSettings(value).parallel), [64, 3, 3, 3]);
   assert.deepEqual([{ rest: 0 }, { rest: 15 }, { rest: 4 }, { rest: '0' }].map((value) => readOfflineSettings(value).rest), [0, 15, 6, 6]);
 });
 

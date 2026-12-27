@@ -584,6 +584,6 @@ const words: Dictionary = {
   'No wait': 'Aucune attente',
   '{from} to {to} seconds': 'De {from} à {to} secondes',
   'Pages read at the same time': 'Pages lues en même temps',
-  'More pages and a shorter wait are faster, but use more memory, and a site may ask to slow down: the app then stops that update by itself.': 'Plus de pages et une attente plus courte vont plus vite, mais utilisent plus de mémoire, et un site peut demander de ralentir : l’app arrête alors cette mise à jour d’elle-même.',
+  'From 1 to {max}. Each page uses memory while it is read: above 4 the gain is often small. A site may also ask to slow down: the app then stops that update by itself.': 'De 1 à {max}. Chaque page utilise de la mémoire pendant sa lecture : au-delà de 4, le gain est souvent faible. Un site peut aussi demander de ralentir : l’app arrête alors cette mise à jour d’elle-même.',
 };
 export default words;

@@ -584,6 +584,6 @@ const words: Dictionary = {
   'No wait': '不等待',
   '{from} to {to} seconds': '{from} 到 {to} 秒',
   'Pages read at the same time': '同时读取的页面数',
-  'More pages and a shorter wait are faster, but use more memory, and a site may ask to slow down: the app then stops that update by itself.': '同时读取更多页面、等待更短会更快，但会占用更多内存，网站也可能要求放慢：此时应用会自动停止该更新。',
+  'From 1 to {max}. Each page uses memory while it is read: above 4 the gain is often small. A site may also ask to slow down: the app then stops that update by itself.': '从 1 到 {max}。每个页面在读取时都会占用内存：超过 4 个时提升往往很小。网站也可能要求放慢：此时应用会自动停止该更新。',
 };
 export default words;

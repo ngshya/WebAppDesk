@@ -157,8 +157,8 @@ export const UNUSED_MS = 5 * 60_000;
 export const RETRY_MS = 30 * 60_000;
 /** After a site has asked to slow down, or who is reading, it is left in peace for longer. */
 export const REFUSED_MS = 6 * 3_600_000;
-/** Each page that is read is a whole window: more of them would weigh on the computer, and on the site. */
-export const PARALLEL_MAX = 4;
+/** Each page that is read is a whole window, with its memory: a computer rarely gains from more than a few. */
+export const PARALLEL_MAX = 64;
 /** Longest rests between two pages that can be chosen, in seconds. */
 export const REST_CHOICES = [0, 3, 6, 15];
 /** The shortest rest is a third of the longest. */
@@ -170,7 +170,7 @@ export const shortestRest = (longest: number): number => longest / 3;
 export const restMs = (random: number, longest: number, passed = 0): number =>
   Math.max(0, Math.round((shortestRest(longest) + random * (longest - shortestRest(longest))) * 1_000 - passed));
 
-export const defaultOfflineSettings = (): OfflineSettings => ({ limitMb: 2048, onBattery: false, showLinks: false, folded: false, rest: 6, parallel: 1 });
+export const defaultOfflineSettings = (): OfflineSettings => ({ limitMb: 2048, onBattery: false, showLinks: false, folded: false, rest: 6, parallel: 3 });
 
 export function readOfflineSettings(value: unknown): OfflineSettings {
   const base = defaultOfflineSettings();

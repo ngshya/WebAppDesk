@@ -543,6 +543,11 @@ test('a sleeping service is checked out of sight, and its unread count is kept',
   assert.equal((await state()).status.sp?.unread, 4);
   title = '(9) Site';
   const before = (await state()).notifications[0]?.id ?? 0;
+  // The user is writing here: nothing of the check may take the cursor away.
+  const active = () => app.evaluate(({ webContents }) => webContents.getFocusedWebContents()?.getURL() ?? '');
+  const writing = (await state()).status.sw!.url;
+  await app.evaluate(({ webContents }, url) => webContents.getAllWebContents().find((item) => item.getURL() === url)!.focus(), writing);
+  await inPage(writing, "const box = document.createElement('input'); box.id = 'writing'; document.body.append(box); box.focus(); window.lost = 0; addEventListener('blur', () => { window.lost += 1; });");
   await app.evaluate(({ Menu }) => {
     // The menu of the service is the way to ask for a check at once.
     const popup = Menu.prototype.popup;
@@ -557,6 +562,7 @@ test('a sleeping service is checked out of sight, and its unread count is kept',
   assert.equal(value.status.sp?.unread, 9);
   assert.equal(value.status.sp?.hibernated, true);
   assert.equal(value.notifications.find((item) => item.id > before)?.body, '9 unread');
+  assert.deepEqual([await active(), await inPage(writing, "[document.hasFocus(), document.activeElement.id, window.lost]")], [writing, [true, 'writing', 0]], 'the cursor stays where it was');
   title = '(4) Site';
 });
 
@@ -1376,11 +1382,22 @@ test('offline: the wait between two pages is chosen in the settings, and pages c
   assert.deepEqual([await wait.inputValue(), await wait.locator('option').allInnerTexts()], ['6', ['No wait', '1 to 3 seconds', '2 to 6 seconds', '5 to 15 seconds']]);
   await wait.selectOption('0');
   await until(state, (value) => value.config.settings.offline.rest === 0, 'no wait');
-  await ui.getByLabel('Pages read at the same time').selectOption('3');
-  await until(state, (value) => value.config.settings.offline.parallel === 3, 'three together');
+  const together = ui.getByLabel('Pages read at the same time');
+  assert.equal(await together.inputValue(), '3');
+  // Any number up to 64. A wrong one goes to the nearest that is allowed.
+  const write = async (text: string, expected: number) => {
+    await together.fill(text);
+    await together.press('Tab');
+    await until(state, (value) => value.config.settings.offline.parallel === expected, `${text} together`);
+    assert.equal(await together.inputValue(), String(expected));
+  };
+  await write('900', 64);
+  await write('0', 1);
+  await write('2', 2);
+  await write('', 2);
   await ui.locator('#settings-dialog [data-close]').click();
 
-  // Each page takes its time: with three together some must overlap.
+  // Each page takes its time: with two together some must overlap.
   let [now, most, asked] = [0, 0, 0];
   const host = `127.0.0.1:${await listen(createServer((request, response) => {
     if (request.url === '/favicon.ico') return void response.writeHead(404).end();
@@ -1396,7 +1413,7 @@ test('offline: the wait between two pages is chosen in the settings, and pages c
   await call('updateOffline', 'together');
   const saved = await until(state, (value) => value.offline.run === null && value.offline.editions.together?.length === 1, 'saved', 40_000);
   const [edition] = saved.offline.editions.together!;
-  assert.deepEqual([edition!.complete, edition!.pages, edition!.levels, asked, most], [true, 7, [1, 6], 7, 3]);
+  assert.deepEqual([edition!.complete, edition!.pages, edition!.levels, asked, most], [true, 7, [1, 6], 7, 2]);
   // The first is the first, and every page has its own pictures.
   const shots = await Promise.all([null, 1, 2, 3, 4, 5, 6].map((n) => call<{ title: string; shots: { light: { strips: Array<{ address: string }> } } }>('offlinePage', 'together', edition!.id, n && `http://${host}/page${n}`)));
   assert.deepEqual(shots.map((shot) => shot.title), ['Title /', ...[1, 2, 3, 4, 5, 6].map((n) => `Title /page${n}`)]);
@@ -1413,7 +1430,7 @@ test('offline: the wait between two pages is chosen in the settings, and pages c
   await new Promise((done) => setTimeout(done, 1500));
   assert.equal(asked, before, 'nobody goes on');
   await call('removeOfflineRule', 'together');
-  await call('updateSettings', { offline: { ...stopped.config.settings.offline, rest: 6, parallel: 1 } });
+  await call('updateSettings', { offline: { ...stopped.config.settings.offline, rest: 6, parallel: 3 } });
 });
 
 test('offline: a page that does not open offers its copy', async () => {
@@ -1457,6 +1474,9 @@ test('offline: a site without a dark theme gets one, and a check for robots is l
   assert.match((await preview('/robots-check')).error!, /check that you are a person/);
 
   // "Too many requests" stops at the first answer, and what was read stays.
+  // One page at a time, to know which one gets that answer.
+  const { offline: chosen } = (await state()).config.settings;
+  await call('updateSettings', { offline: { ...chosen, parallel: 1 } });
   news.isBusy = true;
   news.asked = [];
   await call('saveOfflineRule', { ...rule, id: 'busy', every: 2 });
@@ -1466,6 +1486,7 @@ test('offline: a site without a dark theme gets one, and a check for robots is l
   assert.match(offline.problems.busy!, /asks to slow down/);
   assert.deepEqual(offline.editions.busy!.map((item) => [item.pages, item.complete]), [[2, false]]);
   assert.ok(!news.asked.includes('/article-3?utm_source=home') && !news.asked.includes('/article-3'), 'nothing more is asked');
+  await call('updateSettings', { offline: chosen });
   await answerDialogs(0);
   await call('removeOfflineRule', 'busy');
 });

@@ -7,10 +7,13 @@ What changes for who uses the app. Versions are numbered as in
 
 ### Added
 - You choose how long to wait between two offline pages, in Settings, Offline reading: from no wait to 15 seconds.
-- You choose how many offline pages are read at the same time, from 1 to 4. More are faster, and use more memory.
+- You choose how many offline pages are read at the same time, from 1 to 64. It starts from 3: about twice as fast as before. More pages use more memory.
 
 ### Changed
 - Offline copies are made faster: pictures take less time, and the wait goes on while they are taken.
+
+### Fixed
+- While you write in a service, the check of a sleeping one no longer takes the cursor away.
 
 ## [0.10.0] - 2026-12-27
 
