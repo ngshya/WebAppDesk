@@ -1080,6 +1080,19 @@ const newsPage: RequestListener = (request, response) => {
   if (news.isBusy && path.startsWith('/article-2')) return void response.writeHead(429).end('Too many requests');
   if (path === '/robots-check') return void response.writeHead(403, { 'content-type': 'text/html' }).end('<title>Just a moment...</title>');
   if (path === '/plain') return void response.writeHead(200, { 'content-type': 'text/html' }).end('<title>Plain</title><body style="background:white">No dark theme');
+  // Like many news sites: more arrives, late, each time that the end is near. Three times.
+  if (path === '/lazy') {
+    return void response.writeHead(200, { 'content-type': 'text/html' }).end(`<title>Lazy</title><p>block 0</p><div style="height:1500px"></div><script>
+      let count = 0, isBusy = false;
+      addEventListener('scroll', () => {
+        if (isBusy || count === 3 || scrollY + innerHeight < document.documentElement.scrollHeight - 200) return;
+        isBusy = true;
+        setTimeout(() => {
+          isBusy = false;
+          document.body.insertAdjacentHTML('beforeend', '<p>late block ' + (count += 1) + '</p><div style="height:1500px"></div>');
+        }, 900);
+      });</script>`);
+  }
   const article = (n: number): string => `<p><a href="/article-${n}?utm_source=home"><img alt="" width="200" height="60" src="/picture.svg"></a>
     <a href="/article-${n}">A long title of the article number ${n} of today</a></p>`;
   if (path.endsWith('.svg')) {
@@ -1239,6 +1252,16 @@ test('offline: a site without a dark theme gets one, and a check for robots is l
   assert.ok(!news.asked.includes('/article-3?utm_source=home') && !news.asked.includes('/article-3'), 'nothing more is asked');
   await answerDialogs(0);
   await call('removeOfflineRule', 'busy');
+});
+
+test('offline: what a page adds while it is read down to the end is saved too', async () => {
+  const [rule] = (await state()).config.offline;
+  await call('saveOfflineRule', { ...rule, id: 'lazy', look: 'light', depth: 0, url: new URL('/lazy', rule!.url).href });
+  await call('updateOffline', 'lazy');
+  const found = await call<Array<{ title: string }>>('searchOffline', 'late block 3');
+  assert.deepEqual(found.map((item) => item.title), ['Lazy']);
+  await answerDialogs(0);
+  await call('removeOfflineRule', 'lazy');
 });
 
 test('offline: the lock hides the copies, and they can all be deleted', async () => {

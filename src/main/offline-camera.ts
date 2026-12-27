@@ -75,8 +75,8 @@ export class Camera {
   }
 
   /** Runs a script of the app beside the page, which cannot see it. */
-  async #run<T>(code: string): Promise<T> {
-    const answer = await within(STEP_MS, this.#contents.executeJavaScriptInIsolatedWorld(WORLD, [{ code }]) as Promise<T>, null);
+  async #run<T>(code: string, limit = STEP_MS): Promise<T> {
+    const answer = await within(limit, this.#contents.executeJavaScriptInIsolatedWorld(WORLD, [{ code }]) as Promise<T>, null);
     if (answer === null) throw new CameraError('skip');
     return answer;
   }
@@ -96,7 +96,7 @@ export class Camera {
       await this.#setLook(looks[0]!);
       await this.#open(url, signal);
       signal.throwIfAborted();
-      await this.#run(preview ? SETTLE : SCROLL);
+      await this.#orStop(signal, this.#run(preview ? SETTLE : SCROLL, SCROLL_MS + STEP_MS));
       const pictures: Capture['pictures'] = {};
       let first: Collected | null = null;
       for (const [index, look] of looks.entries()) {
@@ -130,6 +130,14 @@ export class Camera {
       // The page closed or crashed while it was being read.
       throw new CameraError('skip');
     }
+  }
+
+  /** The user is back: a long wait is left at once. */
+  async #orStop(signal: AbortSignal, work: Promise<unknown>): Promise<void> {
+    let stop = (): void => undefined;
+    const stopped = new Promise<void>((done) => { stop = done; signal.addEventListener('abort', stop); });
+    await Promise.race([work, stopped]).finally(() => signal.removeEventListener('abort', stop));
+    signal.throwIfAborted();
   }
 
   async #setLook(look: Look): Promise<void> {
@@ -189,15 +197,40 @@ const PICTURES = `await Promise.race([
 const PAUSE = 'const pause = (ms) => new Promise((done) => setTimeout(done, ms));';
 const SETTLE = `(async () => { ${PAUSE} await pause(700); ${PICTURES} })()`;
 
-/** Goes down the page and back: many pictures load only when they are near. */
+/** Longest time given to a page that goes on adding things. */
+const SCROLL_MS = 25_000;
+
+/**
+ * Goes down the page as a reader does, then back. Many pages load pictures and
+ * text only when they are near, and some add more each time the end is reached:
+ * there it waits a little, and goes on if the page has become longer.
+ */
 const SCROLL = `(async () => {
   ${PAUSE}
-  const end = Date.now() + 10_000;
-  for (let y = 0; y < Math.min(document.documentElement.scrollHeight, ${MAX_HEIGHT}) && Date.now() < end; y += 600) {
+  const page = document.documentElement;
+  const end = Date.now() + ${SCROLL_MS};
+  const isLate = () => Date.now() > end;
+  // Also empty places that are filled later change one of these.
+  const look = () => page.scrollHeight + '/' + document.getElementsByTagName('*').length + '/' + (document.body?.textContent.length ?? 0);
+  const quiet = async (still, most) => {
+    let seen = look();
+    let since = Date.now();
+    for (const limit = since + most; Date.now() - since < still && Date.now() < limit && !isLate();) {
+      await pause(100);
+      const now = look();
+      if (now !== seen) { seen = now; since = Date.now(); }
+    }
+  };
+  for (let y = 0; y < ${MAX_HEIGHT} && !isLate();) {
     scrollTo({ top: y, behavior: 'instant' });
-    await pause(100);
+    await pause(150);
+    if (y + innerHeight < page.scrollHeight) { y += 600; continue; }
+    const before = page.scrollHeight;
+    await quiet(1500, 5000);
+    if (page.scrollHeight <= before) break;
   }
   scrollTo({ top: 0, behavior: 'instant' });
+  await quiet(400, 2000);
   ${PICTURES}
 })()`;
 

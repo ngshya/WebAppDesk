@@ -53,6 +53,7 @@ macOS and Windows are to be checked by hand.
 | Offline | A page and those that it links to saved as pictures with links, by hand, in the chosen width and theme (dark also for sites that have none), with a preview | Tested with a local site; no real news site tried |
 | Offline | Reader: links marked on request, pages already read, zoom, light and dark, pages to keep, search in all the copies | Tested, except the zoom |
 | Offline | Automatic updates only while the app is not used; they wait when the user is back and then go on | Tested, with the clock moved forward |
+| Offline | Pages that load while they are read, down to the end | Tested with a local site |
 | Offline | Window as wide as the saved pages, on request | Tested on Linux, except from a maximized window or the whole screen |
 | Offline | Bar with the pages of each level, the time left, ring beside Home, stop when the site asks to slow down | Tested; the time left only as a rule |
 | Offline | Number of copies and space chosen by the user, all deleted with one button | Tested; the limit of the space only as a rule |
@@ -79,7 +80,7 @@ macOS and Windows are to be checked by hand.
 - After leaving a service through a redirect, links stay in the window until "Back to start".
 - Unread counts exist only for sites that give them, on their icon or in their title.
 - No sites that need a personal certificate.
-- Offline copies are pictures: videos, menus, comments that open and the search of the site do not work in them. Pages longer than 20,000 points are cut.
+- Offline copies are pictures: videos, menus, comments that open and the search of the site do not work in them. Pages longer than 20,000 points are cut, and what waits behind a "Load more" button is missing.
 - Offline updates need the app open and the computer awake: with the lid closed nothing is saved.
 - Some sites forbid automatic reading, or stop it. The app does not go around it.
 

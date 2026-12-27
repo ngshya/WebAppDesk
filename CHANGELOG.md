@@ -13,6 +13,7 @@ What changes for who uses the app. Versions are numbered as in
 - "Saved width" in the reader makes the window as wide as the pages were when they were saved. When you close the reader, the window goes back.
 - The number of pages is told also for each level of links, while saving and in the list of the copies.
 - A bar shows how far a copy is and about how long it takes. For those that you start, a small ring beside Home shows it also while you use other services.
+- Each page is read down to its end before the picture, also when the site adds text and photos little by little.
 - Pages are read one at a time, with a rest of 2 to 6 seconds. If the site asks to slow down, the app stops at once and does not try again by itself for 6 hours.
 - A site that does not open offers its last copy. A search looks in the text of all the copies.
 
