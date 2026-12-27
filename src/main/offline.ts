@@ -55,7 +55,7 @@ interface Hooks {
   onChange: () => void;
 }
 
-interface Run { rule: OfflineRule; byHand: boolean; /** When the user asked for it. */ askedAt: number; progress: Progress; waiting: boolean; stopped: boolean; abort: AbortController }
+interface Run { rule: OfflineRule; byHand: boolean; /** When the user asked for it. */ askedAt: number; /** Written until now. */ bytes: number; progress: Progress; waiting: boolean; stopped: boolean; abort: AbortController }
 
 /** Waits, but no longer than the signal allows. */
 const pause = (ms: number, signal?: AbortSignal): Promise<void> => new Promise((done) => {
@@ -113,7 +113,7 @@ export class Offline {
       editions[rule.id] = own.map(({ id, at, complete, pages }) => ({ id, at, complete, pages: pages.length, levels: countLevels(pages), pinned: pages.filter((page) => page.pinned).length }));
       if (this.#run?.rule.id !== rule.id && isDue(rule, own[0]?.at ?? 0, 0, Date.now())) late.push(rule.id);
     }
-    const run = this.#run && { ruleId: this.#run.rule.id, waiting: this.#run.waiting, byHand: this.#run.byHand, ...this.#run.progress };
+    const run = this.#run && { ruleId: this.#run.rule.id, waiting: this.#run.waiting, byHand: this.#run.byHand, bytes: this.#run.bytes, ...this.#run.progress };
     return { editions, bytes: this.#bytes, run, problems: Object.fromEntries(this.#problems), late };
   }
 
@@ -175,7 +175,7 @@ export class Offline {
       else if (byHand) this.#problems.set(ruleId, t('Another update is running. Try again when it ends.'));
       return this.hooks.onChange();
     }
-    const run: Run = this.#run = { rule, byHand, askedAt: Date.now(), progress: { done: 0, total: 1, isSure: false, share: 0, minutesLeft: null, levels: [] }, waiting: false, stopped: false, abort: new AbortController() };
+    const run: Run = this.#run = { rule, byHand, askedAt: Date.now(), bytes: 0, progress: { done: 0, total: 1, isSure: false, share: 0, minutesLeft: null, levels: [] }, waiting: false, stopped: false, abort: new AbortController() };
     this.#notBefore.set(ruleId, Date.now() + RETRY_MS);
     this.#problems.delete(ruleId);
     this.hooks.onChange();
@@ -215,7 +215,6 @@ export class Offline {
     let isOver = false;
     let isBroken = false;
     let failures = 0;
-    let bytes = 0;
     /** Time spent on pages and rests, without the waits for the user. */
     let activeMs = 0;
 
@@ -230,7 +229,7 @@ export class Offline {
       let camera: Camera | null = null;
       try {
         while (!run.stopped && !isOver) {
-          if (bytes > limit && !queue.isEmpty) {
+          if (run.bytes > limit && !queue.isEmpty) {
             problem = t('The space for one copy is over: the last pages are missing.');
             isOver = true;
             break;
@@ -286,7 +285,9 @@ export class Offline {
             const page: StoredPage = { n: edition.pages.length, url: capture.url, keys, title: capture.title || capture.url, looks: LOOKS.filter((look) => capture.pictures[look]), pinned: false, read: false, depth: next.depth };
             // Before it is written: the number of its files is taken from now on.
             edition.pages.push(page);
-            bytes += await this.#savePage(folder, rule.id, page, capture);
+            // Added only after the wait: other pages are counted in the meantime.
+            const written = await this.#savePage(folder, rule.id, page, capture);
+            run.bytes += written;
             queue.add(capture.links, next);
           }
           const show = (): void => {

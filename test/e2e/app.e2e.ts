@@ -4,7 +4,7 @@
  */
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { createServer, type RequestListener, type Server } from 'node:http';
 import { createServer as createSecureServer } from 'node:https';
 import type { AddressInfo } from 'node:net';
@@ -1225,7 +1225,7 @@ test('offline: a site is saved from its menu, and read without the site', { time
   assert.equal(await ui.locator('#copies-list progress').count(), 1);
   assert.match(await ui.locator('#copies-list .levels').innerText(), /^First page \| Level 1: \d of 3$/);
   const own = ui.locator('.offline').getByRole('button', { name: 'Daily news' });
-  assert.match((await own.getAttribute('title'))!, /^Daily news\nSaving: \d of 4 pages/);
+  assert.match((await own.getAttribute('title'))!, /^Daily news\nSaving: \d of 4 pages \| \d+ MB/);
   assert.equal(await own.locator('.ring').count(), 1);
   for (let tries = 0; tries < 60 && (await state()).offline.run; tries += 1) await new Promise((done) => setTimeout(done, 500));
   const { offline, config } = await state();
@@ -1452,6 +1452,11 @@ test('offline: the wait between two pages is chosen in the settings, and pages c
   await new Promise((done) => setTimeout(done, 1100));
   await tile('Site work').click();
   await until(state, (value) => value.offline.run?.waiting === true, 'it waits');
+  // Every page is counted in the space, also those saved at the same moment.
+  const making = join(folder, 'offline', 'together');
+  const onDisk = (): number => readdirSync(making).filter((name) => name.startsWith('.new-'))
+    .flatMap((name) => readdirSync(join(making, name)).map((file) => statSync(join(making, name, file)).size)).reduce((sum, size) => sum + size, 0);
+  await until(state, ({ offline: { run } }) => run!.bytes > 0 && Math.abs(run!.bytes - onDisk()) < run!.bytes * 0.02, 'space');
   const asleep = asked;
   await new Promise((done) => setTimeout(done, 1500));
   assert.equal(asked, asleep, 'nothing is asked meanwhile');

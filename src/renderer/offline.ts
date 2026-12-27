@@ -409,11 +409,12 @@ export function setUpOffline({ desk, state, openDialog, finish, release, icon, c
     const { run, problems, late, editions } = state().offline;
     if (run?.ruleId === rule.id) {
       const { done, total, minutesLeft: count } = run;
-      if (run.waiting) return t('{done} of {total} pages. It goes on when you do not use the app.', { done, total });
+      const size = run.bytes > 0 && space(run.bytes);
+      if (run.waiting) return [t('{done} of {total} pages. It goes on when you do not use the app.', { done, total }), size].filter(Boolean).join(' | ');
       if (done === 0) return t('Opening the first page');
-      if (!run.isSure) return t('Saving: {done} pages of at least {total}', { done, total });
+      if (!run.isSure) return [t('Saving: {done} pages of at least {total}', { done, total }), size].filter(Boolean).join(' | ');
       const left = count === null || done >= total ? null : count <= 1 ? t('about a minute left') : t('about {count} minutes left', { count });
-      return [t('Saving: {done} of {total} pages', { done, total }), left].filter(Boolean).join(' | ');
+      return [t('Saving: {done} of {total} pages', { done, total }), size, left].filter(Boolean).join(' | ');
     }
     const [newest] = editions[rule.id] ?? [];
     const facts = [newest?.pages === 1 ? t('1 page, saved on {date}', { date: whenSaved(newest.at) }) : newest ? t('{count} pages, saved on {date}', { count: newest.pages, date: whenSaved(newest.at) }) : t('No copy yet'),

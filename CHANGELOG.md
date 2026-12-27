@@ -5,6 +5,12 @@ What changes for who uses the app. Versions are numbered as in
 
 ## [Unreleased]
 
+### Added
+- While offline pages are being saved, the space that they already take is shown beside their number.
+
+### Fixed
+- The space limit of a copy counts all the pages, also those saved at the same moment.
+
 ## [0.12.0] - 2026-12-27
 
 ### Added
