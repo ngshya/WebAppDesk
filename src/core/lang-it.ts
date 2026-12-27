@@ -588,5 +588,6 @@ const words: Dictionary = {
   'Read the pages when the app is not used for': 'Scarica le pagine quando non usi l’app da',
   'The app reads the pages only when you have not clicked or pressed a key in it for these minutes, and pauses as soon as you come back. What you start by hand begins at once, then follows the same rule.': 'L’app scarica le pagine solo quando non clicchi e non premi tasti al suo interno per questi minuti, e va in pausa appena torni. Quello che avvii a mano inizia subito, poi segue la stessa regola.',
   '1 minute': '1 minuto',
+  'Waking up': 'Risveglio in corso',
 };
 export default words;

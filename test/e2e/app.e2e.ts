@@ -1604,6 +1604,32 @@ test('after a restart, services to keep awake open without a click', { timeout: 
   await call('updateService', 'sp', { awakeOnBattery: false });
 });
 
+test('after a restart, the services used before open once without a click, and tell what arrived', { timeout: 60_000 }, async () => {
+  await open('Site work');
+  await app.close();
+  await launch();
+  const asleep = await state();
+  assert.deepEqual([asleep.status.sp?.opened, asleep.status.sp?.hibernated], [false, true], 'until its turn it is asleep, and looks so');
+  assert.match((await tile('Site personal').getAttribute('title'))!, /asleep/);
+  assert.deepEqual(asleep.config.services.filter((item) => !item.used && asleep.status[item.id]!.hibernated), []);
+  await until(state, ({ status }) => status.sp?.opened === true, 'it opens by itself', 25_000);
+  await until(state, ({ notifications }) => notifications.some((item) => item.serviceId === 'sp' && item.body === '4 unread'), 'its count is told', 25_000);
+  // Then it sleeps as the others, and does not open again.
+  await call('hibernate', 'sp');
+  assert.equal((await state()).status.sp?.hibernated, true);
+});
+
+test('after a restart without room in memory, services are only checked', { timeout: 60_000 }, async () => {
+  await call('updateSettings', { memoryLimit: 512 });
+  await app.close();
+  await launch();
+  // As if another process of the app took 9 GB.
+  await app.evaluate(({ app: own }) => { const real = own.getAppMetrics.bind(own); own.getAppMetrics = () => [...real(), { ...real()[0]!, pid: 999_999_999, memory: { ...real()[0]!.memory, workingSetSize: 9e6, privateBytes: 9e6 } }]; });
+  await until(state, ({ status }) => status.sp?.checking === true, 'its turn', 25_000);
+  await until(state, ({ status }) => status.sp?.checking === false && status.sp.opened === false && status.sp.unread === 4, 'closed again', 25_000);
+  await call('updateSettings', { memoryLimit: 1536 });
+});
+
 test('services, workspaces and sign-ins survive a restart', async () => {
   await signIn();
   await call('updateService', 'bad', { name: 'New name' });
@@ -1611,6 +1637,16 @@ test('services, workspaces and sign-ins survive a restart', async () => {
   assert.doesNotMatch(readFileSync(configPath, 'utf8'), /account=work/);
   await launch();
   await tile('New name').waitFor();
+  // The pointer already wakes it up. Nothing speaks of a last view: there is none.
+  await ui.evaluate(() => {
+    const seen: string[] = Object.assign(globalThis, { titles: [] as string[] }).titles;
+    new MutationObserver(() => seen.push(...[...document.querySelectorAll('.message h1')].map((item) => item.textContent ?? ''))).observe(document.body, { subtree: true, childList: true, characterData: true });
+  });
+  await tile('Site personal').hover();
+  await tile('Site personal').click();
+  await until(state, ({ status }) => status.sp?.opened === true && !status.sp.waking, 'awake');
+  const titles = await ui.evaluate(() => (globalThis as unknown as { titles: string[] }).titles);
+  assert.ok(!titles.some((title) => title.includes('last view')), titles.join('|'));
   await open('Site work');
   assert.equal(await inWork('localStorage.account + document.cookie'), 'workaccount=work');
 });

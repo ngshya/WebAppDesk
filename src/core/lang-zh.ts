@@ -588,5 +588,6 @@ const words: Dictionary = {
   'Read the pages when the app is not used for': '应用闲置多久后读取页面',
   'The app reads the pages only when you have not clicked or pressed a key in it for these minutes, and pauses as soon as you come back. What you start by hand begins at once, then follows the same rule.': '只有当你在应用中这么多分钟没有点击或按键时，应用才会读取页面，你一回来就会暂停。手动开始的会立即进行，之后遵循同样的规则。',
   '1 minute': '1 分钟',
+  'Waking up': '正在唤醒',
 };
 export default words;

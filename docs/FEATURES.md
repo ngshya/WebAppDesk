@@ -10,6 +10,7 @@ macOS and Windows are to be checked by hand.
 | Services | The same site several times in a workspace, with one sign-in | Tested |
 | Services | Split view: two side by side, on the side chosen from the menu, with a line to drag | Tested |
 | Services | "Always awake" also after a restart | Tested |
+| Services | After a restart, those used before open once by themselves, one at a time, then sleep; above the memory limit they are only checked | Tested |
 | Services | New try by itself without network or after a crash | Tested; wake-up of the computer to be checked by hand |
 | Workspaces | Hours: outside them, silent and asleep | Tested |
 | Notifications | "Unread" list in the panel of the bell | Tested |
@@ -90,7 +91,7 @@ macOS and Windows are to be checked by hand.
 
 - Spotify cannot play music inside the app: it needs a copy protection that standard Electron does not have.
 - WeChat does not allow the web version for every account.
-- After a restart, services that are not on the screen and have no "Always awake" receive messages only at the periodic checks, or once opened.
+- After a restart, services open one at a time: with many of them, the messages of the last ones arrive some minutes later.
 
 ## Next
 
