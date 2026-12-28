@@ -5,6 +5,8 @@ What changes for who uses the app. Versions are numbered as in
 
 ## [Unreleased]
 
+## [0.12.1] - 2026-12-28
+
 ### Added
 - While offline pages are being saved, the space that they already take is shown beside their number.
 
