@@ -5,6 +5,8 @@ What changes for who uses the app. Versions are numbered as in
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-12-28
+
 ### Added
 - The button Ask, beside Home in the bar, writes a question for your two assistants from any page. Under it you choose which two services get it, or only one, and the choice is kept.
 
@@ -14,7 +16,7 @@ What changes for who uses the app. Versions are numbered as in
 - When a question does not reach a service, you are told why.
 
 ### Fixed
-- A question no longer gets lost in pages that go on loading, that draw their text box again, or whose service was saved with other addresses. Tried only with local pages.
+- A question gets lost less easily in pages that go on loading, that draw their text box again, or whose service was saved with other addresses. Tried only with local pages.
 - The border of the chosen service in that list is no longer cut.
 
 ## [0.14.0] - 2026-12-28
