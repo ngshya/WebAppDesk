@@ -13,6 +13,8 @@ const MAX_BYTES = 500_000;
 const KEEP_MS = 7 * 24 * 3_600_000;
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47]);
 
+/** The site chooses this text and it goes into a script: only a plain name is accepted, whole. */
+const ICON_TYPE = /^(?:image\/[a-z0-9.+-]{1,60}|application\/octet-stream)$/i;
 /** Runs a script beside the page of a service, where the site cannot see it. */
 export type RunBeside = (code: string) => Promise<unknown>;
 
@@ -55,8 +57,8 @@ export class Icons {
   async fetchSite(serviceId: string, page: string, declared: readonly string[], own: Session, run: RunBeside): Promise<boolean> {
     for (const address of iconCandidates(page, declared)) {
       const answer = await own.fetch(address, { credentials: 'omit', signal: AbortSignal.timeout(8000) }).catch(() => null);
-      const type = answer?.headers.get('content-type')?.split(';')[0] ?? '';
-      if (!answer?.ok || Number(answer.headers.get('content-length') ?? 0) > MAX_BYTES || !/^(image\/|application\/octet-stream)/.test(type)) {
+      const type = answer?.headers.get('content-type')?.split(';')[0]!.trim() ?? '';
+      if (!answer?.ok || Number(answer.headers.get('content-length') ?? 0) > MAX_BYTES || !ICON_TYPE.test(type)) {
         await answer?.body?.cancel().catch(() => undefined);
         continue;
       }
@@ -107,10 +109,10 @@ async function readAtMost(answer: Response, max: number): Promise<Buffer | null>
   return Buffer.concat(parts);
 }
 
-/** Script that draws a picture in a small square and returns it as PNG. */
+/** Script that draws a picture in a small square and returns it as PNG. Neither text can close its quotes: see `ICON_TYPE`. */
 function redraw(base64: string, type: string): string {
   return `(async () => {
-    const blob = new Blob([Uint8Array.from(atob(${JSON.stringify(base64)}), (c) => c.charCodeAt(0))], { type: ${JSON.stringify(type)} });
+    const blob = new Blob([Uint8Array.from(atob('${base64}'), (c) => c.charCodeAt(0))], { type: '${type}' });
     const viaImage = () => new Promise((done, fail) => {
       const image = new Image();
       image.onload = () => done(image);

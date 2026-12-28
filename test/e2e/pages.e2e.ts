@@ -248,7 +248,9 @@ function busySite(): { open: Set<string>; asked: string[]; server: Server } {
       open.add(path);
       const timer = setInterval(() => response.write('x'), 100);
       response.on('close', () => { clearInterval(timer); open.delete(path); });
-      return void response.writeHead(200, { 'content-type': 'text/plain' }).write('x');
+      // Without `nosniff` the browser waits for more text before it believes the type.
+      const headers = path === '/stream-file' ? { 'content-disposition': 'attachment; filename="endless.bin"', 'x-content-type-options': 'nosniff' } : {};
+      return void response.writeHead(200, { 'content-type': 'text/plain', ...headers }).write('x');
     }
     if (path === '/busy-worker.js') {
       response.setHeader('content-type', 'text/javascript');
@@ -278,11 +280,19 @@ test('network off: every connection ends, also those of the workers, and none is
   await call('addService', { name: 'Busy', code: 'BU', workspaceId: 'w', startUrl: `${base}/`, keep: [`${new URL(base).host}/*`], auth: [] });
   await open('Busy');
   await until(async () => [...busy.open].sort(), (list) => list.length === 4, 'four connections');
+  await inPage(base, `location.href = '/stream-file'`);
+  await until(state, (value) => value.downloads[0]?.name === 'endless.bin' && value.downloads[0].state === 'running', 'a download');
   const id = (await state()).config.services.find((item) => item.name === 'Busy')!.id;
+
+  await call('detach', id);
+  const windows = (): Promise<number> => app.evaluate(({ BaseWindow }) => BaseWindow.getAllWindows().length);
+  const before = await windows();
 
   await ui.getByRole('button', { name: 'Cut the network' }).click();
   await until(async () => [...busy.open], (list) => list.length === 0, 'no connection');
   await until(state, (value) => value.config.settings.networkOff && Object.values(value.status).every((item) => !item.opened), 'no page');
+  assert.equal((await state()).downloads[0]!.state, 'cancelled');
+  assert.equal(await windows(), before - 1, 'its own window is closed too');
   busy.asked.length = 0;
   // Everything that opens a page or asks something to a site.
   await call('select', id);

@@ -25,7 +25,8 @@ export const allowedProxy = (chosen: ProxyConfig): ProxyConfig => (isCut ? NOWHE
 /** From now on the switch acts on this session too. Whoever sets its proxy must ask `allowedProxy`. */
 export function watchSession(own: Session): void {
   watched.add(own);
-  refuse(own);
+  // While the network is on, the requests of the sites are not touched at all.
+  if (isCut) refuse(own);
 }
 /** For a session that is used only once. */
 export function forgetSession(own: Session): void {
