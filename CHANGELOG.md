@@ -12,6 +12,7 @@ What changes for who uses the app. Versions are numbered as in
 ### Fixed
 - A service that you open while the app is about to put it to sleep no longer goes to sleep in front of you.
 - Writing in Chinese or Japanese, the Enter that ends a word no longer sends the question or opens a service.
+- Checking certificates no longer leaves memory in use: about 650 KB each time, until the app was closed.
 - With a full disk the right PIN opens the app again, and a PIN that cannot be saved is not accepted.
 - Deleting a workspace no longer brings back settings changed while its question was open. If the app locks in the meantime, nothing is deleted.
 - "Forgot PIN" also empties the list of the downloads. The files stay.
