@@ -418,6 +418,13 @@ function assistants(): { asked: string[]; server: Server } {
     if (request.url === '/one') return void response.end(`<title>One</title><script>setTimeout(() => { const box = document.createElement('textarea'); box.onkeydown = (event) => (${send})(event, box.value); document.body.append(box); }, 700);</script>`);
     if (request.url === '/two') return void response.end(`<title>Two</title><input type="search"><div id="box" contenteditable="true" style="width:300px;height:60px"></div><script>const box = document.getElementById('box'); box.onkeydown = (event) => (${send})(event, box.innerText);</script>`);
     if (request.url === '/warning') return void response.end('<title>Warning</title><textarea></textarea><div role="dialog" aria-modal="true">Take care</div>');
+    // As the editors of real sites: the hint is an element, and the box is drawn anew after a while. The page never ends loading.
+    if (request.url === '/slow') {
+      return void response.write(`<title>Slow</title><div id="place"></div><script>const send = ${send};
+        const put = () => { place.innerHTML = '<div contenteditable="true" style="width:300px;height:60px"><p data-placeholder="How can I help?">How can I help?</p></div>'; const box = place.firstChild;
+          box.addEventListener('beforeinput', (event) => { event.preventDefault(); box.textContent = (box.querySelector('p') ? '' : box.textContent) + (event.data ?? ''); }); box.onkeydown = (event) => send(event, box.innerText); };
+        put(); setInterval(() => { if (document.activeElement === document.body) return; if (!window.again) { window.again = true; setTimeout(put, 900); } }, 50);</script>`);
+    }
     if (request.url === '/draft') return void response.end('<title>Draft</title><textarea>not finished</textarea>');
     response.writeHead(404).end();
   });
@@ -458,7 +465,7 @@ test('a question from Home goes to two services side by side, once', { timeout: 
   await call('goHome');
   await ask('Second question');
   await until(() => inPage(`${base}/one`, 'document.querySelector("textarea")?.value ?? ""'), (text) => text === 'Second question', 'written');
-  await until(() => ui.locator('#notice').textContent(), (text) => text === 'Not asked to Draft. The question is copied: paste it there.', 'told', 30_000);
+  await until(() => ui.locator('#notice').textContent(), (text) => text === 'There is already a text in Draft. The question is copied: paste it there.', 'told', 30_000);
   assert.equal(await inPage(`${base}/draft`, 'document.querySelector("textarea").value'), 'not finished');
   assert.equal(await app.evaluate(({ clipboard }) => clipboard.readText()), 'Second question');
   assert.deepEqual(asked, []);
@@ -469,7 +476,7 @@ test('a question from Home goes to two services side by side, once', { timeout: 
   await open('Site work');
   await ui.getByRole('button', { name: 'Ask', exact: true }).click();
   await ui.getByPlaceholder('Ask One and Two').fill('Site');
-  assert.equal(await ui.getByRole('option').count(), 1);
+  assert.equal(await ui.locator('#switch-list').getByRole('option').count(), 1);
   await ui.keyboard.press('Enter');
   await until(async () => [...asked].sort(), (list) => list.length === 2, 'asked from the bar');
   assert.deepEqual([...asked].sort(), ['/one Site', '/two Site']);
@@ -511,4 +518,36 @@ test('on Home a service is opened from the list under the field', async () => {
   await until(state, (value) => value.config.activeServiceId === 'sp', 'opened');
   await call('goHome');
   assert.equal(await field.inputValue(), '');
+});
+
+test('who gets the question is chosen under it and kept, and one button leaves the split view', { timeout: 90_000 }, async () => {
+  const { asked, server } = assistants();
+  const base = `http://localhost:${await listen(server)}`;
+  const ids: Record<string, string> = {};
+  for (const [name, path, keep] of [['One', 'one', '/*'], ['Two', 'two', '/*'], ['Slow', 'slow', '/elsewhere/*']]) {
+    await call('addService', { name, code: name!.slice(0, 2), workspaceId: 'w', startUrl: `${base}/${path}`, keep: [new URL(base).host + keep], auth: [] });
+    ids[name!] = (await state()).config.services.find((item) => item.name === name)!.id;
+    await call('updateService', ids[name!], { messages: false });
+  }
+  await call('updateSettings', { ask: { left: ids.One, right: ids.Two, send: true } });
+  await ui.getByRole('button', { name: 'Ask', exact: true }).click();
+  await ui.locator('#ask-who').getByRole('combobox', { name: 'Left' }).selectOption({ label: 'Slow (Work)' });
+  await ui.getByPlaceholder('Ask Slow and Two').fill('Third question');
+  await ui.keyboard.press('Enter');
+  await until(async () => [...asked].sort(), (list) => list.length === 2, 'asked', 30_000);
+  assert.deepEqual([...asked].sort(), ['/slow Third question', '/two Third question']);
+  assert.deepEqual((await state()).config.settings.ask, { left: ids.Slow, right: ids.Two, send: true });
+
+  await ui.locator('header').getByRole('button', { name: 'Close split view' }).click();
+  await until(state, (value) => value.config.split === null, 'one page');
+
+  // Only one.
+  asked.length = 0;
+  await ui.getByRole('button', { name: 'Ask', exact: true }).click();
+  await ui.locator('#ask-who').getByRole('combobox', { name: 'Left' }).selectOption({ label: 'One (Work)' });
+  await ui.locator('#ask-who').getByRole('combobox', { name: 'Right' }).selectOption({ label: 'Only one service' });
+  await ui.getByPlaceholder('Ask One', { exact: true }).fill('Alone');
+  await ui.keyboard.press('Enter');
+  await until(async () => asked, (list) => list.length === 1, 'asked one');
+  assert.deepEqual([asked, (await state()).config.split], [['/one Alone'], null]);
 });

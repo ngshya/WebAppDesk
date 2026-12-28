@@ -1,11 +1,11 @@
 /** The box that finds a service while the user writes, or takes a question for two of them. */
-import { askTargets, readQuestion } from '../core/ask.js';
+import { askTargets, canBeAsked, readQuestion } from '../core/ask.js';
 import { hasFavorite } from '../core/favorites.js';
 import { locale, t } from '../core/i18n.js';
 import { isOnScreen } from '../core/split.js';
 import { activeService, code, desk, icon, services, state, workspaceOf } from './context.js';
 import { openDialog } from './dialogs.js';
-import { find, make } from './dom.js';
+import { choice, find, make } from './dom.js';
 import { close as closeReader } from './offline-reader.js';
 
 /** What the choice is for: to open it, to put it beside the service in use, to keep it on Home, or only to write a question. */
@@ -85,6 +85,30 @@ function listen(box: Box, show: () => void): void {
 const dialogBox: Box = { text: find('#switch-text'), list: find('#switch-list'), purpose: () => dialogPurpose, choice: 0, close: () => find<HTMLDialogElement>('#switch-dialog').close() };
 listen(dialogBox, () => draw(dialogBox));
 
+/** Who gets the question: already chosen, and changed here when needed. It is the choice of the settings. */
+function drawWho(): void {
+  const who = find('#ask-who');
+  who.hidden = dialogPurpose !== 'ask';
+  if (who.hidden) return who.replaceChildren();
+  const names = state.config.services.filter(canBeAsked).map((service): [string, string] => [service.id, `${service.name} (${workspaceOf(service)?.name ?? ''})`]);
+  const [left, right] = askTargets(state.config);
+  const save = async (): Promise<void> => {
+    // The same service twice is asked once.
+    await desk.updateSettings({ ask: { ...state.config.settings.ask, left: first.value, right: second.value || first.value } });
+    dialogBox.text.focus();
+  };
+  const first = choice(t('Left'), names, left?.id ?? '', save);
+  const second = choice(t('Right'), [...names, ['', t('Only one service')]], right?.id ?? '', save);
+  who.replaceChildren(make('label', '', t('Left'), first), make('label', '', t('Right'), second));
+}
+
+/** The names of who is asked follow the choice. */
+export function followWho(): void {
+  if (dialogPurpose !== 'ask' || !find<HTMLDialogElement>('#switch-dialog').open) return;
+  dialogBox.text.placeholder = askLabel();
+  draw(dialogBox);
+}
+
 /** On Home the list opens under its own field: nothing has to cover the page. */
 const homeBox: Box = { text: find('#home-text'), list: find('#home-list'), purpose: () => 'open', choice: 0, close: () => closeHomeList() };
 function showHomeList(): void {
@@ -119,6 +143,7 @@ export function openSwitch(wanted: Purpose = 'open'): void {
   text.value = '';
   text.placeholder = { open: isAsking('open') ? t('Service, workspace or question') : t('Service or workspace'), beside: t('Service to open beside this one'), favorite: t('Service to keep on Home'), ask: askLabel() }[dialogPurpose];
   dialogBox.choice = 0;
+  drawWho();
   openDialog('#switch-dialog');
   draw(dialogBox);
 }

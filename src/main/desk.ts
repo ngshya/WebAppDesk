@@ -12,7 +12,7 @@ import { hasFavorite, moveFavorite, removeFavorite, toggleFavorite } from '../co
 import { pageBounds, TITLE_BAR_HEIGHT, type Bounds } from '../core/layout.js';
 import { RateLimiter } from '../core/limiter.js';
 import { decideNavigation, isSiteOf, matchesAny } from '../core/links.js';
-import { language, loadLanguage, locale, resolveLanguage, t } from '../core/i18n.js';
+import { language, loadLanguage, resolveLanguage, t } from '../core/i18n.js';
 import type { AppState, Command, Config, Favorite, Result, Service } from '../core/model.js';
 import { allowsUnread, isQuiet } from '../core/notifications.js';
 import { mayUpdate } from '../core/offline.js';
@@ -418,14 +418,22 @@ export class Desk {
     this.#show({ ...this.#config, activeServiceId: left!.id, split: null }, left!.id);
     if (right) this.openBeside(right.id, 'right');
     const { send } = this.#config.settings.ask;
-    const written = await Promise.all(targets.map(async (service) => {
+    const outcomes = await Promise.all(targets.map(async (service) => {
       const page = this.#views.get(service.id);
-      return page !== undefined && askPage(page, newChatOf(service), question, send, () => this.#views.get(service.id) === page && !this.covered && !this.networkOff);
+      return page ? askPage(page, newChatOf(service), question, send, () => this.#views.get(service.id) === page && !this.covered && !this.networkOff) : 'page';
     }));
-    const missing = targets.filter((_service, index) => !written[index]).map((service) => service.name);
+    const missing = targets.flatMap(({ name }, index) => {
+      const outcome = outcomes[index]!;
+      if (outcome === 'done') return [];
+      return {
+        page: t('{name} did not open a new chat.', { name }), window: t('{name} shows a window of its own: look at it first.', { name }),
+        box: t('No box to write in was found in {name}.', { name }), text: t('There is already a text in {name}.', { name }),
+        write: t('{name} did not take the text.', { name }),
+      }[outcome];
+    });
     if (missing.length === 0) return { ok: true };
     void clipboard.writeText(question);
-    return { ok: false, error: t('Not asked to {names}. The question is copied: paste it there.', { names: new Intl.ListFormat(locale()).format(missing) }) };
+    return { ok: false, error: [...missing, t('The question is copied: paste it there.')].join(' ') };
   }
 
   isOnScreen(serviceId: string): boolean { return isOnScreen(this.#config, serviceId); }

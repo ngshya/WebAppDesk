@@ -80,7 +80,7 @@
       <button type="button" id="find-close">Close</button>
     </form>
     <button id="certificate"></button>
-    <button class="icon" id="split"><svg><use href="#i-split"/></svg></button>
+    <button class="icon" id="split"><svg><use href="#i-split"/></svg><span></span></button>
     <button id="more" aria-haspopup="menu">More</button>
   </header>
 
@@ -222,6 +222,7 @@
 
   <dialog id="switch-dialog" aria-label="Switch to">
     <input id="switch-text" role="combobox" aria-expanded="true" aria-controls="switch-list" aria-label="Service or workspace" placeholder="Service or workspace" autocomplete="off">
+    <div id="ask-who" hidden></div>
     <div id="switch-list" class="choices" role="listbox" aria-label="Services"></div>
     <p class="error" role="alert"></p>
     <button data-close hidden>Close</button>

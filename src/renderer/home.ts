@@ -4,7 +4,7 @@ import { openUntil } from '../core/schedule.js';
 import { code, desk, icon, serviceById, services, size, state, whenChanged, workspaceOf } from './context.js';
 import { button, find, make } from './dom.js';
 import { closeFind } from './pages.js';
-import { askLabel, canAsk, closeHomeList, openSwitch } from './switcher.js';
+import { askLabel, canAsk, closeHomeList, followWho, openSwitch } from './switcher.js';
 
 const homePage = find('#home-page');
 const modifier = (): string => (state.platform === 'darwin' ? 'Cmd' : 'Ctrl');
@@ -23,6 +23,7 @@ export function drawHome(): void {
   const askButton = find('#ask');
   askButton.hidden = !canAsk();
   askButton.title = askLabel();
+  whenChanged('ask-who', [config.settings.ask, config.services], followWho);
   if (!isHome) return closeHomeList();
 
   const now = new Date();

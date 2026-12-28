@@ -33,6 +33,9 @@ export function drawToolbar(): void {
   split.title = state.config.split ? t('Close split view') : t('Split view: another service beside this one');
   split.setAttribute('aria-label', state.config.split ? t('Close split view') : t('Split view'));
   split.hidden = !service;
+  // While two pages are open, a button with words: the way out must be seen at once.
+  split.classList.toggle('exit', Boolean(state.config.split));
+  find('span', split).textContent = state.config.split ? t('Close split view') : '';
 
   const { matches = 0, current = 0 } = state.find ?? {};
   find('#find-count').textContent = state.find ? t('{current} of {matches}', { current, matches }) : '';

@@ -131,13 +131,15 @@ header :is(button, input, form) { app-region: no-drag; }
 header > button:not(.icon), #find button { background: none; border-color: transparent; padding: 4px 10px; }
 header > button:not(.icon):hover:not(:disabled), #find button:hover { background: var(--nav-hover); border-color: transparent; }
 .icon svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+#split.exit { width: auto; display: flex; align-items: center; gap: 6px; padding: 4px 10px; border-color: var(--nav-muted); }
+#split[hidden] { display: none; }
 #place { flex: 1; min-width: 60px; display: flex; align-items: center; gap: 2px; }
 #address { flex: 1; min-width: 0; border-color: transparent; background: none; color: var(--nav-ink); padding: 3px 6px; text-overflow: ellipsis; }
 #certificate { max-width: 230px; overflow: hidden; text-overflow: ellipsis; flex-shrink: 1; }
 header #certificate.warn { background: var(--warn-bg); border-color: var(--warn); color: var(--warn); font-weight: 600; }
 header #certificate.bad { background: var(--bad-bg); border-color: var(--bad); color: var(--bad); font-weight: 600; }
 /* Hidden, only the name stays, with a warning about the connection if there is one. */
-body:not([data-address]) header :is(#home, #reload, #place, #split, #more, #certificate:not(.warn, .bad)) { display: none; }
+body:not([data-address]) header :is(#home, #reload, #place, #split:not(.exit), #more, #certificate:not(.warn, .bad)) { display: none; }
 body:not([data-address]) #title { flex: 1; max-width: none; }
 #find { display: flex; gap: 6px; align-items: center; min-width: 0; }
 #find input { width: 170px; min-width: 60px; }
@@ -253,6 +255,8 @@ dd { margin: 0; overflow-wrap: anywhere; }
 .item.star { background: var(--warn-bg); }
 .choices { max-height: 50vh; overflow-y: auto; display: grid; gap: 2px; }
 #switch-list { margin-top: 10px; }
+#ask-who { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 10px; }
+#ask-who[hidden] { display: none; }
 .choices [role=option] { display: flex; gap: 10px; align-items: center; padding: 6px 8px; border-radius: 8px; cursor: pointer; }
 .choices .question { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .choices [role=option] > span:not(.hint) { flex: none; max-width: 100%; }
