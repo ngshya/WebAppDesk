@@ -44,6 +44,7 @@ macOS and Windows are to be checked by hand.
 | Notifications | A click opens the service and the chat | Not tested |
 | Notifications | Test button, and a warning when the system refuses them | Tested with a simulated refusal; to be checked on a Mac |
 | Notifications | Do not disturb, with a duration | Tested |
+| Notifications | A dot on the icon in the system bar when something is unread, with the count under the pointer | What the icon is asked to show is tested; not seen on a real Mac or Windows |
 | Notifications | Unread count from the icon number or the title | Tested; on Telegram only with a count made by hand |
 | Privacy | Privacy mode from the bar, the menu, the system bar and a global shortcut | Button tested, the others not |
 | Privacy | PIN, lock after a time without use, fingerprint on macOS | PIN tested, timer and fingerprint not |
@@ -70,6 +71,7 @@ macOS and Windows are to be checked by hand.
 | Look | 13 palettes and free colors, separate for light, dark and black | Tested |
 | Sound | A service that plays sound is never put to sleep by the app | Tested with real sound |
 | Sound | Mute everything from the settings, or one service | Tested through do not disturb |
+| Network | One switch closes every page and refuses every connection, also of background workers and after a restart; the offline copies can be read | Tested with a local site that keeps connections open, a download and a separate window; a real call not |
 | Calls | Microphone, camera and screen sharing on request | Refusals tested, and sharing a screen of a local site on Linux and Windows; real calls not |
 | Installation | `npm run install:mac` puts a local build in Applications, or in that of the home without administrator rights | Installed and opened by the checks on GitHub; a Mac with the rules of a company, only by hand |
 

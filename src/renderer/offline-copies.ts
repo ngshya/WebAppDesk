@@ -24,7 +24,11 @@ export function progressBar(rule: OfflineRule): HTMLElement[] {
 
 export const updateButton = (rule: OfflineRule): HTMLButtonElement => {
   const { run } = state.offline;
-  if (run?.ruleId !== rule.id) return button(t('Update now'), () => desk.updateOffline(rule.id));
+  if (run?.ruleId !== rule.id) {
+    const update = button(t('Update now'), () => desk.updateOffline(rule.id));
+    update.disabled = state.config.settings.networkOff;
+    return update;
+  }
   return run.waiting ? button(t('Go on now'), () => desk.updateOffline(rule.id)) : button(t('Stop'), () => desk.stopOffline());
 };
 

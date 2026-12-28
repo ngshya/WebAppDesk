@@ -3,6 +3,7 @@ import { net, session, type Session } from 'electron';
 import { describeCertificate } from '../core/certificates.js';
 import type { CertificateInfo } from '../core/model.js';
 import type { ProxyConfig } from '../core/proxy.js';
+import { allowedProxy, forgetSession, isNetworkCut, watchSession } from './network-switch.js';
 
 const TIMEOUT_MS = 10_000;
 /** Lets Chromium decide. This app never makes a refused certificate acceptable. */
@@ -25,11 +26,13 @@ interface Options { address: string; userAgent: string; proxy: ProxyConfig; find
  * @returns The details, or null when no answer arrived.
  */
 export async function checkCertificate({ address, userAgent, proxy, findLogin }: Options): Promise<CertificateInfo | null> {
+  if (isNetworkCut()) return null;
   const { hostname, origin } = new URL(address);
   // Without the "persist:" prefix the session lives only in memory.
   const temporary = session.fromPartition(`certificate-check-${++counter}`);
+  watchSession(temporary);
   temporary.setUserAgent(userAgent);
-  await temporary.setProxy(proxy);
+  await temporary.setProxy(allowedProxy(proxy));
 
   let info: CertificateInfo | null = null;
   temporary.setCertificateVerifyProc((request, callback) => {
@@ -40,6 +43,7 @@ export async function checkCertificate({ address, userAgent, proxy, findLogin }:
   await knock(temporary, origin, findLogin);
   // Only now: closing earlier would abort a request that is still ending.
   await temporary.closeAllConnections();
+  forgetSession(temporary);
   return info;
 }
 

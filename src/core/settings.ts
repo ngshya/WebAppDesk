@@ -34,6 +34,7 @@ export function defaultSettings(): Settings {
     askDownload: false,
     startWith: 'home',
     quietUntil: null,
+    networkOff: false,
     memoryLimit: 1536,
     graceAfter: 10,
     offline: defaultOfflineSettings(),
@@ -107,6 +108,7 @@ export function parseSettings(value: unknown): Settings {
     askDownload: readBoolean(value.askDownload, base.askDownload),
     startWith: readChoice(value.startWith, ['home', 'last'], base.startWith),
     quietUntil: typeof value.quietUntil === 'number' && value.quietUntil >= 0 ? value.quietUntil : null,
+    networkOff: readBoolean(value.networkOff, base.networkOff),
     // Below 512 MB not even one service would stay open.
     memoryLimit: value.memoryLimit === 0 ? 0 : readNumber(value.memoryLimit, 512, 1_000_000, base.memoryLimit),
     graceAfter: readNumber(value.graceAfter, 5, 120, base.graceAfter),

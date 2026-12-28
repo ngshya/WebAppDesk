@@ -55,6 +55,10 @@ export class Downloads {
     this.onChange();
   }
 
+  cancelAll(): void {
+    for (const { item } of [...this.#entries]) item?.cancel();
+  }
+
   act(id: number, action: string): void {
     const entry = this.#entries.find((item) => item.info.id === id);
     if (!entry) return;

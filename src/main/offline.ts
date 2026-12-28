@@ -16,6 +16,7 @@ import {
 } from '../core/offline.js';
 import { isId, isRecord } from '../core/read.js';
 import { UI_ORIGIN } from '../core/ui-files.js';
+import { isNetworkCut } from './network-switch.js';
 import { Camera, CameraError, type Capture } from './offline-camera.js';
 
 /** Failures in a row after which it is the network, or the site, and not the page. */
@@ -135,7 +136,7 @@ export class Offline {
 
   /** Starts the update of a rule that is late, when nobody uses the app. Called from time to time. */
   tick(): void {
-    if (this.#run || !this.hooks.mayUpdate() || !net.isOnline()) return;
+    if (this.#run || isNetworkCut() || !this.hooks.mayUpdate() || !net.isOnline()) return;
     const rule = this.hooks.rules().find((item) => isDue(item, this.#editions.get(item.id)?.[0]?.at ?? 0, this.#notBefore.get(item.id) ?? 0, Date.now()));
     if (rule) void this.update(rule.id, false);
   }
@@ -162,14 +163,20 @@ export class Offline {
     await this.#ended;
   }
 
-  close(): void {
-    this.#closed = true;
+  /** Leaves the sites, also for a preview. */
+  leave(): void {
     this.stop();
     this.#preview?.abort();
   }
 
+  close(): void {
+    this.#closed = true;
+    this.leave();
+  }
+
   /** Makes a new edition. The old ones stay until it is ready. */
   async update(ruleId: string, byHand: boolean): Promise<void> {
+    if (isNetworkCut()) return;
     const rule = this.hooks.rules().find((item) => item.id === ruleId);
     if (!rule || this.#closed) return;
     if (this.#run) {
@@ -370,6 +377,7 @@ export class Offline {
 
   /** Shows how the first page would be saved. */
   async preview(rule: OfflineRule): Promise<OfflinePreview> {
+    if (isNetworkCut()) return { error: t('The network is off'), links: 0, pictures: [] };
     this.#preview?.abort();
     const own = this.#preview = new AbortController();
     const { session, userAgent } = await this.hooks.open(rule);

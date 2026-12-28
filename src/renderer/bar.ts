@@ -199,6 +199,10 @@ export function drawBar(): void {
   // Do not disturb covers sound too: this one appears only when chosen in the settings.
   mute.hidden = !muted;
   mute.setAttribute('aria-pressed', 'true');
+  const { networkOff } = config.settings;
+  find('#cut').setAttribute('aria-pressed', String(networkOff));
+  find('#cut').title = networkOff ? t('The network is off. Click to turn it back on') : t('Cut the network: closes every page and stops every connection');
+  find('#network-off').hidden = !networkOff;
   const quiet = find('#quiet');
   const { quietUntil } = config.settings;
   quiet.setAttribute('aria-pressed', String(state.quiet));

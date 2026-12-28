@@ -68,7 +68,7 @@ export function drawMessage(pane: HTMLElement, service: Service | undefined): vo
   const error = status?.error;
   // The last view is asked for only when it is needed: it is a whole picture.
   const wanted = service && (status?.hibernated || status?.waking) && !error ? service.id : null;
-  const { blurLastView } = state.config.settings;
+  const { blurLastView, networkOff } = state.config.settings;
   whenChanged(`last-view-${index}`, [wanted, blurLastView], () => {
     const image = find<HTMLImageElement>('.last-view', pane);
     image.hidden = true;
@@ -89,6 +89,7 @@ export function drawMessage(pane: HTMLElement, service: Service | undefined): vo
   // Without a service there is the Home page, drawn apart.
   if (isNew) [title, text] = [t('Welcome to WebAppDesk'), t('Put your chats, mail and tools in one window. Start with the services that you use.')];
   else if (!service) title = '';
+  else if (networkOff) [title, text] = [t('The network is off'), t('{name} is closed until you turn it back on. The offline copies can be read.', { name: service.name })];
   else if (error) [title, text] = [t('{name} is not available', { name: service.name }), error];
   else if (status?.detached) [title, text] = [t('{name} is in its own window', { name: service.name }), ''];
   else if (status?.hibernated) [title, text] = [t('{name} is hibernated', { name: service.name }), t('It uses no memory and receives no messages.')];
@@ -101,10 +102,10 @@ export function drawMessage(pane: HTMLElement, service: Service | undefined): vo
   find('p', box).textContent = text;
   find('.choose', box).hidden = !isNew;
   const again = find('.retry', box);
-  again.hidden = !error && !status?.hibernated;
-  again.textContent = error ? t('Try again') : t('Wake up');
+  again.hidden = !error && !status?.hibernated && !(networkOff && service);
+  again.textContent = networkOff ? t('Turn on the network') : error ? t('Try again') : t('Wake up');
   find('.bring-back', box).hidden = !status?.detached;
-  const copy = service && error ? newestCopy(state, service.id) : null;
+  const copy = service && (error || networkOff) ? newestCopy(state, service.id) : null;
   const read = find('.offline-copy', box);
   read.hidden = !copy;
   read.textContent = copy ? t('Read the copy of {date}', { date: whenSaved(copy.edition.at) }) : '';
@@ -115,6 +116,7 @@ for (const [index, pane] of panes.entries()) {
   const retry = async (): Promise<void> => {
     const service = onScreen()[index];
     if (!service) return;
+    if (state.config.settings.networkOff) return desk.setNetworkOff(false);
     const isAsleep = state.status[service.id]?.hibernated;
     // The action concerns the service in use: this one, from now on.
     if (isAsleep || service.id !== state.config.activeServiceId) await desk.select(service.id);

@@ -12,3 +12,4 @@ What is shown, held back and counted. How to write one: [DECISIONS.md](../DECISI
 | 50 | 2026-12-26 | Do not disturb replaces "Mute all" in the bar | One button for notifications and sound. It comes before every rule and never touches a call. Sound alone is still in the settings |
 | 65 | 2026-12-26 | The answer of the system to each notification is read and shown | macOS refuses those of apps that are not signed or not allowed, and says so only with an event. The list called them "shown" |
 | 74 | 2026-12-26 | "Unread" is a part of the panel of the bell | One place for what has arrived, and no other button |
+| 153 | 2026-12-28 | The icon in the system bar has a dot, not a number, when something is unread. Nothing in Privacy mode or when locked | Asked by the owner. A number cannot be read at 18 pixels: it is under the pointer. On macOS the dot has the color of the bar, because a colored icon would not follow it. `tray-unread.svg` is its source |

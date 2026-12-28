@@ -10,6 +10,7 @@ import type { ProxyConfig } from '../core/proxy.js';
 import { GOOGLE_SIGN_IN } from '../core/user-agent.js';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { allowedProxy, watchSession } from './network-switch.js';
 import { isCamera } from './offline-camera.js';
 import { USE_CHROMIUM_RESULT } from './certificate-check.js';
 
@@ -24,7 +25,7 @@ export interface WorkspaceSession {
 
 /** Changes the proxy and drops the connections made without it. */
 export function applyProxy(own: WorkspaceSession, proxy: ProxyConfig): void {
-  own.ready = own.session.setProxy(proxy).then(() => own.session.closeAllConnections());
+  own.ready = own.session.setProxy(allowedProxy(proxy)).then(() => own.session.closeAllConnections());
 }
 
 /** Turns the spell checker on or off. */
@@ -61,6 +62,7 @@ export function createWorkspaceSession(options: Options): WorkspaceSession {
   const own = session.fromPartition(`persist:workspace-${options.workspaceId}`);
   const certificates = new CertificateLog();
   const result: WorkspaceSession = { session: own, certificates, ready: Promise.resolve() };
+  watchSession(own);
   applyProxy(result, options.proxy);
   applySpellcheck(own, options.spellcheck);
   // Workers are apart from the pages: they need a script and a channel of their own.

@@ -15,9 +15,11 @@ const NAMES = new Set(['WebAppDesk', 'PIN', 'https://']);
 
 /** Texts between tags and in the attributes that are read by people. */
 function textsOfPage(): string[] {
-  const html = readFileSync('src/renderer/index.html', 'utf8').replace(/<!--.*?-->|<head>.*?<\/head>/gs, '');
+  const body = readFileSync('src/renderer/index.html', 'utf8').split('</head>')[1]!;
+  // Each part after the first begins with a comment.
+  const html = body.split('<!--').map((part, index) => (index === 0 ? part : part.slice(part.indexOf('-->') + 3))).join('\n');
   return [
-    ...html.replace(/<[^>]*>/g, '\n').split('\n').map((line) => line.trim()),
+    ...html.split(/<[^>]*>|\n/).map((line) => line.trim()),
     ...[...html.matchAll(/\b(?:title|aria-label|placeholder)="([^"]*)"/g)].map((match) => match[1]!),
   ].filter((text) => text && !NAMES.has(text));
 }

@@ -127,6 +127,8 @@ export interface Settings {
   spellcheck: { enabled: boolean; languages: string[] };
   /** Do not disturb: null is off, 0 is until it is turned off, otherwise the end time. */
   quietUntil: number | null;
+  /** The user has cut the network. It stays so after a restart. */
+  networkOff: boolean;
   /** Memory in MB above which the least used services sleep. 0 is no limit. */
   memoryLimit: number;
   /** Minutes in which a service just used is left alone, whatever the memory. */
@@ -380,6 +382,8 @@ export interface DeskActions {
   detach(serviceId: string): Promise<void>;
   attach(serviceId: string): Promise<void>;
   setPrivacy(on: boolean): Promise<void>;
+  /** Closes every page and refuses every connection, or asks and allows them again. */
+  setNetworkOff(off: boolean): Promise<void>;
   /** Opens the menu with the durations of do not disturb. */
   quietMenu(): Promise<void>;
   /** Opens the menu of the app, where the system has no place for it. */

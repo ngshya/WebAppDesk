@@ -33,6 +33,7 @@ import { Finder } from './finder.js';
 import { Icons } from './icons.js';
 import { readOpenAtLogin, setOpenAtLogin } from './login-item.js';
 import { Logins } from './logins.js';
+import { cutNetwork, endConnections, restoreNetwork } from './network-switch.js';
 import { Notices } from './notices.js';
 import { Offline } from './offline.js';
 import { OfflineRules } from './offline-rules.js';
@@ -112,9 +113,13 @@ export class Desk {
 
   /** Called when the menus must show another state. */
   onMenuChange: () => void = () => undefined;
+  /** Unread messages of all, for the icon in the system bar. Zero while the app is covered. */
+  onUnread: (count: number) => void = () => undefined;
 
   constructor(private readonly window: BrowserWindow, private readonly configPath: string, config: Config) {
     this.#config = config;
+    // Before any session is made.
+    if (this.networkOff) cutNetwork();
     this.fit = new WindowFit(window);
     this.browser = new BrowserPanel(window, {
       session: async () => (await this.#identity('')).session,
@@ -124,7 +129,7 @@ export class Desk {
         if (run && this.offlineRules.find(run.ruleId)?.serviceId === '') this.offline.stop();
         await this.#clearWorkspace(VISITOR);
       },
-      isCovered: () => this.covered,
+      isCovered: () => this.covered || this.networkOff,
       onPage: (contents) => this.#noteUse(contents),
       onChange: () => { this.#layout(); this.#publish(); },
     });
@@ -136,6 +141,7 @@ export class Desk {
       config: () => this.#config,
       resting: () => this.#resting,
       isCovered: () => this.covered,
+      isNetworkOff: () => this.networkOff,
       isOnScreen: (id) => this.isOnScreen(id),
       isApart: (id) => this.#windows.has(id),
       isInSight: () => !this.covered && !this.#panelOpen && !this.browser.isOpen && window.isVisible(),
@@ -196,6 +202,7 @@ export class Desk {
   get locked(): boolean { return this.#locked; }
   get hasPin(): boolean { return this.#pin.exists; }
   get quiet(): boolean { return isQuiet(this.#config.settings, Date.now()); }
+  get networkOff(): boolean { return this.#config.settings.networkOff; }
   get workspaces(): Config['workspaces'] { return this.#config.workspaces; }
   get settings(): Config['settings'] { return this.#config.settings; }
   get services(): readonly Service[] { return this.#config.services; }
@@ -259,8 +266,9 @@ export class Desk {
       const state = this.state();
       this.window.webContents.send('state', state);
       // The app icon shows the total, where the system supports it.
-      const unread = Object.values(state.status).reduce((total, item) => total + item.unread, 0);
-      app.setBadgeCount(this.covered ? 0 : unread);
+      const unread = this.covered ? 0 : Object.values(state.status).reduce((total, item) => total + item.unread, 0);
+      app.setBadgeCount(unread);
+      this.onUnread(unread);
     }, 40);
   };
 
@@ -308,7 +316,7 @@ export class Desk {
     const { activeServiceId, split } = this.#config;
     for (const id of split ? [split.left, split.right] : []) {
       const service = this.#service(id);
-      if (service && id !== activeServiceId) this.#open(service);
+      if (service && id !== activeServiceId && !this.networkOff) this.#open(service);
     }
     if (activeServiceId) this.select(activeServiceId);
     // The one on the screen comes first.
@@ -350,7 +358,7 @@ export class Desk {
 
   openOnline(ruleId: unknown, url: unknown): void {
     const rule = typeof ruleId === 'string' ? this.offlineRules.find(ruleId) : undefined;
-    if (!rule || typeof url !== 'string' || this.covered) return;
+    if (!rule || typeof url !== 'string' || this.covered || this.networkOff) return;
     const service = this.#service(rule.serviceId);
     // Here, where the copies are made: a question about privacy is answered for them too.
     if (!service) return void this.browser.open(url);
@@ -439,8 +447,8 @@ export class Desk {
     // Being checked at this very moment: it simply stays open.
     if (this.sleeper.checking === serviceId) this.sleeper.keepOpen(serviceId);
     // The page is created at the first click: unused services cost no memory.
-    if (!this.#views.has(serviceId)) this.#open(service);
-    this.#views.get(serviceId)!.touch();
+    if (!this.#views.has(serviceId) && !this.networkOff) this.#open(service);
+    this.#views.get(serviceId)?.touch();
     this.#apply({
       ...this.#config, activeServiceId: serviceId, split: next.split,
       services: service.used ? this.#config.services : this.#config.services.map((item) => (item === service ? { ...item, used: true } : item)),
@@ -643,7 +651,7 @@ export class Desk {
   /** Moves the page of a service to a window of its own. */
   detach(serviceId: string): void {
     const service = this.#service(serviceId);
-    if (!service || this.covered || this.#windows.has(serviceId)) return;
+    if (!service || this.covered || this.networkOff || this.#windows.has(serviceId)) return;
     if (!this.#views.has(serviceId)) this.select(serviceId);
     const page = this.#views.get(serviceId)!;
     const own = new BaseWindow({ width: 900, height: 720, minWidth: 360, minHeight: 320, title: service.name, autoHideMenuBar: true });
@@ -710,6 +718,54 @@ export class Desk {
     const online = net.isOnline();
     if (online && !this.#wasOnline) this.#retryAll();
     this.#wasOnline = online;
+  }
+
+  /**
+   * Cuts the network for the whole app, or asks and gives it back.
+   *
+   * Cutting never asks: who does it is in a hurry. First nothing new can go out,
+   * then the pages are closed, because only so what they have open ends for sure,
+   * calls included. The offline copies stay: they are files.
+   */
+  async setNetworkOff(off: boolean): Promise<void> {
+    if (off === this.networkOff) return;
+    if (!off) return this.#giveNetworkBack();
+    cutNetwork();
+    this.#applyNetwork(true);
+    this.offline.leave();
+    this.#downloads.cancelAll();
+    this.browser.close();
+    // The last view of what is on the screen, if it comes at once. The others have theirs.
+    const seen = this.covered || this.#panelOpen ? [] : [...this.#views].filter(([id, page]) => this.isOnScreen(id) && !page.status.waking);
+    await within(300, Promise.all(seen.map(([id, page]) => this.sleeper.picture(id, page))), undefined);
+    for (const id of [...this.#views.keys()]) this.sleeper.sleepNow(id);
+    this.stopFind();
+    this.#publish();
+    await endConnections();
+  }
+
+  async #giveNetworkBack(): Promise<void> {
+    if (this.#locked) return;
+    const { response } = await dialog.showMessageBox(this.window, {
+      type: 'question', message: t('Turn the network back on?'), detail: t('The services connect again.'),
+      buttons: [t('Turn on'), t('Cancel')], defaultId: 1, cancelId: 1,
+    });
+    // It may have been locked, or already turned on, in the meantime.
+    if (response !== 0 || !this.networkOff || this.#locked) return;
+    await restoreNetwork();
+    for (const [id, own] of this.#sessions) applyProxy(own, this.#proxy(id));
+    this.#applyNetwork(false);
+    const { split, activeServiceId } = this.#config;
+    for (const id of split ? [split.left, split.right] : []) {
+      const service = this.#service(id);
+      if (service && id !== activeServiceId) this.#open(service);
+    }
+    if (activeServiceId) this.select(activeServiceId);
+    void this.sleeper.openOwed();
+  }
+
+  #applyNetwork(networkOff: boolean): void {
+    this.#apply({ ...this.#config, settings: { ...this.#config.settings, networkOff } });
   }
 
   #retryAll(): void {
@@ -1025,7 +1081,8 @@ export class Desk {
 
   updateSettings(change: unknown): void {
     if (!isRecord(change)) return;
-    const settings = parseSettings({ ...this.#config.settings, ...change });
+    // The network has an action of its own, which also closes the pages.
+    const settings = parseSettings({ ...this.#config.settings, ...change, networkOff: this.networkOff });
     // Hours that no longer exist are removed from the services too.
     const free = <T extends { scheduleId: string | null }>(item: T): T =>
       (item.scheduleId && !settings.schedules.some((other) => other.id === item.scheduleId) ? { ...item, scheduleId: null } : item);
@@ -1092,7 +1149,8 @@ export class Desk {
     this.sleeper.forgetAll();
     this.notices.list = [];
     const lost = this.#config.offline.filter((rule) => !config.offline.some((other) => other.id === rule.id));
-    this.#apply({ ...config, window: this.#config.window });
+    // A backup must not give the network back.
+    this.#apply({ ...config, settings: { ...config.settings, networkOff: this.networkOff }, window: this.#config.window });
     for (const rule of lost) await this.offline.forget(rule.id);
     this.#refresh();
     this.#followLanguage();

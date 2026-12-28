@@ -87,6 +87,7 @@ function connectBridge(desk: Desk, window: BrowserWindow): void {
     detach: onService((id) => desk.detach(id)),
     attach: onService((id) => desk.attach(id)),
     setPrivacy: (on) => desk.setPrivacy(on === true),
+    setNetworkOff: (off) => desk.setNetworkOff(off === true),
     lock: () => desk.lock(),
     unlock: (pin) => desk.unlock(pin),
     unlockWithTouchId: () => desk.unlockWithTouchId(),
@@ -137,12 +138,17 @@ function connectBridge(desk: Desk, window: BrowserWindow): void {
   });
 }
 
+/** Picture for the system bar, with a dot when something is unread. */
+function trayImage(hasUnread: boolean): Electron.NativeImage {
+  // On macOS a name that ends in "Template" follows the color of the bar, so the dot has that color too.
+  const suffix = process.platform === 'darwin' ? 'Template' : '';
+  return nativeImage.createFromPath(join(ASSETS, `tray${hasUnread ? 'Unread' : ''}${suffix}.png`));
+}
+
 /** Icon in the system bar. Some Linux desktops do not have one. */
 function createTray(desk: Desk): Tray | null {
   try {
-    // On macOS a name that ends in "Template" follows the color of the bar.
-    const image = nativeImage.createFromPath(join(ASSETS, process.platform === 'darwin' ? 'trayTemplate.png' : 'tray.png'));
-    const tray = new Tray(image);
+    const tray = new Tray(trayImage(false));
     tray.on('double-click', () => desk.show());
     return tray;
   } catch {
@@ -182,10 +188,19 @@ async function createWindow(): Promise<Desk> {
 
   connectBridge(desk, window);
   const tray = createTray(desk);
+  let unread = 0;
+  const describeTray = (): void => tray?.setToolTip(desk.privacy ? t('WebAppDesk, Privacy mode is on') : unread > 0 ? t('WebAppDesk, {count} unread', { count: unread }) : 'WebAppDesk');
+  desk.onUnread = (count) => {
+    if (count === unread) return;
+    // Only when it changes: this arrives many times in a second.
+    if ((count > 0) !== (unread > 0)) tray?.setImage(trayImage(count > 0));
+    unread = count;
+    describeTray();
+  };
   const refreshMenus = (): void => {
     Menu.setApplicationMenu(buildMenu(desk));
     tray?.setContextMenu(buildTrayMenu(desk));
-    tray?.setToolTip(desk.privacy ? t('WebAppDesk, Privacy mode is on') : 'WebAppDesk');
+    describeTray();
     // Registering fails quietly when another app already uses the shortcut.
     const wanted = desk.settings.globalShortcut;
     if (wanted && !globalShortcut.isRegistered(PRIVACY_SHORTCUT)) globalShortcut.register(PRIVACY_SHORTCUT, () => desk.setPrivacy(!desk.privacy));

@@ -32,6 +32,8 @@ interface Host {
   /** Workspaces outside their hours. */
   resting: () => readonly string[];
   isCovered: () => boolean;
+  /** The user has cut the network: nothing may be opened. */
+  isNetworkOff: () => boolean;
   isOnScreen: (serviceId: string) => boolean;
   /** In a window of its own. */
   isApart: (serviceId: string) => boolean;
@@ -131,6 +133,21 @@ export class Sleeper {
     this.host.onChange();
   }
 
+  /** Puts to sleep at once, without a new picture. The network has been cut: the services come back with it. */
+  sleepNow(serviceId: string): void {
+    const page = this.host.views.get(serviceId);
+    if (!page) return;
+    const { url, unread } = page.status;
+    const isCheck = this.checking === serviceId;
+    const last = this.lastViews.get(serviceId);
+    // While it was only being checked, the address and the count from before are the right ones.
+    if (!isCheck) this.lastViews.set(serviceId, { image: last?.image ?? null, url, length: last?.length ?? 0 });
+    const before = this.asleep.get(serviceId);
+    this.host.close(serviceId);
+    this.asleep.set(serviceId, isCheck && before ? before : { at: Date.now(), unread });
+    if (page.service.awakeOnBattery) this.#owed.add(serviceId);
+  }
+
   /** Puts to sleep all but the open one, those with sound and those with unsent text. */
   async hibernateOthers(): Promise<void> {
     for (const [id, page] of [...this.host.views]) {
@@ -188,7 +205,7 @@ export class Sleeper {
    */
   async openOwed(): Promise<void> {
     for (const id of new Set([...this.#owed, ...this.#toStart])) {
-      if (this.checking || this.host.energy.saving === 'low' || this.host.window.isDestroyed()) return;
+      if (this.checking || this.host.isNetworkOff() || this.host.energy.saving === 'low' || this.host.window.isDestroyed()) return;
       const service = this.#service(id);
       if (!service?.awakeOnBattery || this.host.views.has(id)) this.#owed.delete(id);
       // Opened by the user, or already checked.
@@ -206,7 +223,7 @@ export class Sleeper {
           continue;
         }
         // The user did something while the memory was measured.
-        if (this.checking || this.host.views.has(id) || !this.#service(id)) continue;
+        if (this.checking || this.host.isNetworkOff() || this.host.views.has(id) || !this.#service(id)) continue;
       }
       this.checking = id;
       this.isPreparing = true;
@@ -260,7 +277,7 @@ export class Sleeper {
   /** Tells what happens next to a service, with the same facts that will decide it. */
   async forecast(serviceId: string): Promise<Forecast | null> {
     const service = this.#service(serviceId);
-    if (!service || this.host.isCovered()) return null;
+    if (!service || this.host.isCovered() || this.host.isNetworkOff()) return null;
     // The computer may have been plugged in, or unplugged, a moment ago.
     this.host.energy.update();
     const isChecking = this.checking === serviceId;
@@ -278,7 +295,7 @@ export class Sleeper {
   async checkNow(serviceId: string): Promise<void> {
     const service = this.#service(serviceId);
     const asleep = this.asleep.get(serviceId);
-    if (this.checking || !service || !asleep || this.host.views.has(serviceId)) return;
+    if (this.checking || this.host.isNetworkOff() || !service || !asleep || this.host.views.has(serviceId)) return;
     this.isPreparing = false;
     this.checking = serviceId;
     const before = this.host.notices.lastId;
@@ -308,7 +325,7 @@ export class Sleeper {
    */
   async prepare(serviceId: string): Promise<void> {
     const service = this.#service(serviceId);
-    if (!service?.used || this.host.isCovered() || this.host.views.has(serviceId)) return;
+    if (!service?.used || this.host.isCovered() || this.host.isNetworkOff() || this.host.views.has(serviceId)) return;
     // This costs nearly nothing, so it is done in any case.
     const own = this.host.session(service.workspaceId);
     // Never before the proxy is set: the connection would go out without it.
@@ -334,6 +351,7 @@ export class Sleeper {
 
   /** Opens again what went to sleep while the window was hidden. */
   wakeWithWindow(): void {
+    if (this.host.isNetworkOff()) return;
     const active = this.host.config().activeServiceId;
     for (const id of this.#asleepWithWindow) {
       const service = this.#service(id);
