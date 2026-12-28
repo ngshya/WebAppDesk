@@ -101,6 +101,8 @@ jobs:
       - run: npm ci
       - name: Known vulnerabilities
         run: npm audit --audit-level=high
+      - name: Common mistakes
+        run: npm run lint
       - name: Rules
         run: npm test
       - name: Prepare the screen

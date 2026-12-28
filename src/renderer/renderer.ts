@@ -372,14 +372,15 @@ function drawMessage(pane: HTMLElement, service: Service | undefined): void {
 
 for (const [index, pane] of panes.entries()) {
   find('.choose', pane).addEventListener('click', () => openPicker());
-  find('.retry', pane).addEventListener('click', async () => {
+  const retry = async (): Promise<void> => {
     const service = onScreen()[index];
     if (!service) return;
     const isAsleep = state.status[service.id]?.hibernated;
     // The action concerns the service in use: this one, from now on.
     if (isAsleep || service.id !== state.config.activeServiceId) await desk.select(service.id);
     if (!isAsleep) await desk.reload();
-  });
+  };
+  find('.retry', pane).addEventListener('click', () => void retry());
   find('.offline-copy', pane).addEventListener('click', () => { const service = onScreen()[index]; if (service) offline.openNewest(service.id); });
   find('.bring-back', pane).addEventListener('click', () => { const service = onScreen()[index]; if (service) void desk.attach(service.id); });
 }
@@ -819,7 +820,7 @@ function drawSwitch(): void {
     option.setAttribute('aria-selected', String(index === choice));
     option.addEventListener('click', () => {
       find<HTMLDialogElement>('#switch-dialog').close();
-      void ({ open: desk.select, beside: desk.openBeside, favorite: desk.addFavorite })[purpose](service.id);
+      void desk[({ open: 'select', beside: 'openBeside', favorite: 'addFavorite' } as const)[purpose]](service.id);
     });
     return option;
   }));

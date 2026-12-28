@@ -122,7 +122,10 @@ export class Offline {
     const seen = new Set<string>();
     let bytes = 0;
     for (const [ruleId, editions] of [...this.#editions]) {
-      for (const { id } of [...editions]) bytes += await sizeOf(join(this.folder, ruleId, id), seen);
+      for (const { id } of [...editions]) {
+        const size = await sizeOf(join(this.folder, ruleId, id), seen);
+        bytes += size;
+      }
     }
     this.#bytes = bytes;
     this.hooks.onChange();

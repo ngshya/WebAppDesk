@@ -22,6 +22,7 @@ Node.js 22 (see `.nvmrc`).
 | `npm ci` | Installs exactly what is in the lock file |
 | `npm start` | Builds and opens the app |
 | `npm test` | Rules, in a few seconds |
+| `npm run lint` | Common mistakes, in a few seconds |
 | `npm run test:e2e` | The real app with small local sites, in about 6 minutes. `E2E_PART=1`, `2` or `3` runs a third of it |
 | `npm run package:deb`, `package:mac`, `package:setup` | Packages for Linux, macOS and Windows |
 | `npm run install:mac` | Builds the app and installs it on this Mac |
@@ -49,7 +50,7 @@ compiler complains when one is missing.
 
 ## Rules
 
-1. Read `docs/DECISIONS.md` and `docs/FEATURES.md` before a change, and update them in the same commit. Decisions are never rewritten: a new row says which one it replaces.
+1. Before a change read the decisions of its subject, in `docs/decisions`, and its part of `docs/FEATURES.md`, not all of them. Update both in the same commit. A decision is never rewritten: a new row says which one it replaces.
 2. Write the test first. A rule that can live in `src/core` goes there, without importing Electron.
 3. Comment every module, exported function and step that is not obvious. Say why, not what.
 4. The interface, the code, the comments, the documents and the commits are in simple English.
@@ -80,5 +81,5 @@ compiler complains when one is missing.
 
 ## A change is finished when
 
-- `npm test` and `npm run test:e2e` pass, and the documents say what is true now;
+- `npm run lint`, `npm test` and `npm run test:e2e` pass, and the documents say what is true now;
 - what could not be tried is said plainly, for example "not tried on a Mac".

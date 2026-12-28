@@ -21,7 +21,7 @@ const folder = mkdtempSync(join(tmpdir(), 'webappdesk-smoke-'));
 const args = [`--user-data-dir=${folder}`];
 
 const child = spawn(program, args, { stdio: 'inherit' });
-let ended = null;
+let ended = '';
 const end = new Promise((done) => {
   child.on('exit', (code, signal) => { ended = `code ${code}, signal ${signal}`; done(code); });
   child.on('error', (error) => { ended = String(error); done(-1); });

@@ -16,7 +16,7 @@ export function addContextMenu(contents: WebContents, openExternal: (url: string
       separate();
       items.push(
         { label: t('Open link in browser'), click: () => openExternal(params.linkURL) },
-        { label: t('Copy link'), click: () => clipboard.writeText(params.linkURL) },
+        { label: t('Copy link'), click: () => void clipboard.writeText(params.linkURL) },
       );
     }
     if (params.mediaType === 'image' && params.hasImageContents) {

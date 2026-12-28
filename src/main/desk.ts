@@ -797,7 +797,7 @@ export class Desk {
   /** Copies the address of a service, or of the one in use. */
   copyAddress(serviceId?: string): void {
     const page = serviceId ? this.#views.get(serviceId) : this.active;
-    if (page && !this.covered) clipboard.writeText(page.status.url);
+    if (page && !this.covered) void clipboard.writeText(page.status.url);
   }
 
   setPanelOpen(open: boolean): void {
