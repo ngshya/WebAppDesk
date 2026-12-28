@@ -40,7 +40,7 @@ const newsPage: RequestListener = (request, response) => {
     response.setHeader('content-type', 'image/svg+xml');
     return void response.end('<svg xmlns="http://www.w3.org/2000/svg" width="200" height="60"><rect width="200" height="60" fill="teal"/></svg>');
   }
-  const number = /^\/article-(\d)/.exec(path)?.[1];
+  const number = [1, 2, 3].find((n) => path.startsWith(`/article-${n}`)) ?? 0;
   const body = path === '/news' ? `<h1>Front page</h1>${[1, 2, 3].map(article).join('')}<a href="/logout">Sign out</a> <a href="/paper.pdf">Paper</a>
       <a href="https://outside.example/">Outside</a><div style="height:2000px"></div><p>Città bottom</p><div style="position:fixed;bottom:0;width:100%;height:60px;background:red">cookies</div>`
     : `<h1>Article ${number}</h1><p>Text of article ${number}</p><a href="/deep-${number}">Another long title that goes deeper</a> <a href="/news">Front page</a>`;
