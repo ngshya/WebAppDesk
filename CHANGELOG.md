@@ -5,6 +5,9 @@ What changes for who uses the app. Versions are numbered as in
 
 ## [Unreleased]
 
+### Added
+- Antigravity, the web version, is among the services ready to add.
+
 ## [0.13.0] - 2026-12-28
 
 ### Added

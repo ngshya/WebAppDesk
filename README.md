@@ -17,7 +17,7 @@ sections of a site can be saved for reading offline.
 ### Many accounts, one window
 
 - **Separate workspaces.** Each has its own cookies and sign-ins, so two accounts of the same service, such as work and personal, are open together.
-- **28 services ready to add**, among them WhatsApp, Telegram, Slack, Microsoft Teams, Discord, Gmail, Outlook, Google Calendar, Notion, GitHub, Claude, ChatGPT, Gemini and Copilot. Any other site can be added with its address.
+- **29 services ready to add**, among them WhatsApp, Telegram, Slack, Microsoft Teams, Discord, Gmail, Outlook, Google Calendar, Notion, GitHub, Claude, ChatGPT, Gemini, Antigravity and Copilot. Any other site can be added with its address.
 - **Split view**: two web apps side by side, with a line to drag.
 - **Quick switch** with Cmd+K or Ctrl+K, favorites, and a Home page with what is still to read.
 
