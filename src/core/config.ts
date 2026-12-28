@@ -260,9 +260,11 @@ export function updateService(config: Config, serviceId: string, change: unknown
 export function updateWorkspace(config: Config, workspaceId: string, change: unknown): Outcome {
   const old = config.workspaces.find((item) => item.id === workspaceId);
   if (!old || !isRecord(change)) return fail(config, t('The workspace could not be read.'));
-  const next = readWorkspace({ ...old, ...change, id: old.id });
+  const merged: Record<string, unknown> = { ...old, ...change, id: old.id };
+  if (typeof merged.name === 'string') merged.name = merged.name.trim();
+  const next = readWorkspace(merged);
   if (!next) return fail(config, t('Check the name, the color and the proxy address. Example: proxy.example.com:8080, without a password.'));
-  if (config.workspaces.some((item) => item !== old && item.name.toLowerCase() === next.name.trim().toLowerCase())) {
+  if (config.workspaces.some((item) => item !== old && item.name.toLowerCase() === next.name.toLowerCase())) {
     return fail(config, t('A workspace named {name} already exists.', { name: next.name }));
   }
   return { config: { ...config, workspaces: config.workspaces.map((item) => (item === old ? next : item)) }, result: { ok: true } };

@@ -109,8 +109,10 @@ export class Sleeper {
    *
    * @param byApp Not asked by the user: a service with "Always awake" opens again
    *   as soon as the reason ends.
+   * @param mayStill Asked at the last moment, because a page can take seconds to
+   *   answer: the user may have opened it in the meantime.
    */
-  async hibernate(serviceId: string, byApp = false): Promise<void> {
+  async hibernate(serviceId: string, byApp = false, mayStill: () => boolean = () => true): Promise<void> {
     const page = this.host.views.get(serviceId);
     if (!page || this.checking === serviceId) return;
     this.host.attach(serviceId);
@@ -125,7 +127,7 @@ export class Sleeper {
     const length = page.status.waking && last ? last.length : await page.textLength();
     this.lastViews.set(serviceId, { image: last?.image ?? null, url, length });
     // Another click may have closed it while the picture was being taken.
-    if (this.host.views.get(serviceId) !== page) return;
+    if (this.host.views.get(serviceId) !== page || !mayStill()) return;
     this.host.close(serviceId);
     this.asleep.set(serviceId, { at: Date.now(), unread });
     if (byApp && page.service.awakeOnBattery) this.#owed.add(serviceId);
@@ -151,7 +153,8 @@ export class Sleeper {
   /** Puts to sleep all but the open one, those with sound and those with unsent text. */
   async hibernateOthers(): Promise<void> {
     for (const [id, page] of [...this.host.views]) {
-      if (!this.host.isOnScreen(id) && !page.isPlaying && !await page.hasUnsentText()) await this.hibernate(id);
+      const mayStill = (): boolean => !this.host.isOnScreen(id) && !page.isPlaying;
+      if (mayStill() && !await page.hasUnsentText()) await this.hibernate(id, false, mayStill);
     }
   }
 
@@ -185,9 +188,12 @@ export class Sleeper {
       if (!facts.active && !facts.busy && facts.now - page.lastUse > 60_000) await page.trim();
       const action = idleAction(facts);
       if (!action || await page.hasUnsentText()) continue;
+      // A page can take seconds to answer: the user may have come back to it.
+      const mayStill = (): boolean => this.host.views.get(id) === page && idleAction(this.#idleFacts(id, page)) === action;
+      if (!mayStill()) continue;
       if (action === 'hibernate') {
         if (this.host.isOnScreen(id)) this.#asleepWithWindow.add(id);
-        await this.hibernate(id, true);
+        await this.hibernate(id, true, mayStill);
       }
       else {
         page.home();
@@ -374,7 +380,11 @@ export class Sleeper {
     })));
     const chosen = chooseToSleep(pages, { totalKb: this.memory.totalKb, limitKb: memoryLimit * 1024, now: Date.now(), graceMinutes: graceAfter });
     if (!chosen) return;
-    await this.hibernate(chosen, true);
+    // The pages have taken some time to answer: the one chosen may be in use by now.
+    const { lastUse } = pages.find((item) => item.id === chosen)!;
+    const mayStill = (): boolean => !this.host.isOnScreen(chosen) && this.host.views.get(chosen)?.lastUse === lastUse;
+    if (!mayStill()) return;
+    await this.hibernate(chosen, true, mayStill);
     // Another one may be needed, but only after measuring what this one freed.
     clearTimeout(this.#limitTimer);
     this.#limitTimer = setTimeout(() => void this.measure().then(() => this.respectLimit()), 25_000);

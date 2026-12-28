@@ -217,7 +217,7 @@ async function createWindow(): Promise<Desk> {
     if (isCamera(contents)) return;
     // Without this, Electron refuses at once.
     event.preventDefault();
-    desk.logins.ask(info, answer);
+    desk.logins.ask(contents, info, answer);
   });
 
   // Closing the window can leave the app, and its notifications, running.

@@ -21,7 +21,12 @@ export class PinStore {
     const wait = waitFor(this.#lock, Date.now());
     if (wait > 0) return { ok: false, error: t('Too many wrong tries. Wait {count} seconds.', { count: Math.ceil(wait / 1000) }) };
     const { ok, lock } = tryPin(this.#lock, pin, Date.now());
-    this.#write(lock);
+    // A right PIN after no mistake changes nothing.
+    if (lock.failures !== this.#lock.failures) {
+      this.#lock = lock;
+      // With a full disk the count lives until the app is closed. The right PIN must open anyway.
+      try { this.#write(lock); } catch (error) { console.error(`The tries of the PIN could not be saved. ${String(error)}`); }
+    }
     return ok ? { ok } : { ok, error: t('Wrong PIN.') };
   }
 
@@ -29,15 +34,24 @@ export class PinStore {
   set(current: string, next: string | null): Result {
     const known = this.check(current);
     if (!known.ok) return known;
-    if (next === null) this.remove();
-    else if (isValidPin(next)) this.#write(createPin(next));
-    else return { ok: false, error: t('The PIN must have 4 to 12 digits.') };
+    if (next !== null && !isValidPin(next)) return { ok: false, error: t('The PIN must have 4 to 12 digits.') };
+    try {
+      if (next === null) this.remove();
+      else {
+        const lock = createPin(next);
+        // First on the disk: one that lives only in memory would be gone after a restart.
+        this.#write(lock);
+        this.#lock = lock;
+      }
+    } catch (error) {
+      return { ok: false, error: `${t('This could not be changed.')} ${String(error)}` };
+    }
     return { ok: true };
   }
 
   remove(): void {
-    this.#lock = null;
     rmSync(this.path, { force: true });
+    this.#lock = null;
   }
 
   #read(): PinLock | null {
@@ -63,7 +77,6 @@ export class PinStore {
   }
 
   #write(lock: PinLock): void {
-    this.#lock = lock;
     writeFileSync(`${this.path}.tmp`, JSON.stringify(lock), { mode: 0o600 });
     renameSync(`${this.path}.tmp`, this.path);
   }

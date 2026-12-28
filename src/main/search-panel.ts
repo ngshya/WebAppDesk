@@ -5,7 +5,7 @@
  * already signed in there, but it is another page: those of the services stay
  * where they are. Nothing of this is saved, and closing it changes nothing else.
  */
-import type { BrowserWindow, WebContents } from 'electron';
+import type { BrowserWindow } from 'electron';
 import { BROWSER_BAR_HEIGHT, type Bounds } from '../core/layout.js';
 import type { SearchState, Service } from '../core/model.js';
 import { paneBounds } from '../core/split.js';
@@ -64,8 +64,6 @@ export class SearchPanel {
   reload(index: unknown): void {
     if (typeof index === 'number') this.#pages[index]?.reload();
   }
-
-  owner(contents: WebContents): ServiceView | undefined { return this.#pages.find((page) => page.owns(contents)); }
 
   /** Puts the pages side by side, under the bar with the question. */
   place(area: Bounds, isVisible: boolean, covered: boolean): void {

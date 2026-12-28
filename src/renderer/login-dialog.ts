@@ -10,7 +10,13 @@ let loginId: number | null = null;
 
 export function drawLogin(): void {
   const { login } = state;
-  if (state.locked || state.privacy || !login || loginId === login.id) return;
+  if (state.locked || state.privacy) return;
+  if (loginDialog.open && login?.id !== loginId) {
+    // The page that asked is closed: there is nothing left to answer.
+    loginDialog.dataset.answered = 'yes';
+    loginDialog.close();
+  }
+  if (!login || loginId === login.id) return;
   // The user is doing something else: ask when it is finished.
   if (document.querySelector('dialog[open]')) return;
   loginId = login.id;

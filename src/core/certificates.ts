@@ -126,6 +126,35 @@ export class CheckTimes {
   }
 }
 
+/** Chromium gives the same answer again for half an hour. One minute more, to be sure. */
+const REMEMBERED_MS = 31 * 60_000;
+
+/**
+ * Chooses the session of a check among those already made. A session never goes
+ * away until the app is closed, so a new one each time would fill the memory. One
+ * can be used again for another site, or for the same after it has forgotten it.
+ */
+export class CheckSlots {
+  readonly #slots: Array<{ isBusy: boolean; hosts: Map<string, number> }> = [];
+
+  /** @returns The number of the session. The first number never seen before is a new one. */
+  take(host: string, now: number): number {
+    let index = this.#slots.findIndex(({ isBusy, hosts }) => !isBusy && now - (hosts.get(host) ?? -Infinity) >= REMEMBERED_MS);
+    if (index === -1) index = this.#slots.push({ isBusy: false, hosts: new Map() }) - 1;
+    const slot = this.#slots[index]!;
+    slot.isBusy = true;
+    // The other sites can wait here only while they are remembered.
+    for (const [other, at] of slot.hosts) if (now - at >= REMEMBERED_MS) slot.hosts.delete(other);
+    slot.hosts.set(host, now);
+    return index;
+  }
+
+  free(index: number): void {
+    const slot = this.#slots[index];
+    if (slot) slot.isBusy = false;
+  }
+}
+
 /**
  * Picks the certificate details for the page that is open.
  *

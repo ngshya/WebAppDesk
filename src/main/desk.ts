@@ -184,7 +184,7 @@ export class Desk {
     this.offlineRules = new OfflineRules(window, this.offline, {
       rules: () => this.#config.offline,
       save: (offline) => this.#apply({ ...this.#config, offline }),
-      hasService: (id) => this.#service(id) !== undefined,
+      hasService: (id) => this.#service(id) !== undefined, isLocked: () => this.#locked,
     });
     this.#noteUse(window.webContents);
     window.on('focus', () => this.#used());
@@ -975,6 +975,7 @@ export class Desk {
     // They were made with those sign-ins.
     await this.offline.empty();
     this.notices.list = [];
+    this.#downloads.forgetAll();
     this.logins.forgetAll();
     this.#pin.remove();
     // Signed out: there is nothing to look for in any of them.
@@ -1089,7 +1090,8 @@ export class Desk {
       detail: t('Its sign-in stays in the workspace. To delete it, sign out of the site first.'),
       buttons: [t('Remove'), t('Cancel')], defaultId: 1, cancelId: 1,
     });
-    if (response !== 0) return false;
+    // Locked in the meantime, by the time that passed.
+    if (response !== 0 || this.#locked) return false;
     this.#forget(service.id);
     this.#apply(removeService(this.#config, service.id));
     return true;
@@ -1143,16 +1145,18 @@ export class Desk {
   async removeWorkspace(workspaceId: unknown): Promise<Result> {
     const workspace = this.#config.workspaces.find((item) => item.id === workspaceId);
     if (!workspace) return { ok: false, error: t('The workspace could not be read.') };
-    const { config, result } = removeWorkspace(this.#config, workspace.id);
-    if (!result.ok) return result;
-    const services = this.#config.services.filter((item) => item.workspaceId === workspace.id);
+    const { result: allowed } = removeWorkspace(this.#config, workspace.id);
+    if (!allowed.ok) return allowed;
+    const ownServices = (): Service[] => this.#config.services.filter((item) => item.workspaceId === workspace.id);
     const { response } = await dialog.showMessageBox(this.window, {
       type: 'warning', message: t('Delete {name}?', { name: workspace.name }),
-      detail: t('This removes {count} services and signs out of all of them on this computer. It cannot be undone.', { count: services.length }),
+      detail: t('This removes {count} services and signs out of all of them on this computer. It cannot be undone.', { count: ownServices().length }),
       buttons: [t('Delete'), t('Cancel')], defaultId: 1, cancelId: 1,
     });
-    if (response !== 0) return { ok: true };
-    for (const service of services) this.#forget(service.id);
+    if (response !== 0 || this.#locked) return { ok: true };
+    for (const service of ownServices()) this.#forget(service.id);
+    // Only now: something else may have changed while the question was open.
+    const { config, result } = removeWorkspace(this.#config, workspace.id);
     this.#apply(config);
     await this.#clearWorkspace(workspace.id);
     return result;
@@ -1226,6 +1230,7 @@ export class Desk {
   async importBackup(): Promise<Result> {
     const answer = await chooseBackup(this.window);
     if (!('config' in answer)) return answer;
+    if (this.#locked) return { ok: true };
     const { config } = answer;
     this.browser.close();
     this.search.close();

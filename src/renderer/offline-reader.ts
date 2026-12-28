@@ -49,8 +49,9 @@ export async function show(place: Place, words = ''): Promise<boolean> {
   const mine = asked += 1;
   const next = await desk.offlinePage(place.ruleId, place.editionId, place.url);
   if (!next || mine !== asked) return false;
+  // The list of the copies opens over the reader too.
+  for (const dialog of document.querySelectorAll('dialog')) dialog.close();
   if (reader.hidden) {
-    for (const dialog of document.querySelectorAll('dialog')) dialog.close();
     reader.hidden = false;
     openedOver = state.config.activeServiceId;
     document.body.toggleAttribute('data-reading', true);

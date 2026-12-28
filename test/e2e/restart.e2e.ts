@@ -126,11 +126,16 @@ test('lock: starts locked, shows and does nothing until the PIN is right', async
 
 test('forgot PIN: signs out everywhere and keeps the services', async () => {
   await signIn();
+  // The name of a file tells something too.
+  await app.evaluate(({ app: own }, path) => own.setPath('downloads', path), folder);
+  await inWork(`location.href = '/file'; 1`);
+  await until(state, (value) => value.downloads[0]?.state === 'done', 'downloaded');
   assert.deepEqual(await call('setPin', '', '2468'), { ok: true });
   await call('lock');
   await answerDialogs(0);
   await ui.getByRole('button', { name: 'Forgot PIN' }).click();
   await until(state, (value) => !value.locked && !value.hasPin, 'open again');
+  assert.deepEqual((await state()).downloads, []);
   await open('Site work');
   assert.equal(await inWork('String(localStorage.account) + document.cookie'), 'undefined');
 });

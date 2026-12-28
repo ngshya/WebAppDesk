@@ -374,3 +374,25 @@ test('network off: every connection ends, also those of the workers, and none is
   await until(async () => [...busy.open].filter((path) => path.endsWith('page')), (list) => list.length === 2, 'connected again');
   assert.equal(await ui.locator('#network-off').isVisible(), false);
 });
+
+test('a site that asks for a password gets it, and a question of a closed page goes away', async () => {
+  const address = `http://localhost:${await listen(createServer((request, response) => {
+    if (request.headers.authorization) return void response.writeHead(200, { 'content-type': 'text/html' }).end('<title>Inside</title>');
+    response.writeHead(401, { 'www-authenticate': 'Basic realm="x"', 'content-type': 'text/html' }).end('<title>Refused</title>');
+  }))}/`;
+  const id = await addSite('Closed site', address);
+  await call('select', id);
+  const dialog = ui.locator('#login-dialog[open]');
+  await dialog.waitFor();
+  // Closed by the app, by its menu or by another service: nobody waits for the answer.
+  await call('hibernate', id);
+  await until(() => dialog.count(), (count) => count === 0, 'the question goes away');
+  assert.equal((await state()).login, null);
+  await call('select', id);
+  await dialog.waitFor();
+  await dialog.locator('[name=user]').fill('someone');
+  await dialog.locator('[name=password]').fill('secret');
+  await ui.keyboard.press('Enter');
+  await until(() => inPage(address, 'document.title').catch(() => ''), (title) => title === 'Inside', 'inside');
+  await until(() => dialog.count(), (count) => count === 0, 'answered');
+});

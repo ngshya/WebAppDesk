@@ -247,7 +247,7 @@ test('a service is edited field by field, never its id or workspace', () => {
 test('a workspace is renamed, and removed with its services, but never the last one', () => {
   const start = sampleConfig(newIds());
   const [work, personal] = start.workspaces.map((item) => item.id) as [string, string];
-  assert.equal(updateWorkspace(start, work, { name: 'Office' }).config.workspaces[0]?.name, 'Office');
+  assert.equal(updateWorkspace(start, work, { name: ' Office ' }).config.workspaces[0]?.name, 'Office');
   assert.equal(updateWorkspace(start, work, { name: 'personal' }).result.ok, false);
   const one = removeWorkspace(start, work);
   assert.ok(one.config.services.every((item) => item.workspaceId === personal));

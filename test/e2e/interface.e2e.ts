@@ -601,3 +601,47 @@ test('the answers are in pages apart, with the same sign-in, and closing them le
   // It ends quietly, and before the app closes.
   assert.deepEqual(await last, { ok: true });
 });
+
+test('Enter that ends a word in Chinese or Japanese does not open or ask anything', async () => {
+  await call('goHome');
+  const field = ui.getByRole('combobox', { name: /^Open a service/ });
+  await field.fill('site');
+  await until(() => ui.locator('#home-list').getByRole('option').count(), (count) => count === 2, 'the list');
+  // What the browser sends while the characters are still being chosen.
+  const press = (key: string) => field.evaluate((input, name) => { input.dispatchEvent(new KeyboardEvent('keydown', { key: name, isComposing: true, bubbles: true, cancelable: true })); }, key);
+  await press('Enter');
+  await press('Escape');
+  await pause(300);
+  assert.equal((await state()).config.activeServiceId, null);
+  assert.equal(await field.inputValue(), 'site');
+  await field.press('Enter');
+  await until(state, (value) => value.config.activeServiceId === 'sw', 'a real Enter opens');
+});
+
+test('while a question of the app is open, what happens elsewhere is kept, and the lock wins', async () => {
+  /** The next question waits until it is answered. */
+  const ask = () => app.evaluate(({ dialog }) => {
+    dialog.showMessageBox = (() => new Promise((done) => { (globalThis as unknown as { reply: () => void }).reply = () => done({ response: 0, checkboxChecked: false }); })) as unknown as typeof dialog.showMessageBox;
+  });
+  const reply = () => app.evaluate(() => (globalThis as unknown as { reply: () => void }).reply());
+  await call('setPin', '', '2468');
+  for (const [action, id] of [['removeService', 'sp'], ['removeWorkspace', 'p']] as const) {
+    await ask();
+    const answer = call(action, id);
+    await pause(200);
+    await call('lock');
+    await reply();
+    await answer;
+    await call('unlock', '2468');
+    const { config } = await until(state, (value) => !value.locked, 'open again');
+    assert.deepEqual([config.workspaces.length, config.services.length], [2, 3], `${action} does nothing behind the lock`);
+  }
+  await ask();
+  const answer = call('removeWorkspace', 'p');
+  await pause(200);
+  await call('updateService', 'sw', { name: 'Changed meanwhile' });
+  await reply();
+  assert.deepEqual(await answer, { ok: true });
+  const { config } = await until(state, (value) => value.config.workspaces.length === 1, 'removed');
+  assert.deepEqual(config.services.map((item) => item.name), ['Changed meanwhile', 'Broken certificate']);
+});

@@ -9,6 +9,8 @@ interface Host {
   rules: () => readonly OfflineRule[];
   save: (rules: OfflineRule[]) => void;
   hasService: (serviceId: string) => boolean;
+  /** The app can be locked, by the time that passes, while a question is open. */
+  isLocked: () => boolean;
 }
 
 export class OfflineRules {
@@ -46,7 +48,7 @@ export class OfflineRules {
       type: 'question', message: t('Remove {name} from offline reading?', { name: rule.name }), detail: t('Its copies are deleted, also the pages that you keep.'),
       buttons: [t('Remove'), t('Cancel')], defaultId: 1, cancelId: 1,
     });
-    if (response !== 0) return;
+    if (response !== 0 || this.host.isLocked()) return;
     this.host.save(this.host.rules().filter((item) => item.id !== ruleId));
     await this.copies.forget(ruleId);
   }
@@ -57,7 +59,7 @@ export class OfflineRules {
       detail: [t('The choices stay: the copies come back with the next update.'), this.copies.hasPinned && t('Also the pages that you keep are deleted.')].filter(Boolean).join(' '),
       buttons: [t('Delete'), t('Cancel')], defaultId: 1, cancelId: 1,
     });
-    if (response === 0) await this.copies.empty();
+    if (response === 0 && !this.host.isLocked()) await this.copies.empty();
   }
 
   async preview(value: unknown): Promise<OfflinePreview> {

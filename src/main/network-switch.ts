@@ -28,9 +28,10 @@ export function watchSession(own: Session): void {
   // While the network is on, the requests of the sites are not touched at all.
   if (isCut) refuse(own);
 }
-/** For a session that is used only once. */
+/** For a session that is used for a moment. It may be used again, when the network is back. */
 export function forgetSession(own: Session): void {
   watched.delete(own);
+  if (isCut) own.webRequest.onBeforeRequest(ALL, null);
 }
 
 function refuse(own: Session): void {

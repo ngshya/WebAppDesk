@@ -9,6 +9,15 @@ What changes for who uses the app. Versions are numbered as in
 - A page that cannot be reached is tried again four times in about nine minutes, and no longer for ever. Then it tells you so, and waits for "Try again", for another network, such as a VPN that connects, or for the computer to wake up.
 - The certificate of the page in use is checked again at once when you change network or the computer wakes up, and no longer up to half an hour later. Each workspace is checked on its own, because it can have its own proxy.
 
+### Fixed
+- A service that you open while the app is about to put it to sleep no longer goes to sleep in front of you.
+- Writing in Chinese or Japanese, the Enter that ends a word no longer sends the question or opens a service.
+- With a full disk the right PIN opens the app again, and a PIN that cannot be saved is not accepted.
+- Deleting a workspace no longer brings back settings changed while its question was open. If the app locks in the meantime, nothing is deleted.
+- "Forgot PIN" also empties the list of the downloads. The files stay.
+- The question for a password goes away when its page is closed.
+- In the offline reader, a result of the search opens in front, no longer behind the list.
+
 ## [0.16.0] - 2026-12-28
 
 ### Changed

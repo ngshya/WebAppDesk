@@ -163,6 +163,11 @@ test('offline: a site is saved from its menu, and read without the site', { time
   await ui.locator('#reader-title').getByText('Daily news').waitFor();
   assert.equal(await ui.locator('#reader-sheet .match').count(), 1);
   assert.ok(await ui.locator('#reader-page').evaluate((item) => item.scrollTop) > 500, 'it opens where the words are');
+  // The search opens also over the reader, and gives its place back to what is chosen.
+  await app.evaluate(({ Menu }) => { for (const item of Menu.getApplicationMenu()!.items.flatMap((menu) => menu.submenu?.items ?? [])) if (item.accelerator === 'CmdOrCtrl+F') item.click(); });
+  await ui.getByRole('searchbox', { name: 'Search in the copies' }).fill('CITTA');
+  await ui.locator('#copies-found').getByRole('button', { name: /Daily news/ }).click();
+  await until(() => ui.locator('dialog[open]').count(), (count) => count === 0, 'only the reader');
   await ui.keyboard.press('Escape');
   await ui.locator('#home-page').waitFor();
 });

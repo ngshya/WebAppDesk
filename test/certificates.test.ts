@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { certificateForPage, CertificateLog, CheckTimes, describeCertificate, verdictFor, type VerifyRequest } from '../src/core/certificates.js';
+import { certificateForPage, CertificateLog, CheckSlots, CheckTimes, describeCertificate, verdictFor, type VerifyRequest } from '../src/core/certificates.js';
 import type { CertificateInfo } from '../src/core/model.js';
 
 const request = (changes: Partial<VerifyRequest> = {}): VerifyRequest => ({
@@ -49,6 +49,20 @@ test('a site is checked again after half an hour, for each workspace on its own'
   assert.deepEqual([29, 30].map((after) => times.isDue('work', 'claude.ai', after * minute)), [false, true]);
   assert.equal(times.isDue('home', 'claude.ai', 30 * minute), false, 'it may go out through another proxy');
   assert.equal(times.isDue('work', 'chatgpt.com', minute), true);
+});
+
+test('a session is used again for another site, and for the same one only after it has forgotten it', () => {
+  const slots = new CheckSlots();
+  const minute = 60_000;
+  const check = (host: string, after: number): number => {
+    const slot = slots.take(host, after * minute);
+    slots.free(slot);
+    return slot;
+  };
+  assert.deepEqual([check('a', 0), check('b', 1), check('a', 2)], [0, 0, 1], 'the first one still remembers a');
+  assert.deepEqual([check('a', 30), check('a', 31), check('a', 62)], [2, 0, 0]);
+  // Two at the same time may have different proxies.
+  assert.deepEqual([slots.take('c', 200 * minute), slots.take('d', 200 * minute)], [0, 1]);
 });
 
 test('what was checked is forgotten for a site, for a workspace, or for all', () => {

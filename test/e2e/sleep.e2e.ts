@@ -240,3 +240,31 @@ test('outside its hours a workspace is silent and sleeps, then what must stay aw
   await until(state, (value) => value.status.sp?.opened === true, 'open again');
   assert.equal((await state()).config.activeServiceId, 'bad', 'without taking the screen');
 });
+
+test('a service opened while the app was about to close it stays open', { timeout: 60_000 }, async () => {
+  await call('updateSettings', { sleepChatsAfter: 5, memoryLimit: 512, graceAfter: 5 });
+  const others = { sp: 'Site personal', sw: 'Site work' };
+  /** Opens the first, leaves it for the second, and comes back while the app waits for its answer. */
+  const comeBack = async (id: keyof typeof others, begin: () => Promise<unknown>): Promise<void> => {
+    await open(others[id]);
+    const address = `${site}/busy-${id}-${performance.now()}`;
+    await inPage(site, `location.href = ${JSON.stringify(address)}`).catch(() => undefined);
+    await until(urls, (list) => list.includes(address), 'a page of its own');
+    await until(state, (value) => value.status[id]?.loading === false, 'loaded');
+    await call('hibernateOthers');
+    await open('Broken certificate');
+    await inPage(address, 'setTimeout(() => { const end = performance.now() + 2500; while (performance.now() < end); }, 50); 1');
+    await clock.skip(20);
+    await pause(200);
+    const begun = begin();
+    await pause(300);
+    await call('select', id);
+    await begun;
+    await pause(4_000);
+    assert.equal((await state()).status[id]?.opened, true, `${id} is in front of the user`);
+    assert.ok((await urls()).includes(address));
+  };
+  await comeBack('sp', () => clock.ring(30));
+  await comeBack('sp', () => call('hibernateOthers'));
+  await comeBack('sp', () => clock.ring(90));
+});
