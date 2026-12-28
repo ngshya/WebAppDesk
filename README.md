@@ -21,6 +21,11 @@ sections of a site can be saved for reading offline.
 - **Split view**: two web apps side by side, with a line to drag.
 - **Quick switch** with Cmd+K or Ctrl+K, favorites, and a Home page with what is still to read.
 
+### One question, two assistants
+
+- **Ask** sends the same question to two AI assistants side by side, such as Claude and ChatGPT, each in a new chat. You choose which two, or only one, and whether the app also presses Enter.
+- The answers open in pages of their own with your sign-ins, and "Close search" puts everything back as it was. The terms of some sites do not allow a program to write for you: decide if you want it.
+
 ### Light on memory and battery
 
 - **Web apps that sleep.** Those you do not use are hibernated, and wake up on the page where you left them.
@@ -41,11 +46,13 @@ sections of a site can be saved for reading offline.
 
 - Hours for each service or workspace, do not disturb, and filters by words.
 - A list that says why each notification was shown or held back.
+- A dot on the icon in the system bar when something is unread.
 
 ### Private by design
 
 - Settings, sign-ins and offline copies stay on your computer. The app has no account, no advertising and no tracking of its own.
 - **Privacy mode** hides everything with one shortcut. A PIN, or the fingerprint on a Mac, locks the app.
+- **Cut the network** with one click: every page closes and every connection of the app stops, until you turn it back on. The offline copies can still be read.
 - Every site runs in a sandbox, and asks before it uses microphone, camera or screen.
 - One click shows who issued the HTTPS certificate of a page: this reveals a proxy that reads the traffic.
 
@@ -135,7 +142,7 @@ Ctrl instead of Cmd on Windows and Linux.
 | Keys | Action |
 |---|---|
 | Cmd+Shift+0 | Home |
-| Cmd+K | Switch to a service |
+| Cmd+K | Switch to a service, or ask a question |
 | Cmd+1 to 9 | Open a service by its position |
 | Cmd+L | Go to the address |
 | Cmd+Shift+S | Split view: another service beside this one, or close it |
@@ -143,6 +150,7 @@ Ctrl instead of Cmd on Windows and Linux.
 | Cmd+R, Cmd+Shift+H | Reload, back to start |
 | Cmd+Shift+P | Privacy mode |
 | Cmd+Option+Shift+P | Privacy mode from any app (Ctrl+Alt+Shift+P elsewhere) |
+| Cmd+Option+Shift+X | Cut the network, or turn it back on (Ctrl+Alt+Shift+X elsewhere) |
 | Cmd+Shift+D | Do not disturb |
 | Cmd+Shift+C | Copy the address |
 | Cmd+Shift+L | Lock, when there is a PIN |

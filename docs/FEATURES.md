@@ -5,7 +5,7 @@ macOS and Windows are to be checked by hand.
 
 | Area | Feature | Status |
 |---|---|---|
-| Services | 28 ready-made services, plus any other site | Tested; all the new ones opened by hand, without signing in |
+| Services | 29 ready-made services, plus any other site | Tested; all the new ones opened by hand, without signing in |
 | Services | Chosen from a list, several at once and for more than one workspace; other sites with an "Advanced" part | Tested |
 | Services | The same site several times in a workspace, with one sign-in | Tested |
 | Services | Split view: two side by side, on the side chosen from the menu, with a line to drag | Tested |
