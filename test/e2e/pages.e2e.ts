@@ -201,13 +201,25 @@ test('a proxy is used by its workspace only, and asks for its password', async (
 
 test('the screen cannot be recorded without a choice of the user', async () => {
   await open('Site work');
-  await answerDialogs(0);
-  const old = `navigator.mediaDevices.getUserMedia({ video: { mandatory: { chromeMediaSource: 'desktop', chromeMediaSourceId: 'screen:0:0' } } }).then(() => 'recorded', (error) => error.name)`;
-  // Refused both by the rule and by the answer "Cancel".
-  await answerDialogs(1);
-  assert.notEqual(await inPage(site, old), 'recorded');
-  await answerDialogs(0);
-  assert.notEqual(await inPage(site, `navigator.mediaDevices.getDisplayMedia({ video: true }).then(() => 'recorded', (error) => error.name)`), 'recorded');
+  // A real screen: with a wrong one the old way fails by itself, and the test would prove nothing.
+  const screen = await app.evaluate(async ({ desktopCapturer }) => (await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 0, height: 0 } }))[0]?.id ?? 'screen:0:0');
+  const record = (how: string): Promise<unknown> => inPage(site, `navigator.mediaDevices.${how}.then((stream) => { stream.getTracks().forEach((track) => track.stop()); return 'recorded'; }, (error) => error.name)`);
+  const modern = 'getDisplayMedia({ video: true })';
+  // The old way of Chromium has no list where the user chooses.
+  const old = [`{ chromeMediaSource: 'desktop', chromeMediaSourceId: '${screen}' }`, `{ chromeMediaSource: 'desktop' }`].map((from) => `getUserMedia({ video: { mandatory: ${from} } })`);
+
+  await answerDialogs(1); // "Do not allow"
+  for (const how of [modern, ...old]) assert.equal(await record(how), 'NotAllowedError', how);
+  await answerDialogs(0); // "Allow", then "Cancel" in the list
+  assert.notEqual(await record(modern), 'recorded');
+  // The system of macOS shows a list of its own, which a test cannot answer.
+  if (process.platform === 'darwin') return;
+  await app.evaluate(({ dialog }) => {
+    const answers = [0, 1]; // "Allow", then the first of the list
+    dialog.showMessageBox = (async () => ({ response: answers.shift() ?? 1, checkboxChecked: false })) as unknown as typeof dialog.showMessageBox;
+  });
+  assert.equal(await record(modern), 'recorded');
+  assert.equal(await record(modern), 'NotAllowedError', 'each time it is asked again');
 });
 
 test('deleting a workspace deletes its sign-ins', async () => {

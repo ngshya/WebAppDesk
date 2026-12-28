@@ -200,6 +200,8 @@ const words: Dictionary = {
   'Let {host} use the camera and the microphone?': 'Autoriser {host} à utiliser la caméra et le micro ?',
   'Let {host} use the camera?': 'Autoriser {host} à utiliser la caméra ?',
   'Let {host} use the microphone?': 'Autoriser {host} à utiliser le micro ?',
+  'Let {host} record your screen?': 'Autoriser {host} à enregistrer votre écran ?',
+  'Most sites then let you choose what to share. A few record the whole screen at once.': 'La plupart des sites vous laissent ensuite choisir quoi partager. Quelques-uns enregistrent aussitôt tout l’écran.',
   'The answer is valid until you quit WebAppDesk.': 'La réponse vaut jusqu\'à ce que vous quittiez WebAppDesk.',
   'Allow': 'Autoriser',
   'Do not allow': 'Ne pas autoriser',
