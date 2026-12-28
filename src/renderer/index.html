@@ -39,6 +39,7 @@
   <nav aria-label="Services">
     <div id="start">
       <button id="go-home" title="Home"><svg><use href="#i-home"/></svg><span>Home</span></button>
+      <button id="ask" hidden><svg><use href="#i-send"/></svg><span>Ask</span></button>
     </div>
     <div id="groups"></div>
     <div id="tools">
@@ -79,7 +80,7 @@
       <button type="button" id="find-close">Close</button>
     </form>
     <button id="certificate"></button>
-    <button class="icon" id="split"><svg><use href="#i-split"/></svg></button>
+    <button class="icon" id="split"><svg><use href="#i-split"/></svg><span></span></button>
     <button id="more" aria-haspopup="menu">More</button>
   </header>
 
@@ -101,7 +102,10 @@
     <div>
       <h1 id="greeting"></h1>
       <p id="today" class="hint"></p>
-      <button id="home-switch"><svg><use href="#i-search"/></svg><span>Open a service</span><kbd></kbd></button>
+      <div id="home-switch">
+        <label><svg><use href="#i-search"/></svg><input id="home-text" role="combobox" aria-expanded="false" aria-controls="home-list" aria-label="Open a service" autocomplete="off"><kbd></kbd></label>
+        <div id="home-list" class="choices" role="listbox" aria-label="Services" hidden></div>
+      </div>
       <h2>To read</h2>
       <div id="home-unread"></div>
       <h2>Favorites</h2>
@@ -218,7 +222,8 @@
 
   <dialog id="switch-dialog" aria-label="Switch to">
     <input id="switch-text" role="combobox" aria-expanded="true" aria-controls="switch-list" aria-label="Service or workspace" placeholder="Service or workspace" autocomplete="off">
-    <div id="switch-list" role="listbox" aria-label="Services"></div>
+    <div id="ask-who" hidden></div>
+    <div id="switch-list" class="choices" role="listbox" aria-label="Services"></div>
     <p class="error" role="alert"></p>
     <button data-close hidden>Close</button>
   </dialog>

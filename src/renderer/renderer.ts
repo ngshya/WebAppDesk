@@ -65,7 +65,7 @@ onClick('#more', () => { const service = activeService(); return service && desk
 onClick('#split', () => (state.config.split ? desk.closeSplit() : openSwitch('beside')));
 onClick('#switch', () => openSwitch());
 onClick('#go-home', () => desk.goHome());
-onClick('#home-switch', () => openSwitch());
+onClick('#ask', () => openSwitch('ask'));
 onClick('#add-service', openPicker);
 onClick('#notifications', () => {
   openDialog('#notifications-dialog');

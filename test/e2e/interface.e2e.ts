@@ -324,6 +324,8 @@ test('states are icons, visible also in the narrow bar', async () => {
 });
 
 test('quick switch opens a service from the keyboard', async () => {
+  // Over a page it is a dialog. On Home it is the field of Home.
+  await open('Site work');
   await ui.getByRole('button', { name: 'Switch to' }).click();
   await ui.getByRole('combobox', { name: 'Service or workspace' }).fill('site pers');
   await ui.keyboard.press('Enter');
@@ -416,6 +418,13 @@ function assistants(): { asked: string[]; server: Server } {
     if (request.url === '/one') return void response.end(`<title>One</title><script>setTimeout(() => { const box = document.createElement('textarea'); box.onkeydown = (event) => (${send})(event, box.value); document.body.append(box); }, 700);</script>`);
     if (request.url === '/two') return void response.end(`<title>Two</title><input type="search"><div id="box" contenteditable="true" style="width:300px;height:60px"></div><script>const box = document.getElementById('box'); box.onkeydown = (event) => (${send})(event, box.innerText);</script>`);
     if (request.url === '/warning') return void response.end('<title>Warning</title><textarea></textarea><div role="dialog" aria-modal="true">Take care</div>');
+    // As the editors of real sites: the hint is an element, and the box is drawn anew after a while. The page never ends loading.
+    if (request.url === '/slow') {
+      return void response.write(`<title>Slow</title><div id="place"></div><script>const send = ${send};
+        const put = () => { place.innerHTML = '<div contenteditable="true" style="width:300px;height:60px"><p data-placeholder="How can I help?">How can I help?</p></div>'; const box = place.firstChild;
+          box.addEventListener('beforeinput', (event) => { event.preventDefault(); box.textContent = (box.querySelector('p') ? '' : box.textContent) + (event.data ?? ''); }); box.onkeydown = (event) => send(event, box.innerText); };
+        put(); setInterval(() => { if (document.activeElement === document.body) return; if (!window.again) { window.again = true; setTimeout(put, 900); } }, 50);</script>`);
+    }
     if (request.url === '/draft') return void response.end('<title>Draft</title><textarea>not finished</textarea>');
     response.writeHead(404).end();
   });
@@ -435,8 +444,11 @@ test('a question from Home goes to two services side by side, once', { timeout: 
   await call('updateSettings', { ask: { left, right, send: true } });
   await call('goHome');
   const ask = async (question: string): Promise<void> => {
-    await ui.getByRole('button', { name: 'Open a service or ask a question' }).click();
-    await ui.getByPlaceholder('Service, workspace or question').fill(question);
+    // On Home the list opens under the field, with no dialog.
+    await ui.getByRole('combobox', { name: 'Open a service or ask a question' }).click();
+    await ui.getByRole('option', { name: 'Site personal' }).waitFor();
+    assert.equal(await ui.locator('dialog[open]').count(), 0);
+    await ui.keyboard.type(question);
     await ui.getByRole('option', { name: /^Ask One/ }).waitFor();
     await ui.keyboard.press('Enter');
   };
@@ -453,10 +465,26 @@ test('a question from Home goes to two services side by side, once', { timeout: 
   await call('goHome');
   await ask('Second question');
   await until(() => inPage(`${base}/one`, 'document.querySelector("textarea")?.value ?? ""'), (text) => text === 'Second question', 'written');
-  await until(() => ui.locator('#notice').textContent(), (text) => text === 'Not asked to Draft. The question is copied: paste it there.', 'told', 30_000);
+  await until(() => ui.locator('#notice').textContent(), (text) => text === 'There is already a text in Draft. The question is copied: paste it there.', 'told', 30_000);
   assert.equal(await inPage(`${base}/draft`, 'document.querySelector("textarea").value'), 'not finished');
   assert.equal(await app.evaluate(({ clipboard }) => clipboard.readText()), 'Second question');
   assert.deepEqual(asked, []);
+
+  // The button of the bar asks from any page. The name of a service is a question too, there.
+  asked.length = 0;
+  await call('updateSettings', { ask: { left, right, send: true } });
+  await open('Site work');
+  await ui.getByRole('button', { name: 'Ask', exact: true }).click();
+  await ui.getByPlaceholder('Ask One and Two').fill('Site');
+  assert.equal(await ui.locator('#switch-list').getByRole('option').count(), 1);
+  await ui.keyboard.press('Enter');
+  await until(async () => [...asked].sort(), (list) => list.length === 2, 'asked from the bar');
+  assert.deepEqual([...asked].sort(), ['/one Site', '/two Site']);
+  await call('setNetworkOff', true);
+  await ui.locator('#ask').waitFor({ state: 'hidden' });
+  await answerDialogs(0);
+  await call('setNetworkOff', false);
+  await ui.locator('#ask').waitFor();
 
   // Nor is anything written under a warning of the site.
   await call('updateSettings', { ask: { left: warning, right: warning, send: true } });
@@ -465,4 +493,61 @@ test('a question from Home goes to two services side by side, once', { timeout: 
   await until(() => urls(), (list) => list.some((url) => url.endsWith('/warning')), 'opened');
   await new Promise((done) => setTimeout(done, 2_500));
   assert.equal(await inPage(`${base}/warning`, 'document.querySelector("textarea").value'), '');
+});
+
+test('on Home a service is opened from the list under the field', async () => {
+  await call('goHome');
+  const field = ui.getByRole('combobox', { name: /^Open a service/ });
+  const options = ui.locator('#home-list').getByRole('option');
+  await field.click();
+  await until(() => options.count(), (count) => count === 3, 'all the services');
+  // Looking elsewhere closes the list and keeps the words, Esc forgets them.
+  await field.fill('site');
+  await ui.locator('#greeting').click();
+  await until(() => options.count(), (count) => count === 0, 'closed');
+  assert.equal(await field.inputValue(), 'site');
+  await field.click();
+  await until(() => options.count(), (count) => count === 2, 'the same words');
+  await ui.keyboard.press('Escape');
+  assert.deepEqual([await options.count(), await field.inputValue()], [0, '']);
+  // The shortcut goes there too, and a click chooses.
+  await app.evaluate(({ Menu }) => { for (const item of Menu.getApplicationMenu()!.items.flatMap((menu) => menu.submenu?.items ?? [])) if (item.accelerator === 'CmdOrCtrl+K') item.click(); });
+  await until(() => options.count(), (count) => count === 3, 'opened by the shortcut');
+  assert.equal(await ui.locator('dialog[open]').count(), 0);
+  await options.filter({ hasText: 'Site personal' }).click();
+  await until(state, (value) => value.config.activeServiceId === 'sp', 'opened');
+  await call('goHome');
+  assert.equal(await field.inputValue(), '');
+});
+
+test('who gets the question is chosen under it and kept, and one button leaves the split view', { timeout: 90_000 }, async () => {
+  const { asked, server } = assistants();
+  const base = `http://localhost:${await listen(server)}`;
+  const ids: Record<string, string> = {};
+  for (const [name, path, keep] of [['One', 'one', '/*'], ['Two', 'two', '/*'], ['Slow', 'slow', '/elsewhere/*']]) {
+    await call('addService', { name, code: name!.slice(0, 2), workspaceId: 'w', startUrl: `${base}/${path}`, keep: [new URL(base).host + keep], auth: [] });
+    ids[name!] = (await state()).config.services.find((item) => item.name === name)!.id;
+    await call('updateService', ids[name!], { messages: false });
+  }
+  await call('updateSettings', { ask: { left: ids.One, right: ids.Two, send: true } });
+  await ui.getByRole('button', { name: 'Ask', exact: true }).click();
+  await ui.locator('#ask-who').getByRole('combobox', { name: 'Left' }).selectOption({ label: 'Slow (Work)' });
+  await ui.getByPlaceholder('Ask Slow and Two').fill('Third question');
+  await ui.keyboard.press('Enter');
+  await until(async () => [...asked].sort(), (list) => list.length === 2, 'asked', 30_000);
+  assert.deepEqual([...asked].sort(), ['/slow Third question', '/two Third question']);
+  assert.deepEqual((await state()).config.settings.ask, { left: ids.Slow, right: ids.Two, send: true });
+
+  await ui.locator('header').getByRole('button', { name: 'Close split view' }).click();
+  await until(state, (value) => value.config.split === null, 'one page');
+
+  // Only one.
+  asked.length = 0;
+  await ui.getByRole('button', { name: 'Ask', exact: true }).click();
+  await ui.locator('#ask-who').getByRole('combobox', { name: 'Left' }).selectOption({ label: 'One (Work)' });
+  await ui.locator('#ask-who').getByRole('combobox', { name: 'Right' }).selectOption({ label: 'Only one service' });
+  await ui.getByPlaceholder('Ask One', { exact: true }).fill('Alone');
+  await ui.keyboard.press('Enter');
+  await until(async () => asked, (list) => list.length === 1, 'asked one');
+  assert.deepEqual([asked, (await state()).config.split], [['/one Alone'], null]);
 });

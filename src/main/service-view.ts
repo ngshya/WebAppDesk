@@ -268,12 +268,18 @@ export class ServiceView {
     return answer;
   }
 
-  /** Opens an address of the service, and waits until it is loaded or the time is over. */
+  /** Opens an address of the service, and waits until its page has taken the place of the one before, or the time is over. */
   async goTo(url: string, limit: number): Promise<void> {
     this.#stopRetry();
     this.#update({ error: null, loading: true, url });
-    // A failure is already reported by `did-fail-load`.
-    await within(limit, this.#options.ready.then(() => (this.contents.isDestroyed() ? undefined : this.contents.loadURL(url))).catch(() => undefined), undefined);
+    const arrived = this.#options.ready.then(() => new Promise<void>((done) => {
+      if (this.contents.isDestroyed()) return done();
+      // Not the end of the loading: some sites go on with it for as long as they are open.
+      this.contents.once('did-navigate', () => done());
+      // A failure is already reported by `did-fail-load`.
+      this.contents.loadURL(url).then(done, () => done());
+    }));
+    await within(limit, arrived.catch(() => undefined), undefined);
   }
 
   #stopRetry(): void {

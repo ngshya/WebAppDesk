@@ -481,3 +481,17 @@ test('offline: the copies are read while the network is off', { timeout: 60_000 
   assert.equal((await state()).offline.editions[rule.id]!.length, 1);
   assert.deepEqual(news.asked, []);
 });
+
+test('offline: a question from the bar leaves the reader', { timeout: 60_000 }, async () => {
+  await addNews();
+  await call('updateService', 'sp', { messages: false });
+  await call('updateSettings', { ask: { left: 'sp', right: 'sp', send: false } });
+  // The reader is opened over the same service that gets the question: nothing else would close it.
+  await open('Site personal');
+  await ui.locator('.group.offline').getByRole('button', { name: /^Daily news/ }).first().click();
+  await ui.locator('#reader').waitFor();
+  await ui.getByRole('button', { name: 'Ask', exact: true }).click();
+  await ui.getByPlaceholder(/^Ask Site personal/).fill('Hello');
+  await ui.keyboard.press('Enter');
+  await ui.locator('#reader').waitFor({ state: 'hidden' });
+});

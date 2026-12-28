@@ -12,53 +12,105 @@ import type { ServiceView } from './service-view.js';
 /** For the page to load and to show its box. */
 const LIMIT_MS = 25_000;
 const STEP_MS = 300;
+/** A page that goes on loading is stopped after this time: until the end of it Electron lets nobody look inside. */
+const LOADING_MS = 10_000;
 /** Steps with something in the box before giving up: some pages put a sentence there for a moment. */
 const BUSY_STEPS = 10;
 
-/** The box to write in: the one with the cursor, or the widest. */
-const FIND = `const boxes = [...document.querySelectorAll('textarea, [contenteditable]')]
-    .filter((box) => box.checkVisibility() && (box.isContentEditable || (box.tagName === 'TEXTAREA' && !box.disabled && !box.readOnly)));
-  const box = boxes.find((item) => item === document.activeElement) ?? boxes.sort((a, b) => b.clientWidth - a.clientWidth)[0];
-  const text = box && (box.tagName === 'TEXTAREA' ? box.value : box.innerText).replace(/\\s+/g, ' ').trim();`;
-/** Nothing is written under a warning or a question of the site: the user must see it first. */
-const HAS_QUESTION = `[...document.querySelectorAll('dialog[open], [aria-modal=true]')].some((item) => item.checkVisibility())`;
-const FOCUS_EMPTY = `(() => { ${FIND} if (!box || ${HAS_QUESTION}) return 'none'; if (text) return 'busy'; box.focus(); return document.activeElement === box ? 'ready' : 'none'; })()`;
-const readBox = `(() => { ${FIND} return document.activeElement === box && !${HAS_QUESTION} ? text : ''; })()`;
+/** The text is written again when it did not arrive: a page can draw its box anew in the meantime. */
+const TRIES = 3;
+const STEPS_FOR_A_TRY = 5;
+
+/** Why a question is not in the page. `done` when it is. */
+export type Outcome = 'done' | 'page' | 'window' | 'box' | 'text' | 'write';
+
+/**
+ * What the page shows: the box to write in, which is the one with the cursor or
+ * the widest, and its text. The hint of an empty box is no text, also where the
+ * site writes it as if it were.
+ */
+const LOOK = `
+  const seen = (item) => item.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && item.getBoundingClientRect().width > 0;
+  const boxes = [...document.querySelectorAll('textarea, [contenteditable]')]
+    .filter((item) => seen(item) && (item.isContentEditable || (item.tagName === 'TEXTAREA' && !item.disabled && !item.readOnly)))
+    .filter((item) => !item.parentElement?.isContentEditable);
+  const box = boxes.find((item) => item.contains(document.activeElement)) ?? boxes.sort((a, b) => b.clientWidth - a.clientWidth)[0];
+  const plain = (value) => (value ?? '').replace(/[\\u200B\\uFEFF]/g, '').replace(/\\s+/g, ' ').trim();
+  const hints = box ? [box, ...box.querySelectorAll('[data-placeholder]')].flatMap((item) => ['placeholder', 'aria-placeholder', 'data-placeholder'].map((name) => plain(item.getAttribute(name)))) : [];
+  const written = box ? plain(box.tagName === 'TEXTAREA' ? box.value : box.innerText) : '';
+  const text = box?.tagName !== 'TEXTAREA' && hints.includes(written) ? '' : written;
+  // A warning or a question of the site: the user must see it first.
+  const hasWindow = [...document.querySelectorAll('dialog[open], [aria-modal=true]')].some((item) => seen(item) && !item.contains(box ?? null));`;
+const PREPARE = `(() => { ${LOOK}
+  if (hasWindow) return 'window';
+  if (!box) return 'box';
+  if (text) return 'text';
+  box.focus();
+  return box.contains(document.activeElement) ? 'ready' : 'box';
+})()`;
+const READ = `(() => { ${LOOK} return !hasWindow && box?.contains(document.activeElement) ? text : ''; })()`;
 
 const pause = (): Promise<void> => new Promise((done) => setTimeout(done, STEP_MS));
 
+/** The keyboard belongs to one page at a time: the others wait for their turn. */
+let turn: Promise<unknown> = Promise.resolve();
+function inTurn<T>(work: () => Promise<T>): Promise<T> {
+  const mine = turn.then(work);
+  turn = mine.catch(() => undefined);
+  return mine;
+}
+
 /**
  * @param mayGoOn Asked before each step: the user may have closed the page, covered the window or cut the network.
- * @returns Whether the question is in the page, and sent if it had to be.
+ * @returns Whether the question is in the page, and sent if it had to be, or why not.
  */
-export async function askPage(page: ServiceView, address: string, question: string, send: boolean, mayGoOn: () => boolean): Promise<boolean> {
+export async function askPage(page: ServiceView, address: string, question: string, send: boolean, mayGoOn: () => boolean): Promise<Outcome> {
   const { contents } = page;
   const deadline = Date.now() + LIMIT_MS;
-  const isInPlace = (): boolean => mayGoOn() && !contents.isDestroyed() && Date.now() < deadline;
-  /** Its own pages only: a sign-in has boxes too. */
-  const isAtHome = (): boolean => page.status.error === null && matchesAny(contents.getURL(), page.service.keep);
-  await page.goTo(address, LIMIT_MS);
+  const patience = Date.now() + LOADING_MS;
+  const canGoOn = (): boolean => mayGoOn() && !contents.isDestroyed();
+  /** Pages of the service, or of the site of the new chat: a sign-in elsewhere has boxes too. */
+  const isAtHome = (): boolean => {
+    const url = contents.getURL();
+    return page.status.error === null && URL.canParse(url) && (new URL(url).origin === new URL(address).origin || matchesAny(url, page.service.keep));
+  };
+  const look = async (): Promise<unknown> => {
+    if (!canGoOn() || !isAtHome()) return 'page';
+    if (page.status.loading) {
+      if (Date.now() > patience) contents.stop();
+      return 'page';
+    }
+    return await page.runBeside(PREPARE) ?? 'page';
+  };
+  await page.goTo(address, LIMIT_MS - LOADING_MS);
 
   // Twice in a row: a page that has just appeared often draws its box again.
-  for (let seen = 0, busy = 0; seen < 2;) {
-    if (!isInPlace()) return false;
-    const box = !page.status.loading && isAtHome() ? await page.runBeside(FOCUS_EMPTY) : 'none';
-    seen = box === 'ready' ? seen + 1 : 0;
-    busy = box === 'busy' ? busy + 1 : 0;
-    if (busy > BUSY_STEPS) return false;
+  let last: unknown = 'page';
+  for (let ready = 0, busy = 0; ready < 2;) {
+    last = await look();
+    ready = last === 'ready' ? ready + 1 : 0;
+    busy = last === 'text' ? busy + 1 : 0;
+    if (!canGoOn() || busy > BUSY_STEPS || (ready === 0 && Date.now() > deadline)) return last === 'ready' ? 'page' : last as Outcome;
     await pause();
   }
-  if (!isInPlace() || !isAtHome() || await page.runBeside(FOCUS_EMPTY) !== 'ready') return false;
-  await contents.insertText(question);
-  // The site needs a moment to take it. If it is not there whole, nothing is sent.
-  do {
-    await pause();
-    if (!isInPlace()) return false;
-  } while (await page.runBeside(readBox) !== question);
-  if (!send) return true;
-  if (!isInPlace() || !isAtHome()) return false;
-  contents.sendInputEvent({ type: 'keyDown', keyCode: 'Return' });
-  contents.sendInputEvent({ type: 'char', keyCode: 'Return' });
-  contents.sendInputEvent({ type: 'keyUp', keyCode: 'Return' });
-  return true;
+  return inTurn(async () => {
+    for (let tries = 0; tries < TRIES; tries += 1) {
+      // Only an empty box: what came late is never doubled.
+      last = await look();
+      if (last !== 'ready') return last as Outcome;
+      contents.focus();
+      await contents.insertText(question);
+      for (let steps = 0; steps < STEPS_FOR_A_TRY; steps += 1) {
+        await pause();
+        if (!canGoOn() || !isAtHome()) return 'page';
+        // If it is not there whole, nothing is sent.
+        if (await page.runBeside(READ) !== question) continue;
+        if (!send) return 'done';
+        if (!canGoOn() || !isAtHome()) return 'page';
+        for (const type of ['keyDown', 'char', 'keyUp'] as const) contents.sendInputEvent({ type, keyCode: 'Return' });
+        return 'done';
+      }
+    }
+    return 'write';
+  });
 }

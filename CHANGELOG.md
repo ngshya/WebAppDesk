@@ -5,6 +5,20 @@ What changes for who uses the app. Versions are numbered as in
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-12-28
+
+### Added
+- The button Ask, beside Home in the bar, writes a question for your two assistants from any page. Under it you choose which two services get it, or only one, and the choice is kept.
+
+### Changed
+- On Home, the list of the services opens under the field, without a window above. Ctrl/Cmd+K does the same there.
+- In split view a button with words, "Close split view", goes back to one page.
+- When a question does not reach a service, you are told why.
+
+### Fixed
+- A question gets lost less easily in pages that go on loading, that draw their text box again, or whose service was saved with other addresses. Tried only with local pages.
+- The border of the chosen service in that list is no longer cut.
+
 ## [0.14.0] - 2026-12-28
 
 ### Added
