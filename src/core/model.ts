@@ -286,12 +286,22 @@ export interface AppState {
   power: PowerState & { saving: Saving };
   login: LoginRequest | null;
   offline: OfflineState;
+  /** The pages that answer a question, or null. They are of no service, and are not saved. */
+  search: SearchState | null;
   /** The small browser, or null when it is closed. */
   browser: BrowserState | null;
   /** Result of the search in the page, or null when it is closed. */
   find: { matches: number; current: number } | null;
   /** Dictionaries that can be chosen. Empty where the system decides. */
   dictionaries: string[];
+}
+
+export interface SearchState {
+  question: string;
+  /** False while the user looks at a service. */
+  isShown: boolean;
+  /** From left to right. */
+  pages: Array<{ name: string; loading: boolean; error: string | null }>;
 }
 
 /** Page of the small browser where a site is looked at before it is saved. */
@@ -384,8 +394,10 @@ export interface DeskActions {
   detach(serviceId: string): Promise<void>;
   attach(serviceId: string): Promise<void>;
   setPrivacy(on: boolean): Promise<void>;
-  /** Opens a new chat in the chosen services, and writes the question there. */
+  /** Opens a new page for each of the chosen services, and writes the question there. */
   ask(question: string): Promise<Result>;
+  /** Shows the answers again, closes them, or loads one of the pages again. */
+  searchGo(where: 'show' | 'close' | 'reload', index?: number): Promise<void>;
   /** Closes every page and refuses every connection, or asks and allows them again. */
   setNetworkOff(off: boolean): Promise<void>;
   /** Opens the menu with the durations of do not disturb. */

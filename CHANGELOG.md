@@ -5,6 +5,14 @@ What changes for who uses the app. Versions are numbered as in
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-12-28
+
+### Changed
+- A question opens new pages, and no longer uses those of your services, which stay as they are. The new pages share the sign-in of the services that you choose. "Close search" closes them and everything is as before; if you look at a service in the meantime, the answers wait under their own button in the bar.
+
+### Fixed
+- A question is no longer lost when the page draws its box again in the moment in which it is sent.
+
 ## [0.15.0] - 2026-12-28
 
 ### Added

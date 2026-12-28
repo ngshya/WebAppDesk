@@ -89,6 +89,7 @@ function connectBridge(desk: Desk, window: BrowserWindow): void {
     setPrivacy: (on) => desk.setPrivacy(on === true),
     setNetworkOff: (off) => desk.setNetworkOff(off === true),
     ask: (question) => desk.ask(question),
+    searchGo: (where, index) => desk.searchGo(where, index),
     lock: () => desk.lock(),
     unlock: (pin) => desk.unlock(pin),
     unlockWithTouchId: () => desk.unlockWithTouchId(),

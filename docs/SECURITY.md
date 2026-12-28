@@ -24,7 +24,7 @@ The sites are treated as untrusted: one of them could be attacked or show hostil
 | Crash while saving | Written to a temporary file first |
 | Pages opened by themselves for offline reading | Same sandbox, in a window never shown; no permissions, downloads, new windows, sound or questions. Links that sign out or change something are not followed. Sites that are not services get a session of their own, that of the small browser |
 | The user wants no connection at all | "Cut the network" closes every page, stops the workers of the sites and refuses new connections in every session. It acts only on this app, and what was already sent is sent |
-| The app writes a question in a page | Only after a click or Enter of the user, once, in the services chosen, on their own addresses and in an empty box; the answers are never read |
+| The app writes a question in a page | Only after a click or Enter of the user, once, in the services chosen, on their own addresses and in an empty box; the answers are never read. Its pages follow the same rules as those of the services |
 | Any site opened in the small browser | Same sandbox, only http and https, a session apart from every workspace; no permissions, downloads, passwords of the network or new windows. One button deletes all that it keeps |
 | Hostile content in an offline copy | Only pictures and plain text are kept, no code; the pictures are served only by exact name, and never while the app is locked |
 | Two copies of the app | The second one only shows the first |

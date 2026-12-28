@@ -455,8 +455,10 @@ test('a question from Home goes to two services side by side, once', { timeout: 
   await ask('What is "2 + 2"?');
   await until(async () => [...asked].sort(), (list) => list.length === 2, 'both asked');
   assert.deepEqual([...asked].sort(), ['/one What is "2 + 2"?', '/two What is "2 + 2"?']);
-  const { split } = (await state()).config;
-  assert.deepEqual([split?.left, split?.right], [left, right]);
+  // In pages of their own: nothing changed for the services.
+  const { search, config } = await state();
+  assert.deepEqual([search?.isShown, search?.pages.map((page) => page.name)], [true, ['One', 'Two']]);
+  assert.deepEqual([config.split, config.activeServiceId], [null, null]);
   assert.equal(await ui.locator('#notice').isVisible(), false);
 
   // Without sending: the text waits in the page. What the user had begun is never mixed with it.
@@ -520,7 +522,7 @@ test('on Home a service is opened from the list under the field', async () => {
   assert.equal(await field.inputValue(), '');
 });
 
-test('who gets the question is chosen under it and kept, and one button leaves the split view', { timeout: 90_000 }, async () => {
+test('who gets the question is chosen under it and kept', { timeout: 90_000 }, async () => {
   const { asked, server } = assistants();
   const base = `http://localhost:${await listen(server)}`;
   const ids: Record<string, string> = {};
@@ -538,8 +540,8 @@ test('who gets the question is chosen under it and kept, and one button leaves t
   assert.deepEqual([...asked].sort(), ['/slow Third question', '/two Third question']);
   assert.deepEqual((await state()).config.settings.ask, { left: ids.Slow, right: ids.Two, send: true });
 
-  await ui.locator('header').getByRole('button', { name: 'Close split view' }).click();
-  await until(state, (value) => value.config.split === null, 'one page');
+  await ui.getByRole('button', { name: 'Close search' }).click();
+  await until(state, (value) => value.search === null, 'closed');
 
   // Only one.
   asked.length = 0;
@@ -549,5 +551,71 @@ test('who gets the question is chosen under it and kept, and one button leaves t
   await ui.getByPlaceholder('Ask One', { exact: true }).fill('Alone');
   await ui.keyboard.press('Enter');
   await until(async () => asked, (list) => list.length === 1, 'asked one');
-  assert.deepEqual([asked, (await state()).config.split], [['/one Alone'], null]);
+  assert.deepEqual([asked, (await state()).search?.pages.length], [['/one Alone'], 1]);
+});
+
+test('a box drawn again just before Return does not lose the question, nor send it twice', { timeout: 60_000 }, async () => {
+  const { asked, server } = assistants();
+  const base = `http://localhost:${await listen(server)}`;
+  await call('addService', { name: 'Two', code: 'TW', workspaceId: 'w', startUrl: `${base}/two`, keep: [`${new URL(base).host}/*`], auth: [] });
+  const id = (await state()).config.services.find((item) => item.name === 'Two')!.id;
+  await call('updateService', id, { messages: false });
+  await call('updateSettings', { ask: { left: id, right: id, send: true } });
+  // The first keys wait until the page has put another box in the place of the one with the text.
+  await app.evaluate(({ app: electron }) => electron.once('web-contents-created', (_event, contents) => {
+    const send = contents.sendInputEvent.bind(contents);
+    let drawn: Promise<unknown> | undefined;
+    contents.sendInputEvent = (event) => {
+      drawn ??= contents.executeJavaScript('{ const old = document.getElementById("box"); const box = old.cloneNode(); box.onkeydown = (event) => { if (event.key === "Enter") { event.preventDefault(); navigator.sendBeacon("/asked", "again " + box.innerText); box.textContent = ""; } }; old.replaceWith(box); } 1');
+      void drawn.then(() => send(event));
+    };
+  }));
+  assert.deepEqual(await call('ask', 'Lost?'), { ok: true });
+  await until(async () => asked, (list) => list.length > 0, 'asked');
+  await new Promise((done) => setTimeout(done, 1_500));
+  assert.deepEqual(asked, ['again Lost?']);
+});
+
+test('the answers are in pages apart, with the same sign-in, and closing them leaves all as it was', { timeout: 60_000 }, async () => {
+  const { asked, server } = assistants();
+  const base = `http://localhost:${await listen(server)}`;
+  await call('addService', { name: 'Two', code: 'TW', workspaceId: 'w', startUrl: `${base}/two`, keep: [`${new URL(base).host}/*`], auth: [] });
+  const id = (await state()).config.services.find((item) => item.name === 'Two')!.id;
+  await call('updateService', id, { messages: false });
+  await call('updateSettings', { ask: { left: id, right: id, send: true } });
+  await open('Two');
+  // Something in the page of the service that would be lost if it was used, and a cookie as a sign-in.
+  await inPage(`${base}/two`, 'document.cookie = "user=anna"; document.getElementById("box").textContent = "my draft"; window.mine = true; 1');
+  await call('openBeside', 'sp');
+  await until(state, (value) => value.status.sp?.opened === true && !value.status.sp.loading, 'beside');
+  const before = (await state()).config;
+  const pages = (await urls()).length;
+
+  void call('ask', 'Where?');
+  await until(async () => asked, (list) => list.length === 1, 'asked');
+  assert.equal((await urls()).length, pages + 1);
+  const all = await app.evaluate(({ webContents }, start) => Promise.all(webContents.getAllWebContents().filter((item) => item.getURL().startsWith(start))
+    .map((item) => item.executeJavaScript('[Boolean(window.mine), document.cookie, document.getElementById("box").textContent]'))), `${base}/two`) as Array<[boolean, string, string]>;
+  assert.deepEqual(all.sort((a, b) => Number(b[0]) - Number(a[0])), [[true, 'user=anna', 'my draft'], [false, 'user=anna', 'Where?']]);
+
+  assert.deepEqual((await state()).config, before);
+
+  // Looking at a service keeps the answers.
+  await tile('Site work').click();
+  await until(state, (value) => value.search?.isShown === false && value.config.activeServiceId === 'sw', 'a service in the meantime');
+  await tile('Site personal').click();
+  await ui.getByRole('button', { name: 'Answers to: Where?' }).click();
+  await until(state, (value) => value.search?.isShown === true, 'again');
+  await ui.getByRole('button', { name: 'Close search' }).click();
+  await until(state, (value) => value.search === null, 'closed');
+  assert.equal(await inPage(`${base}/two`, 'document.getElementById("box").textContent'), 'my draft');
+  await until(async () => (await urls()).filter((url) => url.startsWith(`${base}/two`)).length, (count) => count === 1, 'the page is gone');
+
+  // The network switch closes them too.
+  const last = call('ask', 'Again?');
+  await until(async () => asked, (list) => list.length === 2, 'asked again');
+  await call('setNetworkOff', true);
+  assert.equal((await state()).search, null);
+  // It ends quietly, and before the app closes.
+  assert.deepEqual(await last, { ok: true });
 });

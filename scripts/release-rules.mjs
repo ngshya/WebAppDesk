@@ -87,6 +87,19 @@ export function checkedRun(runs, { repository, head }) {
     && run.path === '.github/workflows/ci.yml' && run.head_repository?.full_name?.toLowerCase() === repository.toLowerCase())?.id ?? null;
 }
 
+/**
+ * GitHub has few Macs, and cancels a job that has waited 15 minutes for one.
+ *
+ * @returns Whether this is the only reason why the checks failed: the job of the
+ * Mac never had a machine. Anything that really ran and failed is left to a person.
+ */
+export function lacksMac(jobs) {
+  const bad = jobs.filter((job) => !['success', 'skipped'].includes(job.conclusion));
+  const isWaiting = (job) => job.name === 'macOS package' && job.conclusion === 'cancelled' && !job.runner_id;
+  // "macOS" only repeats the result of the package.
+  return bad.some(isWaiting) && bad.every((job) => isWaiting(job) || job.name === 'macOS');
+}
+
 /** @returns Whether these are the files of all the systems, made from this very content. */
 export function hasPackages(artifacts, tree) {
   const present = artifacts.filter((item) => !item.expired && item.name.startsWith('package-')).map((item) => item.name).sort();

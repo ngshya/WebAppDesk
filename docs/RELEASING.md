@@ -31,6 +31,10 @@ packages: they can be downloaded from the page of the checks and tried first.
 "macOS app, for information" is not needed to merge: it can wait long for a free Mac.
 When it has ended and is red, read it before the merge.
 
+"macOS" is needed, and can fail because GitHub had no free Mac for 15 minutes. "Another Mac"
+then runs it again by itself, up to three times: wait while it goes on. It never
+repeats a check that really ran and failed.
+
 Merge it with **"Create a merge commit"**. With "Squash" or "Rebase", `main` and
 `develop` would no longer share their history, and the next pull request would
 be full of false conflicts.

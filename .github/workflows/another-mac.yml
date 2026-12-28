@@ -1,0 +1,42 @@
+# Runs the checks of macOS again when GitHub had no free Mac.
+#
+# GitHub cancels a job that has waited 15 minutes for a machine. This job waits on
+# Linux, which costs nothing here, and asks again. It never repeats a check that
+# ran and failed: see `lacksMac` in scripts/release-rules.mjs.
+name: Another Mac
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  # A new push has checks of its own.
+  group: another-mac-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  again:
+    name: Another Mac, for information
+    # Copies of the repository get no permission to do it, and must not.
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    permissions:
+      contents: read
+      actions: write # Starts again the jobs that failed. Nothing else has it.
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+      - name: Wait, and ask again if there was no Mac
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ github.head_ref }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: node scripts/another-mac.mjs "$GITHUB_REPOSITORY" "$BRANCH" "$HEAD"
