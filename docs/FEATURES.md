@@ -18,7 +18,7 @@ macOS and Windows are to be checked by hand.
 | Installation | Releases on GitHub, installed with `npm run update` | Tested with a simulated release on Linux; to be tried on GitHub and on macOS |
 | Installation | Installers for Windows, macOS (Apple and Intel) and Linux Mint, Ubuntu, Debian in each release | Installed, opened and removed by the checks on GitHub; the warnings of macOS and Windows, only by hand |
 | Installation | Start at login | Written and removed on Linux by hand; to be checked on macOS |
-| Home | What to read, favorites (one service or a pair side by side), memory and hours; shown at start, if wanted | Tested |
+| Home | A field that opens a service or takes a question, with its list under it; what to read, favorites (one service or a pair side by side), memory and hours; shown at start, if wanted | Tested |
 | Services | Edit name, initials, address and patterns; remove | Tested |
 | Services | Reorder inside a workspace by dragging | Rule tested, dragging not |
 | Services | Return to the start page after a time without use | Rule tested |

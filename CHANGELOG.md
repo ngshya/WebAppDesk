@@ -8,6 +8,12 @@ What changes for who uses the app. Versions are numbered as in
 ### Added
 - The button Ask, beside Home in the bar, writes a question for your two assistants from any page.
 
+### Changed
+- On Home, the list of the services opens under the field, without a window above. Ctrl/Cmd+K does the same there.
+
+### Fixed
+- The border of the chosen service in that list is no longer cut.
+
 ## [0.14.0] - 2026-12-28
 
 ### Added

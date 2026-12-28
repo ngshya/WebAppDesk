@@ -324,6 +324,8 @@ test('states are icons, visible also in the narrow bar', async () => {
 });
 
 test('quick switch opens a service from the keyboard', async () => {
+  // Over a page it is a dialog. On Home it is the field of Home.
+  await open('Site work');
   await ui.getByRole('button', { name: 'Switch to' }).click();
   await ui.getByRole('combobox', { name: 'Service or workspace' }).fill('site pers');
   await ui.keyboard.press('Enter');
@@ -435,8 +437,11 @@ test('a question from Home goes to two services side by side, once', { timeout: 
   await call('updateSettings', { ask: { left, right, send: true } });
   await call('goHome');
   const ask = async (question: string): Promise<void> => {
-    await ui.getByRole('button', { name: 'Open a service or ask a question' }).click();
-    await ui.getByPlaceholder('Service, workspace or question').fill(question);
+    // On Home the list opens under the field, with no dialog.
+    await ui.getByRole('combobox', { name: 'Open a service or ask a question' }).click();
+    await ui.getByRole('option', { name: 'Site personal' }).waitFor();
+    assert.equal(await ui.locator('dialog[open]').count(), 0);
+    await ui.keyboard.type(question);
     await ui.getByRole('option', { name: /^Ask One/ }).waitFor();
     await ui.keyboard.press('Enter');
   };
@@ -481,4 +486,29 @@ test('a question from Home goes to two services side by side, once', { timeout: 
   await until(() => urls(), (list) => list.some((url) => url.endsWith('/warning')), 'opened');
   await new Promise((done) => setTimeout(done, 2_500));
   assert.equal(await inPage(`${base}/warning`, 'document.querySelector("textarea").value'), '');
+});
+
+test('on Home a service is opened from the list under the field', async () => {
+  await call('goHome');
+  const field = ui.getByRole('combobox', { name: /^Open a service/ });
+  const options = ui.locator('#home-list').getByRole('option');
+  await field.click();
+  await until(() => options.count(), (count) => count === 3, 'all the services');
+  // Looking elsewhere closes the list and keeps the words, Esc forgets them.
+  await field.fill('site');
+  await ui.locator('#greeting').click();
+  await until(() => options.count(), (count) => count === 0, 'closed');
+  assert.equal(await field.inputValue(), 'site');
+  await field.click();
+  await until(() => options.count(), (count) => count === 2, 'the same words');
+  await ui.keyboard.press('Escape');
+  assert.deepEqual([await options.count(), await field.inputValue()], [0, '']);
+  // The shortcut goes there too, and a click chooses.
+  await app.evaluate(({ Menu }) => { for (const item of Menu.getApplicationMenu()!.items.flatMap((menu) => menu.submenu?.items ?? [])) if (item.accelerator === 'CmdOrCtrl+K') item.click(); });
+  await until(() => options.count(), (count) => count === 3, 'opened by the shortcut');
+  assert.equal(await ui.locator('dialog[open]').count(), 0);
+  await options.filter({ hasText: 'Site personal' }).click();
+  await until(state, (value) => value.config.activeServiceId === 'sp', 'opened');
+  await call('goHome');
+  assert.equal(await field.inputValue(), '');
 });

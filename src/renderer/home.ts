@@ -4,7 +4,7 @@ import { openUntil } from '../core/schedule.js';
 import { code, desk, icon, serviceById, services, size, state, whenChanged, workspaceOf } from './context.js';
 import { button, find, make } from './dom.js';
 import { closeFind } from './pages.js';
-import { askLabel, canAsk, openSwitch } from './switcher.js';
+import { askLabel, canAsk, closeHomeList, openSwitch } from './switcher.js';
 
 const homePage = find('#home-page');
 const modifier = (): string => (state.platform === 'darwin' ? 'Cmd' : 'Ctrl');
@@ -23,13 +23,15 @@ export function drawHome(): void {
   const askButton = find('#ask');
   askButton.hidden = !canAsk();
   askButton.title = askLabel();
-  if (!isHome) return;
+  if (!isHome) return closeHomeList();
 
   const now = new Date();
   const hour = now.getHours();
   find('#greeting').textContent = hour >= 5 && hour < 12 ? t('Good morning') : hour >= 12 && hour < 18 ? t('Good afternoon') : t('Good evening');
   find('#today').textContent = now.toLocaleDateString(locale(), { weekday: 'long', day: 'numeric', month: 'long' });
-  find('#home-switch span').textContent = canAsk() ? t('Open a service or ask a question') : t('Open a service');
+  const field = find<HTMLInputElement>('#home-text');
+  field.placeholder = canAsk() ? t('Open a service or ask a question') : t('Open a service');
+  field.setAttribute('aria-label', field.placeholder);
   find('kbd', homePage).textContent = `${modifier()}+K`;
 
   const unread = services().map((service) => ({
