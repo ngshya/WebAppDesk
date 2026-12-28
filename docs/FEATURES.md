@@ -44,6 +44,7 @@ macOS and Windows are to be checked by hand.
 | Notifications | A click opens the service and the chat | Not tested |
 | Notifications | Test button, and a warning when the system refuses them | Tested with a simulated refusal; to be checked on a Mac |
 | Notifications | Do not disturb, with a duration | Tested |
+| Notifications | A dot on the icon in the system bar when something is unread, with the count under the pointer | What the icon is asked to show is tested; not seen on a real Mac or Windows |
 | Notifications | Unread count from the icon number or the title | Tested; on Telegram only with a count made by hand |
 | Privacy | Privacy mode from the bar, the menu, the system bar and a global shortcut | Button tested, the others not |
 | Privacy | PIN, lock after a time without use, fingerprint on macOS | PIN tested, timer and fingerprint not |

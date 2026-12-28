@@ -111,6 +111,31 @@ test('do not disturb: one click stops notifications and sound of all', async () 
   assert.equal(await notifyFrom('Anna', 'hello again'), 'shown');
 });
 
+test('the icon in the system bar tells when something is unread, but not in Privacy mode', async () => {
+  // No test can see that bar: what the icon is asked to show is written down.
+  await app.evaluate(({ Tray }) => {
+    const seen = globalThis as unknown as { tray: { text: string; image: string } };
+    seen.tray = { text: '', image: '' };
+    Tray.prototype.setToolTip = (text) => { seen.tray.text = text; };
+    Tray.prototype.setImage = (image) => { seen.tray.image = (image as Electron.NativeImage).toDataURL(); };
+  });
+  const tray = () => app.evaluate(() => (globalThis as unknown as { tray: { text: string; image: string } }).tray);
+  const shows = (text: string, image?: string) => until(tray, (now) => now.text === text && now.image.length > 100 && (!image || now.image === image), text);
+  await call('hibernate', 'sw');
+  await open('Site personal');
+  await inPage(site, 'navigator.setAppBadge(3)');
+  await until(tray, ({ text }) => text === 'WebAppDesk, 3 unread', 'three');
+  await inPage(site, 'navigator.clearAppBadge()');
+  const { image: plain } = await shows('WebAppDesk');
+  await inPage(site, 'navigator.setAppBadge(5)');
+  const { image: dotted } = await shows('WebAppDesk, 5 unread');
+  assert.notEqual(dotted, plain);
+  await call('setPrivacy', true);
+  await shows('WebAppDesk, Privacy mode is on', plain);
+  await call('setPrivacy', false);
+  await shows('WebAppDesk, 5 unread', dotted);
+});
+
 test('the bell shows what is unread', async () => {
   await call('hibernate', 'sw');
   await open('Site personal');

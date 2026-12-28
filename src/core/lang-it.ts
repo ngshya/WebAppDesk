@@ -142,6 +142,7 @@ const words: Dictionary = {
   'macOS did not accept it. Add WebAppDesk in System Settings, General, Login Items.': 'macOS non lo ha accettato. Aggiungi WebAppDesk in Impostazioni di Sistema, Generali, Elementi login.',
   'The system did not accept it.': 'Il sistema non lo ha accettato.',
   'WebAppDesk, Privacy mode is on': 'WebAppDesk, modalità privacy attiva',
+  'WebAppDesk, {count} unread': 'WebAppDesk, {count} non letti',
   'WebAppDesk could not start': 'Impossibile avviare WebAppDesk',
   'Lock now': 'Blocca ora',
   'Hide WebAppDesk': 'Nascondi WebAppDesk',

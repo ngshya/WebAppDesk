@@ -112,6 +112,8 @@ export class Desk {
 
   /** Called when the menus must show another state. */
   onMenuChange: () => void = () => undefined;
+  /** Unread messages of all, for the icon in the system bar. Zero while the app is covered. */
+  onUnread: (count: number) => void = () => undefined;
 
   constructor(private readonly window: BrowserWindow, private readonly configPath: string, config: Config) {
     this.#config = config;
@@ -259,8 +261,9 @@ export class Desk {
       const state = this.state();
       this.window.webContents.send('state', state);
       // The app icon shows the total, where the system supports it.
-      const unread = Object.values(state.status).reduce((total, item) => total + item.unread, 0);
-      app.setBadgeCount(this.covered ? 0 : unread);
+      const unread = this.covered ? 0 : Object.values(state.status).reduce((total, item) => total + item.unread, 0);
+      app.setBadgeCount(unread);
+      this.onUnread(unread);
     }, 40);
   };
 

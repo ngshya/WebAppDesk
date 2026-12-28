@@ -5,6 +5,9 @@ What changes for who uses the app. Versions are numbered as in
 
 ## [Unreleased]
 
+### Added
+- The icon in the system bar has a dot when something is unread, and tells how many when the pointer rests on it. In Privacy mode it shows nothing.
+
 ## [0.12.1] - 2026-12-28
 
 ### Added
