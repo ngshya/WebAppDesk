@@ -38,14 +38,29 @@ user: the sandbox of the browser never starts as root.
 | Folder | Content |
 |---|---|
 | `src/core` | Rules without Electron: links, notifications, sleep, settings, split view |
-| `src/main` | Window, pages, sessions, menus and the bridge. `desk.ts` is the only owner of the state |
+| `src/main` | Window, pages, sessions, menus and the bridge. `desk.ts` is the only owner of the settings and of the pages; its parts receive from it only what they need |
 | `src/renderer` | The interface. It draws the state and sends requests; it decides nothing |
 | `test`, `test/e2e` | Tests of the rules, and of the real app |
 | `scripts` | Packages, releases and updates |
 | `docs` | [Features](docs/FEATURES.md), [decisions](docs/DECISIONS.md), [security](docs/SECURITY.md), [to do](docs/TODO.md), [installation](docs/INSTALL.md) |
 
+To read little, open only the row of what you change:
+
+| Subject | Rules in `src/core` | `src/main` | `src/renderer` | App tests | Decisions |
+|---|---|---|---|---|---|
+| Offline reading | `offline` | `offline`, `offline-rules`, `offline-camera`; small browser: `browser-panel`, `mini-browser` | `offline-*`, `browser` | `offline` | `offline` |
+| Sleep, memory, battery | `idle`, `memory`, `power`, `schedule` | `sleeper`, `energy`, `usage` | `settings` | `sleep` | `sleep` |
+| Notifications, unread | `notifications`, `filter` | `notices`, `page-preload` | `lists`, `bar` | `notifications` | `notifications` |
+| Pages, links, sign-ins | `links`, `user-agent`, `passkeys`, `proxy`, `certificates` | `service-view`, `workspace-session`, `certificate-*`, `logins`, `finder`, `downloads` | `pages`, `login-dialog` | `pages` | `pages` |
+| Bar, Home, split, window | `layout`, `split`, `favorites`, `palettes` | `desk`, `window-fit`, `menu`, `icons` | `bar`, `home`, `pages`, `switcher`, `service-form` | `interface` | `interface` |
+| Settings, lock, backup | `config`, `settings`, `store`, `pin`, `backup` | `desk`, `pin-store`, `backup-files` | `settings`, `texts` | `restart` | `interface` |
+| Tests, packages, releases | | | | `support` | `project` |
+
+`core/model.ts` has the types of all, `renderer/context.ts` what the interface
+shares. The files `lang-xx.ts` are long: search in them, do not read them whole.
+
 An action of the interface exists in four places: `DeskActions` in
-`core/model.ts`, `main/preload.cts`, `main/main.ts` and `main/desk.ts`. The
+`core/model.ts`, `main/preload.cts`, `main/main.ts`, and `main/desk.ts` or one of its parts. The
 compiler complains when one is missing.
 
 ## Rules
