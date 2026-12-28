@@ -5,6 +5,8 @@ What changes for who uses the app. Versions are numbered as in
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-28
+
 ### Added
 - The icon in the system bar has a dot when something is unread, and tells how many when the pointer rests on it. In Privacy mode it shows nothing.
 - "Cut the network", in the bar, in the menus and with Ctrl/Cmd+Alt+Shift+X: closes every page and stops every connection of the app at once, without asking. It stays so after a restart, until you turn it back on. The offline copies can still be read. What was written and not sent is lost, and calls end.
