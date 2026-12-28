@@ -554,6 +554,28 @@ test('who gets the question is chosen under it and kept', { timeout: 90_000 }, a
   assert.deepEqual([asked, (await state()).search?.pages.length], [['/one Alone'], 1]);
 });
 
+test('a box drawn again just before Return does not lose the question, nor send it twice', { timeout: 60_000 }, async () => {
+  const { asked, server } = assistants();
+  const base = `http://localhost:${await listen(server)}`;
+  await call('addService', { name: 'Two', code: 'TW', workspaceId: 'w', startUrl: `${base}/two`, keep: [`${new URL(base).host}/*`], auth: [] });
+  const id = (await state()).config.services.find((item) => item.name === 'Two')!.id;
+  await call('updateService', id, { messages: false });
+  await call('updateSettings', { ask: { left: id, right: id, send: true } });
+  // The first keys wait until the page has put another box in the place of the one with the text.
+  await app.evaluate(({ app: electron }) => electron.once('web-contents-created', (_event, contents) => {
+    const send = contents.sendInputEvent.bind(contents);
+    let drawn: Promise<unknown> | undefined;
+    contents.sendInputEvent = (event) => {
+      drawn ??= contents.executeJavaScript('{ const old = document.getElementById("box"); const box = old.cloneNode(); box.onkeydown = (event) => { if (event.key === "Enter") { event.preventDefault(); navigator.sendBeacon("/asked", "again " + box.innerText); box.textContent = ""; } }; old.replaceWith(box); } 1');
+      void drawn.then(() => send(event));
+    };
+  }));
+  assert.deepEqual(await call('ask', 'Lost?'), { ok: true });
+  await until(async () => asked, (list) => list.length > 0, 'asked');
+  await new Promise((done) => setTimeout(done, 1_500));
+  assert.deepEqual(asked, ['again Lost?']);
+});
+
 test('the answers are in pages apart, with the same sign-in, and closing them leaves all as it was', { timeout: 60_000 }, async () => {
   const { asked, server } = assistants();
   const base = `http://localhost:${await listen(server)}`;
@@ -590,8 +612,10 @@ test('the answers are in pages apart, with the same sign-in, and closing them le
   await until(async () => (await urls()).filter((url) => url.startsWith(`${base}/two`)).length, (count) => count === 1, 'the page is gone');
 
   // The network switch closes them too.
-  void call('ask', 'Again?');
+  const last = call('ask', 'Again?');
   await until(async () => asked, (list) => list.length === 2, 'asked again');
   await call('setNetworkOff', true);
   assert.equal((await state()).search, null);
+  // It ends quietly, and before the app closes.
+  assert.deepEqual(await last, { ok: true });
 });

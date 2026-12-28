@@ -48,7 +48,23 @@ const PREPARE = `(() => { ${LOOK}
   box.focus();
   return box.contains(document.activeElement) ? 'ready' : 'box';
 })()`;
-const READ = `(() => { ${LOOK} return !hasWindow && box?.contains(document.activeElement) ? text : ''; })()`;
+
+/**
+ * Asked just before Return: remembers whether the key reaches the box. A page can
+ * draw its box anew in that very moment, and the key would be lost in silence.
+ * The place where it arrives tells it, not the text: a site that takes the
+ * question empties the box at once.
+ */
+const listen = (question: string): string => `(() => { ${LOOK}
+  const isThere = !hasWindow && box?.contains(document.activeElement) && text === ${JSON.stringify(question)};
+  if (!isThere) return false;
+  globalThis.returnArrived = null;
+  globalThis.addEventListener('keydown', (event) => {
+    globalThis.returnArrived = box.contains(event.target) || (() => { ${LOOK} return Boolean(box?.contains(event.target)) && text === ${JSON.stringify(question)}; })();
+  }, { capture: true, once: true });
+  return true;
+})()`;
+const ARRIVED = 'globalThis.returnArrived';
 
 const pause = (): Promise<void> => new Promise((done) => setTimeout(done, STEP_MS));
 
@@ -106,11 +122,14 @@ export async function askPage(page: ServiceView, question: string, send: boolean
         await pause();
         if (!canGoOn() || !isAtHome()) return 'page';
         // If it is not there whole, nothing is sent.
-        if (await page.runBeside(READ) !== question) continue;
+        if (await page.runBeside(listen(question)) !== true) continue;
         if (!send) return 'done';
         if (!canGoOn() || !isAtHome()) return 'page';
         for (const type of ['keyDown', 'char', 'keyUp'] as const) contents.sendInputEvent({ type, keyCode: 'Return' });
-        return 'done';
+        await pause();
+        // Only when it surely went elsewhere: without an answer, as when the page has moved on, a second one could send it twice.
+        if (!canGoOn() || await page.runBeside(ARRIVED) !== false) return 'done';
+        break;
       }
     }
     return 'write';
