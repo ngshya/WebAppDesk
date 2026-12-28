@@ -47,7 +47,7 @@ export function buildMenu(desk: Desk): Menu {
         { label: t('Reload'), accelerator: 'CmdOrCtrl+R', click: () => desk.reload() },
         { label: t('Address bar'), accelerator: 'CmdOrCtrl+L', click: () => desk.command({ name: 'address' }) },
         { label: t('Copy address'), accelerator: 'CmdOrCtrl+Shift+C', click: () => desk.copyAddress() },
-        { label: t('Hibernate all the others'), enabled: !desk.covered, click: () => void desk.hibernateOthers() },
+        { label: t('Hibernate all the others'), enabled: !desk.covered, click: () => void desk.sleeper.hibernateOthers() },
         { type: 'separator' },
         { label: t('Zoom in'), accelerator: 'CmdOrCtrl+Plus', click: zoom(0.5) },
         { label: t('Zoom out'), accelerator: 'CmdOrCtrl+-', click: zoom(-0.5) },
@@ -93,8 +93,8 @@ export function buildServiceMenu(desk: Desk, serviceId: string): Menu | null {
     { label: t('Open in browser'), enabled: open, click: () => desk.openInBrowser(serviceId) },
     { label: t('Save for offline reading'), click: () => desk.offlineCommand(serviceId) },
     { type: 'separator' },
-    { label: t('Check for news now'), enabled: !open && service.used, click: () => void desk.checkNow(serviceId) },
-    { label: t('Hibernate'), enabled: open, click: () => void desk.hibernate(serviceId) },
+    { label: t('Check for news now'), enabled: !open && service.used, click: () => void desk.sleeper.checkNow(serviceId) },
+    { label: t('Hibernate'), enabled: open, click: () => void desk.sleeper.hibernate(serviceId) },
     { label: t('Remove'), click: () => void desk.removeService(serviceId) },
   ]);
 }
@@ -114,7 +114,7 @@ export function buildFavoriteMenu(desk: Desk, index: unknown): Menu | null {
 
 /** Menu of an offline page, opened from its place in the bar. */
 export function buildOfflineMenu(desk: Desk, ruleId: string): Menu | null {
-  const rule = desk.offlineRule(ruleId);
+  const rule = desk.offlineRules.find(ruleId);
   if (!rule || desk.covered) return null;
   const { run, editions } = desk.offline.state();
   const isRunning = run?.ruleId === ruleId && !run.waiting;
@@ -125,7 +125,7 @@ export function buildOfflineMenu(desk: Desk, ruleId: string): Menu | null {
     { label: t('Update now'), visible: !isRunning, click: () => void desk.offline.update(ruleId, true) },
     { label: t('Stop'), visible: isRunning, click: () => desk.offline.stop() },
     { label: t('Change'), click: () => desk.command({ name: 'offline-rule', ruleId, action: 'edit' }) },
-    { label: t('Remove'), click: () => void desk.removeOfflineRule(ruleId) },
+    { label: t('Remove'), click: () => void desk.offlineRules.remove(ruleId) },
   ]);
 }
 

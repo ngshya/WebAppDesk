@@ -22,7 +22,8 @@ Node.js 22 (see `.nvmrc`).
 | `npm ci` | Installs exactly what is in the lock file |
 | `npm start` | Builds and opens the app |
 | `npm test` | Rules, in a few seconds |
-| `npm run test:e2e` | The real app with small local sites, in about 6 minutes. `E2E_PART=1`, `2` or `3` runs a third of it |
+| `npm run lint` | Common mistakes, in a few seconds |
+| `npm run test:e2e` | The real app with small local sites, in about 7 minutes. `npm run test:e2e -- offline sleep` runs only those files |
 | `npm run package:deb`, `package:mac`, `package:setup` | Packages for Linux, macOS and Windows |
 | `npm run install:mac` | Builds the app and installs it on this Mac |
 | `npm run smoke -- <program>` | Opens a packaged app and asks it to quit |
@@ -37,19 +38,34 @@ user: the sandbox of the browser never starts as root.
 | Folder | Content |
 |---|---|
 | `src/core` | Rules without Electron: links, notifications, sleep, settings, split view |
-| `src/main` | Window, pages, sessions, menus and the bridge. `desk.ts` is the only owner of the state |
+| `src/main` | Window, pages, sessions, menus and the bridge. `desk.ts` is the only owner of the settings and of the pages; its parts receive from it only what they need |
 | `src/renderer` | The interface. It draws the state and sends requests; it decides nothing |
 | `test`, `test/e2e` | Tests of the rules, and of the real app |
 | `scripts` | Packages, releases and updates |
 | `docs` | [Features](docs/FEATURES.md), [decisions](docs/DECISIONS.md), [security](docs/SECURITY.md), [to do](docs/TODO.md), [installation](docs/INSTALL.md) |
 
+To read little, open only the row of what you change:
+
+| Subject | Rules in `src/core` | `src/main` | `src/renderer` | App tests | Decisions |
+|---|---|---|---|---|---|
+| Offline reading | `offline` | `offline`, `offline-rules`, `offline-camera`; small browser: `browser-panel`, `mini-browser` | `offline-*`, `browser` | `offline` | `offline` |
+| Sleep, memory, battery | `idle`, `memory`, `power`, `schedule` | `sleeper`, `energy`, `usage` | `settings` | `sleep` | `sleep` |
+| Notifications, unread | `notifications`, `filter` | `notices`, `page-preload` | `lists`, `bar` | `notifications` | `notifications` |
+| Pages, links, sign-ins | `links`, `user-agent`, `passkeys`, `proxy`, `certificates` | `service-view`, `workspace-session`, `certificate-*`, `logins`, `finder`, `downloads` | `pages`, `login-dialog` | `pages` | `pages` |
+| Bar, Home, split, window | `layout`, `split`, `favorites`, `palettes` | `desk`, `window-fit`, `menu`, `icons` | `bar`, `home`, `pages`, `switcher`, `service-form` | `interface` | `interface` |
+| Settings, lock, backup | `config`, `settings`, `store`, `pin`, `backup` | `desk`, `pin-store`, `backup-files` | `settings`, `texts` | `restart` | `interface` |
+| Tests, packages, releases | | | | `support` | `project` |
+
+`core/model.ts` has the types of all, `renderer/context.ts` what the interface
+shares. The files `lang-xx.ts` are long: search in them, do not read them whole.
+
 An action of the interface exists in four places: `DeskActions` in
-`core/model.ts`, `main/preload.cts`, `main/main.ts` and `main/desk.ts`. The
+`core/model.ts`, `main/preload.cts`, `main/main.ts`, and `main/desk.ts` or one of its parts. The
 compiler complains when one is missing.
 
 ## Rules
 
-1. Read `docs/DECISIONS.md` and `docs/FEATURES.md` before a change, and update them in the same commit. Decisions are never rewritten: a new row says which one it replaces.
+1. Before a change read the decisions of its subject, in `docs/decisions`, and its part of `docs/FEATURES.md`, not all of them. Update both in the same commit. A decision is never rewritten: a new row says which one it replaces.
 2. Write the test first. A rule that can live in `src/core` goes there, without importing Electron.
 3. Comment every module, exported function and step that is not obvious. Say why, not what.
 4. The interface, the code, the comments, the documents and the commits are in simple English.
@@ -80,5 +96,5 @@ compiler complains when one is missing.
 
 ## A change is finished when
 
-- `npm test` and `npm run test:e2e` pass, and the documents say what is true now;
+- `npm run lint`, `npm test` and `npm run test:e2e` pass, and the documents say what is true now;
 - what could not be tried is said plainly, for example "not tried on a Mac".

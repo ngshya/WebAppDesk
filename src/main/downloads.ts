@@ -61,7 +61,10 @@ export class Downloads {
     if (action === 'cancel') entry.item?.cancel();
     if (action === 'open' && entry.info.canOpen) void shell.openPath(entry.path);
     // If the file was moved, at least its folder opens.
-    if (action === 'show') existsSync(entry.path) ? shell.showItemInFolder(entry.path) : void shell.openPath(dirname(entry.path));
+    if (action === 'show') {
+      if (existsSync(entry.path)) shell.showItemInFolder(entry.path);
+      else void shell.openPath(dirname(entry.path));
+    }
     if (action === 'forget' && !entry.item) this.#entries = this.#entries.filter((item) => item !== entry);
     this.onChange();
   }

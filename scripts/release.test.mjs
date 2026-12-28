@@ -1,7 +1,7 @@
 /** Rules of the releases: written before the code they check. */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { changelogSection, checkedRun, checkFiles, checkRelease, hasPackages, newestVersion, releaseFiles, releaseNotes, updateFile } from './release-rules.mjs';
 
 const changelog = `# Changelog
@@ -80,10 +80,10 @@ test('files are published again only when they are all there, and made from the 
   assert.equal(hasPackages([...files, { name: 'package-extra', expired: false }], 't1'), false, 'it would be published too');
 });
 
-test('the checks run every part of the app tests', () => {
-  const parts = Number(/const PARTS = (\d+)/.exec(readFileSync(new URL('../test/e2e/app.e2e.ts', import.meta.url), 'utf8'))[1]);
+test('the checks run every file of the app tests, once', () => {
+  const files = readdirSync(new URL('../test/e2e', import.meta.url)).filter((name) => name.endsWith('.e2e.ts')).map((name) => name.slice(0, -'.e2e.ts'.length));
   const workflow = (name) => readFileSync(new URL(`../.github/workflows/${name}`, import.meta.url), 'utf8');
-  const lists = [...workflow('ci.yml').matchAll(/part: \[(.*)\]/g)].map((match) => match[1]);
-  assert.deepEqual(lists, [Array.from({ length: parts }, (_, index) => index + 1).join(', ')]);
-  assert.doesNotMatch(workflow('macos-app.yml'), /E2E_PART/, 'on macOS they run all together');
+  const listed = [...workflow('ci.yml').matchAll(/part: \d+, files: ([a-z ]+?) \}/g)].flatMap((match) => match[1].split(' '));
+  assert.deepEqual(listed.sort(), files.sort());
+  for (const name of ['macos-app.yml', 'windows-app.yml']) assert.match(workflow(name), /npm run test:e2e$/m, `${name} runs them all`);
 });

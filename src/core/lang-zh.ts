@@ -200,6 +200,8 @@ const words: Dictionary = {
   'Let {host} use the camera and the microphone?': '允许 {host} 使用摄像头和麦克风？',
   'Let {host} use the camera?': '允许 {host} 使用摄像头？',
   'Let {host} use the microphone?': '允许 {host} 使用麦克风？',
+  'Let {host} record your screen?': '允许 {host} 录制您的屏幕？',
+  'Most sites then let you choose what to share. A few record the whole screen at once.': '大多数网站随后会让您选择要共享的内容，少数网站会立即录制整个屏幕。',
   'The answer is valid until you quit WebAppDesk.': '此选择在退出 WebAppDesk 之前有效。',
   'Allow': '允许',
   'Do not allow': '不允许',

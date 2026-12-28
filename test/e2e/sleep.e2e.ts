@@ -1,0 +1,262 @@
+/** Hibernation, memory, battery and hours. */
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import type { AppState } from '../../src/core/model.js';
+import { defaultSettings } from '../../src/core/settings.js';
+import { app, call, inPage, notifyFrom, open, setTitle, site, state, tile, ui, until, urls } from './support.js';
+
+test('hibernation: the page goes away, its last view stays, and it comes back where it was', async () => {
+  await open('Site personal');
+  await inPage(site, `location.href = '/deep'`);
+  await until(urls, (list) => list.includes(`${site}/deep`), 'inner page');
+  await until(state, (value) => value.status.sp?.loading === false, 'loaded');
+  await call('hibernate', 'sp');
+  await ui.getByRole('heading', { name: 'Site personal is hibernated' }).waitFor();
+  assert.ok(!(await urls()).some((url) => url.startsWith(site)), 'the page is closed');
+  assert.match(await call<string>('lastView', 'sp'), /^data:image\/jpeg;base64,.{500}/);
+  await ui.locator('.last-view:not([hidden])').waitFor();
+  await ui.getByRole('button', { name: 'Wake up' }).click();
+  // Out of sight, but not hidden for the browser: many sites would not draw.
+  await until(() => inPage(`${site}/deep`, '[document.visibilityState, innerWidth > 300]').catch(() => []),
+    (value) => JSON.stringify(value) === '["visible",true]', 'drawing while it wakes up');
+  // Until the page is complete the last view covers it.
+  assert.equal((await state()).status.sp?.waking, true);
+  await until(state, (value) => value.status.sp?.waking === false, 'complete');
+  assert.ok((await urls()).includes(`${site}/deep`));
+  await ui.locator('.last-view:not([hidden])').waitFor({ state: 'detached' });
+});
+
+test('the last view covers also the loading screen of the site', async () => {
+  await open('Site personal');
+  await inPage(site, `location.href = '/splash'`);
+  await until(() => inPage(`${site}/splash`, 'document.body.innerText.length').catch(() => 0), (length) => Number(length) > 3000, 'whole page');
+  await call('hibernate', 'sp');
+  await call('select', 'sp');
+  await until(state, (value) => value.status.sp?.waking === true, 'waking');
+  await until(state, (value) => value.status.sp?.waking === false, 'complete');
+  assert.equal(await inPage(`${site}/splash`, `document.querySelector('progress') === null`), true, 'the loading screen was never seen');
+  await inPage(`${site}/splash`, `location.href = '/start'`);
+  await until(urls, (list) => list.includes(`${site}/start`), 'back');
+});
+
+test('a page that is stuck does not keep the others awake, and can be closed', { timeout: 60_000 }, async () => {
+  await call('hibernate', 'sw');
+  await open('Site personal');
+  await inPage(site, `location.href = '/deep'`);
+  await until(urls, (list) => list.includes(`${site}/deep`), 'inner page');
+  // Opened now, so that it is asked after the one that is stuck.
+  await open('Site work');
+  await open('Broken certificate');
+  const others = (await urls()).filter((url) => url.startsWith(site)).length;
+  await inPage(`${site}/deep`, 'setTimeout(() => { for (;;); }, 50); 1');
+  await new Promise((done) => setTimeout(done, 200));
+  await call('hibernateOthers');
+  let value = await state();
+  assert.equal(value.status.sw?.hibernated, true, 'the other one sleeps');
+  assert.equal(value.status.sp?.opened, true, 'it may hold unsent text: only the user closes it');
+  await call('hibernate', 'sp');
+  value = await state();
+  assert.equal(value.status.sp?.hibernated, true);
+  await until(urls, (list) => list.filter((url) => url.startsWith(site)).length === others - 2, 'closed');
+  await open('Site work');
+  await open('Site personal');
+  await until(state, (next) => next.status.sp?.waking === false && next.status.sw?.waking === false, 'both awake');
+});
+
+test('memory in use is shown for each open service', async () => {
+  await open('Site personal');
+  await call('measure');
+  const value = await until(state, (item) => Boolean(item.memory?.rows.length), 'memory');
+  assert.ok(value.memory!.totalKb > 50_000);
+  assert.ok(value.memory!.rows.some((row) => row.serviceIds.includes('sp') && row.kb > 1000));
+});
+
+test('a sleeping service is checked out of sight, and its unread count is kept', async () => {
+  await open('Site personal');
+  await until(state, ({ status }) => status.sp?.unread === 4, 'unread');
+  await open('Site work');
+  await call('hibernate', 'sp');
+  assert.equal((await state()).status.sp?.unread, 4);
+  setTitle('(9) Site');
+  const before = (await state()).notifications[0]?.id ?? 0;
+  // The user is writing here: nothing of the check may take the cursor away.
+  const active = () => app.evaluate(({ webContents }) => webContents.getFocusedWebContents()?.getURL() ?? '');
+  const writing = (await state()).status.sw!.url;
+  await app.evaluate(({ webContents }, url) => webContents.getAllWebContents().find((item) => item.getURL() === url)!.focus(), writing);
+  await inPage(writing, "const box = document.createElement('input'); box.id = 'writing'; document.body.append(box); box.focus(); window.lost = 0; addEventListener('blur', () => { window.lost += 1; });");
+  await app.evaluate(({ Menu }) => {
+    // The menu of the service is the way to ask for a check at once.
+    const popup = Menu.prototype.popup;
+    Menu.prototype.popup = function run(this: Electron.Menu) { Menu.prototype.popup = popup; this.items.find((item) => item.label === 'Check for news now')!.click(); };
+  });
+  await call('serviceMenu', 'sp');
+  await until(state, (value) => value.status.sp?.checking === true, 'checking');
+  assert.equal((await state()).config.activeServiceId, 'sw', 'the service in use does not change');
+  await new Promise((done) => setTimeout(done, 8000));
+  await until(async () => { await new Promise((done) => setTimeout(done, 900)); return state(); }, (value) => value.status.sp?.checking === false, 'asleep again');
+  const value = await state();
+  assert.equal(value.status.sp?.unread, 9);
+  assert.equal(value.status.sp?.hibernated, true);
+  assert.equal(value.notifications.find((item) => item.id > before)?.body, '9 unread');
+  assert.deepEqual([await active(), await inPage(writing, "[document.hasFocus(), document.activeElement.id, window.lost]")], [writing, [true, 'writing', 0]], 'the cursor stays where it was');
+  setTitle('(4) Site');
+});
+
+test('a service gets ready when the pointer rests on it, and sleeps again without a click', async () => {
+  await open('Site personal');
+  await until(state, ({ status }) => status.sp?.unread === 4, 'unread');
+  await open('Site work');
+  await call('hibernate', 'sp');
+  const count = async () => (await urls()).filter((url) => url.startsWith(site)).length;
+  const before = await count();
+  await tile('Site personal').hover();
+  await until(count, (value) => value === before + 1, 'loading in advance');
+  // The user sees nothing of it: it is still shown as asleep.
+  assert.deepEqual([(await state()).status.sp?.opened, (await state()).status.sp?.hibernated], [false, true]);
+  await ui.mouse.move(700, 400);
+  await new Promise((done) => setTimeout(done, 16_000));
+  assert.equal(await count(), before, 'closed again');
+  assert.equal((await state()).status.sp?.unread, 4, 'its count is untouched');
+  // With a click it opens at once, without loading a second time.
+  await tile('Site personal').hover();
+  await until(count, (value) => value === before + 1, 'loading in advance');
+  await tile('Site personal').click();
+  await until(state, (value) => value.status.sp?.opened === true && !value.status.sp.waking, 'open');
+  assert.equal(await count(), before + 1);
+  await call('hibernate', 'sp');
+});
+
+test('energy saver: on battery chats sleep, favorites stay, low battery stops all', { timeout: 90_000 }, async () => {
+  const battery = (value: boolean) => app.evaluate(({ powerMonitor }, on) => { powerMonitor.isOnBatteryPower = () => on; }, value);
+  /** Moves the clock of the app forward, so that nobody has to wait. */
+  const skip = (minutes: number) => app.evaluate(({}, ms) => { const now = Date.now; Date.now = () => now() + ms; }, minutes * 60_000);
+  const patiently = async (wanted: (value: AppState) => boolean, what: string) => {
+    for (let tries = 0; tries < 80 && !wanted(await state()); tries += 1) await new Promise((done) => setTimeout(done, 500));
+    assert.ok(wanted(await state()), what);
+  };
+  await open('Site work');
+  await open('Site personal');
+  await battery(true);
+  await call('reportBattery', false, 0.6);
+  assert.deepEqual((await state()).power, { onBattery: true, level: 60, saving: 'saving' });
+  await ui.getByRole('button', { name: 'Energy saver is on' }).click();
+  await ui.getByText('on battery, 60%, energy saver on').waitFor();
+  await ui.getByRole('checkbox', { name: 'Site work' }).check();
+  await ui.getByLabel('Then look for new messages every, saving').selectOption({ label: '10 minutes' });
+  await ui.getByText('Below 15 minutes, looking for messages can use more energy').waitFor();
+  // One table for every case: a column disappears with the choice that makes it.
+  const columns = () => ui.locator('.cases thead th').allTextContents();
+  assert.deepEqual(await columns(), ['Normally', 'On battery', 'Below 20%']);
+  // Every time can be chosen.
+  assert.equal(await ui.locator('.cases tbody select').count(), 9);
+  await ui.getByLabel('Other services sleep after, low battery').selectOption({ label: '10 minutes' });
+  await until(state, (value) => value.config.settings.power.lowSleepOthersAfter === 10, 'chosen');
+  await ui.getByLabel('Low battery', { exact: true }).selectOption('0');
+  await until(columns, (list) => list.join() === 'Normally,On battery', 'no low battery');
+  await ui.getByLabel('Energy saver', { exact: true }).selectOption('never');
+  await until(columns, (list) => list.join() === 'Normally', 'no energy saver');
+  await ui.getByLabel('Energy saver', { exact: true }).selectOption('auto');
+  await ui.getByLabel('Low battery', { exact: true }).selectOption('20');
+  await until(columns, (list) => list.length === 3, 'all again');
+  await ui.locator('#settings-dialog [data-close]').click();
+  assert.equal((await state()).config.settings.power.checkEvery, 10);
+
+  // The favorite is still there after its time. Then the charge gets low.
+  await skip(20);
+  await new Promise((done) => setTimeout(done, 31_000));
+  assert.equal((await state()).status.sw?.opened, true, 'favorite awake');
+  await call('reportBattery', false, 0.15);
+  assert.equal((await state()).power.saving, 'low');
+  await patiently((value) => value.status.sw?.hibernated === true, 'everything sleeps');
+  assert.equal((await state()).status.sp?.opened, true, 'the service on the screen stays');
+  await battery(false);
+  await call('reportBattery', true, 0.16);
+  assert.equal((await state()).power.saving, 'normal');
+  await ui.locator('#energy').waitFor({ state: 'hidden' });
+});
+
+test('the label under the pointer tells when a service sleeps or is checked, and follows the battery', { timeout: 60_000 }, async () => {
+  const battery = (value: boolean) => app.evaluate(({ powerMonitor }, on) => { powerMonitor.isOnBatteryPower = () => on; }, value);
+  const label = (name: string) => async () => await tile(name).getAttribute('title') ?? '';
+  const { config } = await state();
+  // Three different times, to see which one is used.
+  await call('updateSettings', { sleepChatsAfter: 61, checkEvery: 63, power: { ...config.settings.power, mode: 'auto', sleepChatsAfter: 41, lowLevel: 20, lowSleepChatsAfter: 21 } });
+  await call('updateService', 'sw', { awakeOnBattery: false });
+  await open('Site work');
+  await open('Site personal');
+  await call('measure');
+  await tile('Site personal').hover();
+  await until(label('Site personal'), (text) => /\nIn use/.test(text), 'on the screen');
+  await tile('Site work').hover();
+  const plugged = await until(label('Site work'), (text) => /sleep in 6[01] minutes/.test(text), 'plugged in');
+  assert.match(plugged, /^Site work\n.*\nMemory: \d+ MB/);
+  // The pointer does not move: the label changes with the battery.
+  await battery(true);
+  await call('reportBattery', false, 0.6);
+  await until(label('Site work'), (text) => /sleep in 4[01] minutes/.test(text), 'on battery');
+  await call('reportBattery', false, 0.1);
+  await until(label('Site work'), (text) => /sleep in 2[01] minutes/.test(text), 'low battery');
+  await battery(false);
+  await call('reportBattery', true, 0.6);
+  await call('hibernate', 'sw');
+  const asleep = await until(label('Site work'), (text) => /news in 6[23] minutes/.test(text), 'asleep');
+  assert.doesNotMatch(asleep, /Memory/);
+  await call('updateService', 'sw', { notify: false });
+  await until(label('Site work'), (text) => /does not look for news while/.test(text), 'nobody would be told');
+  await call('updateService', 'sw', { notify: true, awakeOnBattery: config.services.find((item) => item.id === 'sw')!.awakeOnBattery });
+  await call('updateSettings', { sleepChatsAfter: config.settings.sleepChatsAfter, checkEvery: config.settings.checkEvery, power: config.settings.power });
+  // A pointer that stays on a sleeping service makes it load: the next tests want it closed.
+  await open('Site work');
+  await open('Site personal');
+  await ui.mouse.move(600, 500);
+  await call('hibernate', 'sw');
+});
+
+test('music goes on: a service that plays sound is never put to sleep', { timeout: 90_000 }, async () => {
+  await open('Site personal');
+  await inPage(site, `window.audio = new AudioContext(); window.tone = audio.createOscillator(); tone.connect(audio.destination); tone.start(); audio.resume().then(() => 1)`);
+  await until(state, (value) => value.status.sp?.audible === true, 'sound');
+  await tile('Site personal').locator('.i-sound').waitFor();
+  await open('Broken certificate');
+  // Long unused, with the shortest times, and with a memory limit far too low.
+  await call('updateService', 'sp', { hibernateAfter: 5, muted: true });
+  await call('updateSettings', { memoryLimit: 512 });
+  const skip = (minutes: number) => app.evaluate(({}, ms) => { const now = Date.now; Date.now = () => now() + ms; }, minutes * 60_000);
+  await skip(60);
+  await call('hibernateOthers');
+  await new Promise((done) => setTimeout(done, 31_000));
+  assert.equal((await state()).status.sp?.opened, true, 'still playing');
+  // The silence after a song is not enough either: the wait starts now.
+  await inPage(site, 'audio.suspend()');
+  await until(state, (value) => value.status.sp?.audible === false, 'silence');
+  await skip(4);
+  await call('hibernateOthers');
+  assert.equal((await state()).status.sp?.hibernated, true, 'asked by the user, and silent');
+  await call('updateService', 'sp', { hibernateAfter: null, muted: false });
+  await call('updateSettings', { memoryLimit: 1536 });
+  await open('Site personal');
+});
+
+test('outside its hours a workspace is silent and sleeps, then what must stay awake comes back', { timeout: 150_000 }, async () => {
+  await call('hibernate', 'sw');
+  await open('Site personal');
+  const settings = defaultSettings();
+  await call('updateSettings', { schedules: [{ id: 'never', name: 'Never', days: settings.schedules[0]!.days.map((day) => ({ ...day, on: false })) }] });
+  await call('updateService', 'sp', { awakeOnBattery: true });
+  assert.deepEqual(await call('updateWorkspace', 'p', { scheduleId: 'never' }), { ok: true });
+  assert.deepEqual((await state()).resting, ['p']);
+  assert.equal(await notifyFrom('Anna', 'on holiday'), 'hours');
+  await ui.locator('h2 .i-moon').waitFor();
+  await open('Broken certificate');
+  await app.evaluate(() => { const now = Date.now; Date.now = () => now() + 6 * 60_000; });
+  for (let tries = 0; tries < 80 && !(await state()).status.sp?.hibernated; tries += 1) await new Promise((done) => setTimeout(done, 500));
+  assert.equal((await state()).status.sp?.hibernated, true);
+  // Without those hours the workspace is active again.
+  await call('updateSettings', { schedules: settings.schedules });
+  assert.deepEqual([(await state()).resting, (await state()).config.workspaces.find((item) => item.id === 'p')?.scheduleId], [[], null]);
+  for (let tries = 0; tries < 150 && !(await state()).status.sp?.opened; tries += 1) await new Promise((done) => setTimeout(done, 500));
+  assert.equal((await state()).status.sp?.opened, true);
+  assert.equal((await state()).config.activeServiceId, 'bad', 'without taking the screen');
+  await call('updateService', 'sp', { awakeOnBattery: false });
+  await open('Site personal');
+});

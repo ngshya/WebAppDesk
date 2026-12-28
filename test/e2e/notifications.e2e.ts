@@ -1,0 +1,125 @@
+/** Notifications, unread counts and what silences them. */
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { defaultSettings } from '../../src/core/settings.js';
+import { app, call, inPage, notifyFrom, open, site, state, tile, ui, until } from './support.js';
+
+test('notifications: shown, filtered, outside the hours, held back', async () => {
+  // Only the personal page is needed: with one page `inPage` cannot be mistaken.
+  await call('hibernate', 'sw');
+  await open('Site personal');
+  assert.equal(await inPage(site, 'Notification.permission'), 'granted');
+  assert.equal(await notifyFrom('Anna', 'hello'), 'shown');
+
+  const settings = defaultSettings();
+  await call('updateSettings', { filter: { enabled: true, otherwise: 'hide', rules: [{ id: 'r', text: 'urgent', action: 'highlight', serviceIds: [], anytime: false }] } });
+  assert.equal(await notifyFrom('Anna', 'hello again'), 'filter');
+  assert.equal(await notifyFrom('Anna', 'URGENT call me'), 'shown');
+  assert.equal((await state()).notifications[0]?.highlight, true);
+
+  await call('updateSettings', { filter: settings.filter, schedules: [{ id: 'never', name: 'Never', days: settings.schedules[0]!.days.map((day) => ({ ...day, on: false })) }] });
+  assert.deepEqual(await call('updateService', 'sp', { scheduleId: 'never' }), { ok: true });
+  assert.equal(await notifyFrom('Anna', 'late'), 'hours');
+  // Deleting the hours frees the service from them.
+  await call('updateSettings', { schedules: [] });
+  assert.equal((await state()).config.services.find((item) => item.id === 'sp')?.scheduleId, null);
+  assert.equal(await notifyFrom('Anna', 'now'), 'shown');
+});
+
+test('a notification refused by the system is not called shown', async () => {
+  await open('Site work');
+  // As on a Mac when the app is not signed or not allowed.
+  const answer = (event: 'show' | 'failed') => app.evaluate(({ Notification }, name) => {
+    Notification.isSupported = () => true;
+    Notification.prototype.show = function show() { setTimeout(() => this.emit(name, {}, 'UNErrorDomain error 1')); };
+  }, event);
+  await answer('failed');
+  await inPage(site, `new Notification('Anna', { body: 'lost' }); 1`);
+  const value = await until(state, (item) => item.notificationsRefused, 'refused');
+  assert.equal(value.notifications[0]?.reason, 'system');
+  assert.equal((await call<{ ok: boolean }>('testNotification')).ok, false);
+  await answer('show');
+  assert.deepEqual(await call('testNotification'), { ok: true });
+  assert.equal((await state()).notificationsRefused, false);
+  assert.equal(await notifyFrom('Anna', 'seen'), 'shown');
+});
+
+test('background workers obey the same rules, and are written in the list', async () => {
+  await open('Site work');
+  const ask = `(async () => {
+    const registration = await navigator.serviceWorker.register('/worker.js');
+    await navigator.serviceWorker.ready;
+    return new Promise((done) => {
+      navigator.serviceWorker.onmessage = (event) => done(event.data);
+      (registration.active ?? registration.waiting ?? registration.installing).postMessage('go');
+    });
+  })()`;
+  const last = async () => { const item = (await state()).notifications[0]; return [item?.title, item?.reason]; };
+  await inPage(site, ask);
+  await until(last, ([title, reason]) => title === 'from worker' && reason === 'shown', 'shown');
+  await call('setPrivacy', true);
+  await inPage(site, ask);
+  await until(last, ([title, reason]) => title === 'from worker' && reason === 'privacy', 'held back');
+  await call('setPrivacy', false);
+});
+
+test('Privacy mode covers everything, holds notifications back and mutes', async () => {
+  await open('Site work');
+  await ui.getByRole('button', { name: 'Privacy mode' }).click();
+  await ui.getByRole('heading', { name: 'Privacy mode is on' }).waitFor();
+  const visible = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.contentView.children.filter((view) => view.getVisible()).length);
+  assert.equal(await visible(), 0, 'no page is visible');
+  assert.equal(await notifyFrom('Anna', 'secret'), 'privacy');
+  await ui.getByText('1 notification held back').waitFor();
+  const muted = () => app.evaluate(({ webContents }, address) => webContents.getAllWebContents().filter((item) => item.getURL().startsWith(address)).every((item) => item.isAudioMuted()), site);
+  assert.equal(await muted(), true);
+  await ui.getByRole('button', { name: 'Show', exact: true }).click();
+  await until(visible, (count) => count === 1, 'page visible again');
+  assert.equal(await muted(), false);
+});
+
+test('a collapsed workspace shows the total of its unread messages', async () => {
+  await open('Site personal');
+  const fold = ui.getByRole('button', { name: /^Personal, \d+ unread$/ });
+  await fold.click();
+  await tile('Site personal').waitFor({ state: 'detached' });
+  await fold.and(ui.locator('[aria-expanded=false]')).waitFor();
+  await fold.click();
+  await open('Site personal');
+});
+
+test('unread count given by the site itself, as Telegram does', async () => {
+  await open('Site personal');
+  await inPage(site, 'navigator.setAppBadge(7)');
+  await until(state, (value) => value.status.sp?.unread === 7, 'badge');
+  await inPage(site, `navigator.setAppBadge(-5); navigator.setAppBadge('x'); navigator.setAppBadge(1e12)`);
+  await until(state, (value) => value.status.sp?.unread === 99_999, 'strange numbers are limited');
+  await inPage(site, 'navigator.clearAppBadge()');
+  await until(state, (value) => value.status.sp?.unread === 0, 'cleared');
+});
+
+test('do not disturb: one click stops notifications and sound of all', async () => {
+  await open('Site work');
+  const muted = () => app.evaluate(({ webContents }, address) => webContents.getAllWebContents().filter((item) => item.getURL().startsWith(address)).every((item) => item.isAudioMuted()), site);
+  await ui.getByRole('button', { name: 'Do not disturb' }).click();
+  await until(muted, Boolean, 'muted');
+  assert.equal(await notifyFrom('Anna', 'hello'), 'quiet');
+  // It ends by itself at its time.
+  await call('updateSettings', { quietUntil: await app.evaluate(() => Date.now() + 1500) });
+  await until(state, (value) => !value.quiet && value.config.settings.quietUntil === null, 'ended');
+  await until(muted, (value) => !value, 'sound again');
+  assert.equal(await notifyFrom('Anna', 'hello again'), 'shown');
+});
+
+test('the bell shows what is unread', async () => {
+  await call('hibernate', 'sw');
+  await open('Site personal');
+  await inPage(site, 'navigator.setAppBadge(3)');
+  await until(state, (value) => value.status.sp?.unread === 3, 'unread');
+  await ui.getByRole('button', { name: 'Unread and notifications' }).click();
+  const row = ui.locator('#unread-list .item').filter({ hasText: 'Site personal' });
+  await row.getByRole('button', { name: 'Open' }).click();
+  await until(state, (value) => value.config.activeServiceId === 'sp', 'opened');
+  await inPage(site, 'navigator.clearAppBadge()');
+  assert.equal(await ui.locator('dialog[open]').count(), 0);
+});

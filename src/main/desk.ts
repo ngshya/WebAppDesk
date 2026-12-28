@@ -1,27 +1,21 @@
 /** Connects configuration, pages and interface. The only owner of the state. */
 import { randomUUID } from 'node:crypto';
-import { readFile, stat, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  app, BaseWindow, clipboard, dialog, nativeTheme, net, Notification, powerMonitor, screen, session, shell, systemPreferences,
-  type AuthInfo, type BrowserWindow, type Session, type WebContents,
+  app, BaseWindow, clipboard, dialog, nativeTheme, net, powerMonitor, session, shell, systemPreferences, type BrowserWindow, type Session, type WebContents,
 } from 'electron';
-import { createBackup, readBackup } from '../core/backup.js';
 import { certificateForPage } from '../core/certificates.js';
 import { addService, addServices, addWorkspace, moveService, moveWorkspace, parseNewService, removeService, removeWorkspace, updateService, updateWorkspace } from '../core/config.js';
 import { hasFavorite, moveFavorite, removeFavorite, toggleFavorite } from '../core/favorites.js';
-import { checkForecast, idleAction, shouldCheck, sleepForecast, type CheckFacts, type IdleFacts } from '../core/idle.js';
-import { BROWSER_BAR_HEIGHT, pageBounds, TITLE_BAR_HEIGHT, withWidth, type Bounds } from '../core/layout.js';
+import { pageBounds, TITLE_BAR_HEIGHT, type Bounds } from '../core/layout.js';
 import { RateLimiter } from '../core/limiter.js';
 import { decideNavigation, isSiteOf, matchesAny } from '../core/links.js';
-import { attributeMemory, chooseToSleep } from '../core/memory.js';
 import { language, loadLanguage, resolveLanguage, t } from '../core/i18n.js';
-import type { AppState, Command, Config, Favorite, Forecast, LoginRequest, MemoryReport, NotificationRecord, Result, Service } from '../core/model.js';
-import { allowsUnread, decideNotification, isQuiet } from '../core/notifications.js';
-import { isPageToSave, mayUpdate, pageKey, readOfflineRule, typedAddress, type OfflinePreview } from '../core/offline.js';
+import type { AppState, Command, Config, Favorite, Result, Service } from '../core/model.js';
+import { allowsUnread, isQuiet } from '../core/notifications.js';
+import { mayUpdate } from '../core/offline.js';
 import { makePalette } from '../core/palettes.js';
-import { readPower, savingFor, sleepTimes, type PowerState, type Saving } from '../core/power.js';
 import { toProxyConfig, type ProxyConfig } from '../core/proxy.js';
 import { isRecord } from '../core/read.js';
 import { isInsideHours } from '../core/schedule.js';
@@ -30,35 +24,33 @@ import { closeSplit, isOnScreen, openBeside, paneBounds, RATIO_MAX, RATIO_MIN, s
 import { saveConfig } from '../core/store.js';
 import { cleanUserAgent, usesOwnIdentity } from '../core/user-agent.js';
 import { within } from '../core/wait.js';
-import { checkCertificate } from './certificate-check.js';
+import { chooseBackup, saveBackup } from './backup-files.js';
+import { BrowserPanel } from './browser-panel.js';
+import { CertificateWatch } from './certificate-watch.js';
 import { Downloads } from './downloads.js';
+import { Energy } from './energy.js';
+import { Finder } from './finder.js';
 import { Icons } from './icons.js';
 import { readOpenAtLogin, setOpenAtLogin } from './login-item.js';
-import { EMPTY, MiniBrowser } from './mini-browser.js';
+import { Logins } from './logins.js';
+import { Notices } from './notices.js';
 import { Offline } from './offline.js';
+import { OfflineRules } from './offline-rules.js';
 import { PinStore } from './pin-store.js';
 import { ServiceView } from './service-view.js';
-import { measureProcesses, usesGpu } from './usage.js';
+import { Sleeper } from './sleeper.js';
+import { WindowFit } from './window-fit.js';
 import { applyProxy, applySpellcheck, createWorkspaceSession, type WorkspaceSession } from './workspace-session.js';
 
-/** A site is not checked again by itself before this time. */
-const CHECK_EVERY_MS = 30 * 60_000;
-/** Time given to a sleeping service to receive its news, once it is loaded. */
-const NEWS_MS = 15_000;
 /** After the start, before the services used the last time open out of sight. */
 const START_MS = 5_000;
-/** How long a service got ready in advance waits for the click. */
-const PREPARE_MS = 15_000;
 /** The network needs a moment after the computer wakes up. */
 const AFTER_RESUME_MS = 3_000;
-const MAX_NOTIFICATIONS = 200;
 const PAGE_PRELOAD = join(dirname(fileURLToPath(import.meta.url)), 'page-preload.cjs');
 
 /** Unread count sent by a site: only a sensible number is believed. */
 const readCount = (value: unknown): number =>
   typeof value === 'number' && value > 0 ? Math.min(99_999, Math.floor(value)) : 0;
-
-interface PendingLogin { request: LoginRequest; key: string; answer: (user?: string, password?: string) => void }
 
 /** Session of the offline pages that use no sign-in. No workspace has this name: theirs are random. */
 const VISITOR = 'offline-visitor';
@@ -66,70 +58,56 @@ const VISITOR = 'offline-visitor';
 export class Desk {
   #config: Config;
   #panelOpen = false;
-  /** The small browser: open without a page, with one, or closed. */
-  #browser: MiniBrowser | 'empty' | null = null;
+  readonly browser: BrowserPanel;
   #openAtLogin = readOpenAtLogin();
   #wasOnline = true;
   #resting: string[] = [];
   /** Last change of what is on the screen. */
   #shownAt = 0;
-  /** Services with "Always awake" that are closed only because of the app: they must open again. */
-  readonly #owed: Set<string>;
-  /** Services used before the restart: each opens once, then sleeps as usual. */
-  readonly #toStart: Set<string>;
   #wasQuiet = false;
   #saveFailed = false;
   #publishing = false;
   #privacy = false;
   #locked: boolean;
-  #heldBack = 0;
-  #memory: MemoryReport | null = null;
-  #find: AppState['find'] = null;
-  #findText = '';
-  #findRepeated = false;
-  #notifications: NotificationRecord[] = [];
-  /** Notifications on the screen. */
-  readonly #onScreen = new Set<Notification>();
-  #refused = false;
-  #lastNotification = 0;
+  readonly #finder = new Finder(() => this.#publish());
   /** Pages left a moment ago: they stay visible, under the new one, for their picture. */
   readonly #leaving = new Set<string>();
-  #logins: PendingLogin[] = [];
-  #lastLogin = 0;
-  readonly #credentials = new Map<string, { user: string; password: string }>();
+  readonly logins = new Logins(() => this.#publish());
   readonly #views = new Map<string, ServiceView>();
   readonly #windows = new Map<string, BaseWindow>();
   readonly #sessions = new Map<string, WorkspaceSession>();
-  /** Last picture and address of each service. In memory only, never on disk. */
-  readonly #lastViews = new Map<string, { image: string | null; url: string; length: number }>();
-  /** Sleeping services, with the time of their last check and their unread count. */
-  readonly #hibernated = new Map<string, { at: number; unread: number }>();
-  /** Service woken up for a moment, only to look for news. One at a time. */
-  #checking: string | null = null;
-  /** Last answer of the browser about the battery. */
-  #battery: { charging: boolean; level: number } | null = null;
-  #power: PowerState = { onBattery: false, level: null };
-  #saving: Saving = 'normal';
-  /** Services on the screen, asleep because the window was hidden: they wake up with it. */
-  readonly #asleepWithWindow = new Set<string>();
-  #limitTimer: NodeJS.Timeout | undefined;
-  /** The page out of sight is only getting ready for a click, not looking for news. */
-  #isPreparing = false;
+  readonly energy = new Energy(() => this.#config.settings, () => this.#publish());
+  readonly sleeper: Sleeper;
   readonly #icons: Icons;
   readonly #fetchingIcons = new Set<string>();
-  readonly #checkedAt = new Map<string, number>();
   readonly #downloads = new Downloads(() => this.#publish());
   readonly #pin: PinStore;
   readonly offline: Offline;
+  readonly offlineRules: OfflineRules;
   /** Last click or key in the app, or its return to the front. */
   #lastInput = Date.now();
-  /** Window before it was fitted to an offline page, and its width since then. */
-  #fitted: { before: Bounds; wasMaximized: boolean; width: number } | null = null;
+  readonly fit: WindowFit;
   readonly #ownUserAgent = app.userAgentFallback;
   readonly #userAgent = cleanUserAgent(app.userAgentFallback);
+  readonly #certificates = new CertificateWatch({
+    userAgent: this.#userAgent, logins: this.logins,
+    pageOf: (id) => this.#views.get(id),
+    proxy: (id) => this.#proxy(id),
+    record: (id, info) => this.#sessions.get(id)?.certificates.record(info),
+    onChange: () => this.#publish(),
+  });
   /** Ten links in ten seconds: more than a person, less than a broken page. */
   readonly #externalLimit = new RateLimiter(10, 10_000);
-  readonly #notificationLimit = new RateLimiter(20, 10_000);
+  readonly notices = new Notices({
+    facts: (service) => this.#noticeFacts(service),
+    show: () => this.show(),
+    open: (serviceId) => {
+      this.show();
+      if (!this.covered) this.select(serviceId);
+      return !this.covered;
+    },
+    onChange: () => this.#publish(),
+  });
   readonly #timers: NodeJS.Timeout[];
 
   /** Called when the menus must show another state. */
@@ -137,29 +115,58 @@ export class Desk {
 
   constructor(private readonly window: BrowserWindow, private readonly configPath: string, config: Config) {
     this.#config = config;
+    this.fit = new WindowFit(window);
+    this.browser = new BrowserPanel(window, {
+      session: async () => (await this.#identity('')).session,
+      clear: async () => {
+        const { run } = this.offline.state();
+        // An update that goes on would write new cookies at once.
+        if (run && this.offlineRules.find(run.ruleId)?.serviceId === '') this.offline.stop();
+        await this.#clearWorkspace(VISITOR);
+      },
+      isCovered: () => this.covered,
+      onPage: (contents) => this.#noteUse(contents),
+      onChange: () => { this.#layout(); this.#publish(); },
+    });
     this.#pin = new PinStore(join(dirname(configPath), 'pin.json'));
     this.#icons = new Icons(join(dirname(configPath), 'icons'));
     this.#icons.clean(config.services.map((item) => item.id));
+    this.sleeper = new Sleeper({
+      window, views: this.#views, energy: this.energy, notices: this.notices,
+      config: () => this.#config,
+      resting: () => this.#resting,
+      isCovered: () => this.covered,
+      isOnScreen: (id) => this.isOnScreen(id),
+      isApart: (id) => this.#windows.has(id),
+      isInSight: () => !this.covered && !this.#panelOpen && !this.browser.isOpen && window.isVisible(),
+      session: (id) => this.#session(id),
+      open: (service, isOutOfSight) => this.#open(service, isOutOfSight),
+      close: (id) => this.#closePage(id),
+      attach: (id) => this.attach(id),
+      select: (id) => this.select(id),
+      onChange: this.#publish,
+    });
     this.offline = new Offline(join(dirname(configPath), 'offline'), {
       rules: () => this.#config.offline,
       settings: () => this.#config.settings.offline,
       open: (rule) => this.#identity(rule.serviceId),
       mayUpdate: () => mayUpdate({
         now: Date.now(), lastInput: this.#lastInput, isPlaying: [...this.#views.values()].some((page) => page.isPlaying),
-        onBattery: this.#power.onBattery, isLow: this.#saving === 'low',
+        onBattery: this.energy.power.onBattery, isLow: this.energy.saving === 'low',
       }, this.#config.settings.offline),
       lastInput: () => this.#lastInput,
       onSaved: (ruleId, urls) => {
-        if (urls.length > 0) this.#changeRule(ruleId, (rule) => ({ ...rule, extra: rule.extra.filter((url) => !urls.includes(url)) }));
+        if (urls.length > 0) this.offlineRules.change(ruleId, (rule) => ({ ...rule, extra: rule.extra.filter((url) => !urls.includes(url)) }));
       },
       onChange: this.#publish,
     });
+    this.offlineRules = new OfflineRules(window, this.offline, {
+      rules: () => this.#config.offline,
+      save: (offline) => this.#apply({ ...this.#config, offline }),
+      hasService: (id) => this.#service(id) !== undefined,
+    });
     this.#noteUse(window.webContents);
     window.on('focus', () => this.#used());
-    // Services used before the restart are asleep until their turn to open.
-    for (const service of config.services) if (service.used) this.#hibernated.set(service.id, { at: 0, unread: 0 });
-    this.#toStart = new Set(this.#hibernated.keys());
-    this.#owed = new Set(config.services.filter((service) => service.awakeOnBattery && service.used).map((service) => service.id));
     this.#resting = this.#readResting();
     // With a PIN the app always starts locked.
     this.#locked = this.#pin.exists;
@@ -169,22 +176,17 @@ export class Desk {
     window.on('resize', () => this.#layout());
     powerMonitor.on('lock-screen', () => { if (this.#config.settings.lockAfter > 0) this.lock(); });
     powerMonitor.on('resume', () => setTimeout(() => this.#retryAll(), AFTER_RESUME_MS));
-    // Linux gives no such warning: there the timer below is enough.
-    if (process.platform !== 'linux') {
-      powerMonitor.on('on-ac', () => this.updatePower());
-      powerMonitor.on('on-battery', () => this.updatePower());
-    }
-    for (const name of ['show', 'restore'] as const) window.on(name as 'show', () => this.#wakeWithWindow());
-    this.updatePower();
+    for (const name of ['show', 'restore'] as const) window.on(name as 'show', () => this.sleeper.wakeWithWindow());
+    this.energy.update();
     this.#timers = [
-      setInterval(() => { this.updatePower(); void this.#checkIdle(); this.offline.tick(); }, 30_000),
+      setInterval(() => { this.energy.update(); void this.sleeper.checkIdle(); this.offline.tick(); }, 30_000),
       setInterval(() => { this.#checkLock(); this.#checkQuiet(); this.#checkNetwork(); }, 5_000),
-      setInterval(() => { this.#checkResting(); void this.#openOwed().then(() => this.#checkSleeping()); }, 60_000),
+      setInterval(() => { this.#checkResting(); void this.sleeper.openOwed().then(() => this.sleeper.checkSleeping()); }, 60_000),
       // Measuring costs something too: it is done often only while its panel is open.
-      setInterval(() => { if (this.#views.size > 1 || this.window.isFocused()) void this.measure().then(() => this.#respectLimit()); }, 90_000),
-      setTimeout(() => void this.measure(), 8_000),
+      setInterval(() => { if (this.#views.size > 1 || this.window.isFocused()) void this.sleeper.measure().then(() => this.sleeper.respectLimit()); }, 90_000),
+      setTimeout(() => void this.sleeper.measure(), 8_000),
       // The service on the screen comes first.
-      setTimeout(() => void this.#openOwed(), START_MS),
+      setTimeout(() => void this.sleeper.openOwed(), START_MS),
     ];
   }
 
@@ -204,9 +206,9 @@ export class Desk {
     const status: AppState['status'] = {};
     for (const service of this.#config.services) {
       const page = this.#views.get(service.id);
-      const checking = this.#checking === service.id && !this.#isPreparing;
-      const preparing = this.#checking === service.id && this.#isPreparing;
-      const asleep = this.#hibernated.get(service.id);
+      const checking = this.sleeper.checking === service.id && !this.sleeper.isPreparing;
+      const preparing = this.sleeper.checking === service.id && this.sleeper.isPreparing;
+      const asleep = this.sleeper.asleep.get(service.id);
       const log = this.#sessions.get(service.workspaceId)?.certificates;
       const certificate = page && log ? certificateForPage(page.status.url, log) : null;
       status[service.id] = {
@@ -226,13 +228,13 @@ export class Desk {
     const base: AppState = {
       platform: process.platform, language: language(),
       config: this.#config, status,
-      privacy: this.#privacy, heldBack: this.#heldBack, locked: this.#locked, hasPin: this.#pin.exists,
+      privacy: this.#privacy, heldBack: this.notices.heldBack, locked: this.#locked, hasPin: this.#pin.exists,
       touchId: process.platform === 'darwin' && systemPreferences.canPromptTouchID(),
-      downloads: this.#downloads.list(), notifications: this.#notifications, memory: this.#memory,
-      quiet: this.quiet, resting: this.#resting, openAtLogin: this.#openAtLogin, notificationsRefused: this.#refused,
-      power: { ...this.#power, saving: this.#saving },
-      login: this.#logins[0]?.request ?? null, find: this.#find, offline: this.offline.state(),
-      browser: this.#browser === 'empty' ? EMPTY : this.#browser?.state ?? null,
+      downloads: this.#downloads.list(), notifications: this.notices.list, memory: this.sleeper.memory,
+      quiet: this.quiet, resting: this.#resting, openAtLogin: this.#openAtLogin, notificationsRefused: this.notices.isRefused,
+      power: { ...this.energy.power, saving: this.energy.saving },
+      login: this.logins.first, find: this.#finder.state, offline: this.offline.state(),
+      browser: this.browser.state,
       dictionaries: process.platform === 'darwin' ? [] : session.defaultSession.availableSpellCheckerLanguages,
     };
     if (!this.#locked) return base;
@@ -310,12 +312,12 @@ export class Desk {
     }
     if (activeServiceId) this.select(activeServiceId);
     // The one on the screen comes first.
-    setTimeout(() => void this.#openOwed(), 3_000);
+    setTimeout(() => void this.sleeper.openOwed(), 3_000);
   }
 
   /** Leaves the services, which go on under their usual rules, and shows the Home page. */
   goHome(): void {
-    this.#closeBrowser();
+    this.browser.close();
     if (this.covered || !this.#config.activeServiceId) return;
     for (const id of this.#views.keys()) if (this.isOnScreen(id)) void this.#leave(id);
     this.stopFind();
@@ -337,10 +339,6 @@ export class Desk {
     this.offline.giveWay();
   }
 
-  #changeRule(ruleId: string, change: (rule: Config['offline'][number]) => Config['offline'][number]): void {
-    this.#apply({ ...this.#config, offline: this.#config.offline.map((rule) => (rule.id === ruleId ? change(rule) : rule)) });
-  }
-
   /** The session where the pages of a rule are opened, and the name with which they are asked for. */
   async #identity(serviceId: string): Promise<{ session: Session; userAgent: string | null }> {
     const service = this.#service(serviceId);
@@ -350,175 +348,15 @@ export class Desk {
     return { session: own.session, userAgent: service && usesOwnIdentity(service.startUrl) ? this.#ownUserAgent : null };
   }
 
-  /**
-   * Opens an address in the small browser. Its session is its own: what is
-   * signed in there has nothing to do with the workspaces.
-   */
-  async browse(address: unknown): Promise<void> {
-    if (typeof address !== 'string' || this.covered) return;
-    const url = typedAddress(address);
-    if (!url) {
-      if (address === '' && !this.#browser) { this.#browser = 'empty'; this.#layout(); this.#publish(); }
-      return;
-    }
-    if (this.#browser instanceof MiniBrowser) return this.#browser.open(url);
-    this.#browser = 'empty';
-    this.#layout();
-    const { session: own } = await this.#identity('');
-    // Closed, or replaced by another request, in the meantime.
-    if (this.#browser !== 'empty' || this.covered || this.window.isDestroyed()) return;
-    const page = this.#browser = new MiniBrowser(own, () => { this.#layout(); this.#publish(); });
-    this.#noteUse(page.contents);
-    this.window.contentView.addChildView(page.view);
-    page.open(url);
-    this.#layout();
-    this.#publish();
-  }
-
-  /** Asks, then makes the small browser as new. The page that is open is opened again. */
-  async resetBrowser(): Promise<void> {
-    const { response } = await dialog.showMessageBox(this.window, {
-      type: 'question', message: t('Reset the small browser?'),
-      detail: t('Its cookies, sign-ins, answers about privacy and cache are deleted. The workspaces and the offline copies stay.'),
-      buttons: [t('Reset'), t('Cancel')], defaultId: 1, cancelId: 1,
-    });
-    if (response !== 0) return;
-    const { run } = this.offline.state();
-    // An update that goes on would write new cookies at once.
-    if (run && this.offlineRule(run.ruleId)?.serviceId === '') this.offline.stop();
-    const url = this.#browser instanceof MiniBrowser ? this.#browser.state.url : null;
-    this.#closeBrowser();
-    await this.#clearWorkspace(VISITOR);
-    if (url) await this.browse(url);
-  }
-
-  browserGo(where: unknown): void {
-    if (where === 'close') this.#closeBrowser();
-    else if (this.#browser instanceof MiniBrowser && (where === 'back' || where === 'forward' || where === 'reload')) this.#browser.go(where);
-  }
-
-  #dropBrowser(page: MiniBrowser): void {
-    if (!this.window.isDestroyed()) this.window.contentView.removeChildView(page.view);
-    page.close();
-  }
-
-  #closeBrowser(): void {
-    const old = this.#browser;
-    if (!old) return;
-    this.#browser = null;
-    if (old instanceof MiniBrowser) this.#dropBrowser(old);
-    this.#layout();
-    this.#publish();
-  }
-
-  offlineRule(ruleId: string): Config['offline'][number] | undefined {
-    return this.#config.offline.find((rule) => rule.id === ruleId);
-  }
-
-  /** The sign-in of a service that exists, or none at all. */
-  #mayOpen(rule: Config['offline'][number]): boolean {
-    return rule.serviceId === '' || this.#service(rule.serviceId) !== undefined;
-  }
-
-  saveOfflineRule(value: unknown): Result {
-    const rule = readOfflineRule(value);
-    if (!rule || !this.#mayOpen(rule)) return { ok: false, error: t('Check the name and the address of the first page.') };
-    const { offline } = this.#config;
-    if (offline.some((item) => item.id === rule.id)) this.#changeRule(rule.id, (old) => ({ ...rule, serviceId: old.serviceId, extra: old.extra }));
-    else if (offline.length >= 100) return { ok: false, error: t('There are too many. Remove one first.') };
-    else this.#apply({ ...this.#config, offline: [...offline, rule] });
-    void this.offline.refresh();
-    return { ok: true };
-  }
-
-  async removeOfflineRule(ruleId: string): Promise<void> {
-    const rule = this.#config.offline.find((item) => item.id === ruleId);
-    if (!rule) return;
-    const { response } = await dialog.showMessageBox(this.window, {
-      type: 'question', message: t('Remove {name} from offline reading?', { name: rule.name }), detail: t('Its copies are deleted, also the pages that you keep.'),
-      buttons: [t('Remove'), t('Cancel')], defaultId: 1, cancelId: 1,
-    });
-    if (response !== 0) return;
-    this.#apply({ ...this.#config, offline: this.#config.offline.filter((item) => item.id !== ruleId) });
-    await this.offline.forget(ruleId);
-  }
-
-  async emptyOffline(): Promise<void> {
-    const { response } = await dialog.showMessageBox(this.window, {
-      type: 'warning', message: t('Delete all the offline copies?'),
-      detail: [t('The choices stay: the copies come back with the next update.'), this.offline.hasPinned && t('Also the pages that you keep are deleted.')].filter(Boolean).join(' '),
-      buttons: [t('Delete'), t('Cancel')], defaultId: 1, cancelId: 1,
-    });
-    if (response === 0) await this.offline.empty();
-  }
-
-  async previewOffline(value: unknown): Promise<OfflinePreview> {
-    const rule = readOfflineRule(value);
-    if (!rule || !this.#mayOpen(rule)) return { error: t('Check the name and the address of the first page.'), links: 0, pictures: [] };
-    return this.offline.preview(rule);
-  }
-
-  askOffline(ruleId: unknown, url: unknown): void {
-    if (typeof ruleId !== 'string' || typeof url !== 'string') return;
-    this.#changeRule(ruleId, (rule) => !isPageToSave(url, rule.url) ? rule : readOfflineRule({ ...rule, extra: [...rule.extra.filter((item) => pageKey(item) !== pageKey(url)), url].slice(-50) }) ?? rule);
-  }
-
   openOnline(ruleId: unknown, url: unknown): void {
-    const rule = typeof ruleId === 'string' ? this.offlineRule(ruleId) : undefined;
+    const rule = typeof ruleId === 'string' ? this.offlineRules.find(ruleId) : undefined;
     if (!rule || typeof url !== 'string' || this.covered) return;
     const service = this.#service(rule.serviceId);
     // Here, where the copies are made: a question about privacy is answered for them too.
-    if (!service) return void this.browse(url);
+    if (!service) return void this.browser.open(url);
     if (!matchesAny(url, service.keep)) return this.#openExternal(url);
     this.select(service.id);
     this.#views.get(service.id)?.open(url);
-  }
-
-  /**
-   * Makes the window as wide as an offline page needs, so it is read as it was
-   * saved. Then it goes back, unless the user has changed it in the meantime.
-   */
-  async fitWindow(width: unknown): Promise<void> {
-    const { window } = this;
-    if (width === null) {
-      void this.#freePictures();
-      const fitted = this.#fitted;
-      this.#fitted = null;
-      if (!fitted || window.isMaximized() || window.isFullScreen() || window.getBounds().width !== fitted.width) return;
-      window.setBounds(fitted.before);
-      if (fitted.wasMaximized) window.maximize();
-      return;
-    }
-    if (typeof width !== 'number' || !Number.isFinite(width) || width < 300 || width > 5_000) return;
-    // On some systems the window leaves the whole screen little by little.
-    const leave = (name: 'leave-full-screen' | 'unmaximize', go: () => void): Promise<unknown> =>
-      within(1_500, new Promise<void>((done) => { window.once(name as 'unmaximize', () => done()); go(); }), null);
-    const wasMaximized = window.isMaximized();
-    if (window.isFullScreen()) await leave('leave-full-screen', () => window.setFullScreen(false));
-    if (window.isMaximized()) await leave('unmaximize', () => window.unmaximize());
-    if (window.isDestroyed()) return;
-    const bounds = window.getBounds();
-    const frame = bounds.width - window.getContentSize()[0]!;
-    window.setBounds(withWidth(bounds, width + frame, screen.getDisplayMatching(bounds).workArea));
-    this.#fitted = { before: this.#fitted?.before ?? bounds, wasMaximized: this.#fitted?.wasMaximized ?? wasMaximized, width: window.getBounds().width };
-  }
-
-  /**
-   * After an offline page is closed the browser keeps its pictures, hundreds of
-   * MB, until the computer is short of memory. This tells it that it is.
-   */
-  async #freePictures(): Promise<void> {
-    const { debugger: channel } = this.window.webContents;
-    if (channel.isAttached()) return;
-    try {
-      channel.attach();
-      // The first level empties the pictures, the second also what held them.
-      for (const level of ['moderate', 'critical']) await within(2_000, channel.sendCommand('Memory.simulatePressureNotification', { level }), null);
-    } catch {
-      // Only memory that goes back later.
-    } finally {
-      if (!this.window.isDestroyed() && channel.isAttached()) channel.detach();
-    }
   }
 
   /** Reads a picture of a copy for the interface. Nothing while the app is covered. */
@@ -593,13 +431,13 @@ export class Desk {
   /** Applies a change of what is on the screen. The service becomes the one in use. */
   #show(next: Config, serviceId: string): void {
     const service = this.#service(serviceId)!;
-    this.#closeBrowser();
+    this.browser.close();
     this.#shownAt = Date.now();
     for (const id of this.#views.keys()) if (this.isOnScreen(id) && !isOnScreen(next, id)) void this.#leave(id);
     if (serviceId !== this.#config.activeServiceId) this.stopFind();
-    const isNew = !this.#views.has(serviceId) || this.#checking === serviceId;
+    const isNew = !this.#views.has(serviceId) || this.sleeper.checking === serviceId;
     // Being checked at this very moment: it simply stays open.
-    if (this.#checking === serviceId) this.#keepOpen(serviceId);
+    if (this.sleeper.checking === serviceId) this.sleeper.keepOpen(serviceId);
     // The page is created at the first click: unused services cost no memory.
     if (!this.#views.has(serviceId)) this.#open(service);
     this.#views.get(serviceId)!.touch();
@@ -611,7 +449,7 @@ export class Desk {
     // Pages never take the keyboard by themselves: see `focusOnNavigation`.
     if (isNew && !this.covered && !this.#panelOpen) this.#views.get(serviceId)?.contents.focus();
     this.#publish();
-    void this.#autoCheck(serviceId);
+    void this.#certificates.visit(serviceId);
   }
 
   /** Takes a picture of the page before hiding it: a hidden page has none. */
@@ -621,14 +459,9 @@ export class Desk {
     // Reading is a use too, and leaves no other trace: the wait starts now.
     page.lastUse = Date.now();
     this.#leaving.add(serviceId);
-    await within(400, this.#picture(serviceId, page), undefined);
+    await within(400, this.sleeper.picture(serviceId, page), undefined);
     this.#leaving.delete(serviceId);
     this.#layout();
-  }
-
-  async #picture(serviceId: string, page: ServiceView): Promise<void> {
-    const image = await page.capture();
-    if (image) this.#lastViews.set(serviceId, { image, url: page.status.url, length: await page.textLength() });
   }
 
   /** Opens the service at a position of the bar, counting from 0. */
@@ -642,13 +475,13 @@ export class Desk {
   #open(service: Service, checking = false): ServiceView {
     const own = this.#session(service.workspaceId);
     // Without a last view there is nothing to show while it wakes up.
-    const waking = checking || (this.#hibernated.has(service.id) && this.#lastViews.has(service.id));
-    if (!checking) this.#hibernated.delete(service.id);
+    const waking = checking || (this.sleeper.asleep.has(service.id) && this.sleeper.lastViews.has(service.id));
+    if (!checking) this.sleeper.asleep.delete(service.id);
     // After hibernation the service comes back where it was, if still allowed.
-    const last = waking ? this.#lastViews.get(service.id)?.url : undefined;
+    const last = waking ? this.sleeper.lastViews.get(service.id)?.url : undefined;
     const page = new ServiceView({
       service, waking,
-      lengthBefore: this.#lastViews.get(service.id)?.length ?? 0,
+      lengthBefore: this.sleeper.lastViews.get(service.id)?.length ?? 0,
       url: last && matchesAny(last, service.keep) ? last : service.startUrl,
       session: own.session,
       ready: own.ready,
@@ -657,29 +490,18 @@ export class Desk {
       window: this.window,
       openExternal: (url) => this.#openExternal(url),
       onChange: this.#publish,
-      onNavigate: () => void this.#autoCheck(service.id),
+      onNavigate: () => void this.#certificates.visit(service.id),
       onFocus: (byClick) => {
         // In split view a click in a page makes it the one in use. A page that
         // has just opened can take the focus by itself: that does not count.
         if (!byClick && Date.now() - this.#shownAt < 2_000) return;
         if (this.isSplit && this.isOnScreen(service.id) && service.id !== this.#config.activeServiceId
-          && !this.covered && !this.#panelOpen && !this.#browser && !this.#windows.has(service.id)) this.select(service.id);
+          && !this.covered && !this.#panelOpen && !this.browser.isOpen && !this.#windows.has(service.id)) this.select(service.id);
       },
       onIcons: (declared) => void this.#updateIcon(service.id, declared),
     });
     this.#noteUse(page.contents);
-    page.contents.on('found-in-page', (_event, result) => {
-      if (!this.#find) return;
-      // The first search in a new page can end before its text is ready:
-      // nothing found is believed only the second time.
-      if (result.finalUpdate && result.matches === 0 && !this.#findRepeated) {
-        this.#findRepeated = true;
-        setTimeout(() => { if (this.#find && !page.contents.isDestroyed()) page.contents.findInPage(this.#findText, { findNext: true }); }, 150);
-        return;
-      }
-      this.#find = { matches: result.matches, current: result.activeMatchOrdinal };
-      this.#publish();
-    });
+    page.contents.on('found-in-page', (_event, result) => this.#finder.found(page.contents, result));
     this.#views.set(service.id, page);
     // A page being checked goes below the one in use.
     this.window.contentView.addChildView(page.view, checking ? 0 : undefined);
@@ -706,14 +528,14 @@ export class Desk {
           const service = sharing.find((item) => this.#views.has(item.id)) ?? sharing[0];
           if (!service) return;
           if (channel === 'page-badge') this.#views.get(service.id)?.setBadge(readCount(data));
-          else this.#receive(service, data, reply);
+          else this.notices.receive(service, data, reply);
         },
         allowsUnread: (contents, origin) => {
           // Windows of a service would repeat what its page already shows.
           const page = contents ? this.#owner(contents) : undefined;
           if (page && page.contents !== contents) return false;
           return services().filter((service) => isSiteOf(origin, service.keep))
-            .every((service) => allowsUnread({ service, ...this.#workspace(service), settings: this.#config.settings, privacy: this.#privacy, locked: this.#locked, now: new Date() }));
+            .every((service) => allowsUnread(this.#noticeFacts(service)));
         },
       });
       this.#sessions.set(workspaceId, own);
@@ -749,11 +571,7 @@ export class Desk {
       return (id === split.left || (id !== split.right && activeServiceId === split.left)) ? panes[0] : panes[1];
     };
     const { covered } = this;
-    if (this.#browser instanceof MiniBrowser) {
-      this.#browser.view.setBounds({ ...area, y: area.y + BROWSER_BAR_HEIGHT, height: Math.max(0, area.height - BROWSER_BAR_HEIGHT) });
-      // Under it there is the reason, when it could not be opened.
-      this.#browser.view.setVisible(!covered && !this.#panelOpen && this.#browser.state.error === null);
-    }
+    this.browser.place(area, !covered && !this.#panelOpen);
     for (const [id, page] of this.#views) {
       page.cover(covered);
       const own = this.#windows.get(id);
@@ -767,8 +585,8 @@ export class Desk {
       // interface can be seen only while the page is hidden.
       const bounds = placeOf(id);
       const active = this.isOnScreen(id);
-      const checking = id === this.#checking;
-      const visible = !covered && (checking || (!this.#panelOpen && !this.#browser && ((active && page.status.error === null) || this.#leaving.has(id))));
+      const checking = id === this.sleeper.checking;
+      const visible = !covered && (checking || (!this.#panelOpen && !this.browser.isOpen && ((active && page.status.error === null) || this.#leaving.has(id))));
       // A page that wakes up leaves only one pixel in the corner of the window.
       // Completely outside, the browser would treat it as hidden and give it no
       // size, and many sites draw nothing until they are seen. Meanwhile the
@@ -790,20 +608,20 @@ export class Desk {
 
   /** What the shortcut reloads: the small browser covers the services. */
   reload(): void {
-    if (this.#browser) this.browserGo('reload');
+    if (this.browser.isOpen) this.browser.go('reload');
     else this.active?.reload();
   }
 
   /** Copies the address of a service, or of the one in use. */
   copyAddress(serviceId?: string): void {
     const page = serviceId ? this.#views.get(serviceId) : this.active;
-    if (page && !this.covered) clipboard.writeText(page.status.url);
+    if (page && !this.covered) void clipboard.writeText(page.status.url);
   }
 
   setPanelOpen(open: boolean): void {
     this.#panelOpen = open;
     this.#layout();
-    if (!open && this.#browser) { if (this.#browser instanceof MiniBrowser) this.#browser.contents.focus(); return; }
+    if (!open && this.browser.isOpen) return this.browser.focus();
     // Keyboard shortcuts of dialogs must reach the interface, not the page.
     if (open) this.window.webContents.focus();
     else this.active?.contents.focus();
@@ -857,88 +675,9 @@ export class Desk {
     if (!this.covered) this.#views.get(serviceId)?.openCopy();
   }
 
-  // ---- Hibernation and memory ------------------------------------------------
+  // ---- Open pages ------------------------------------------------
 
-  isOpen(serviceId: string): boolean { return this.#views.has(serviceId) && this.#checking !== serviceId; }
-
-  /**
-   * Closes the page and keeps its last view.
-   *
-   * @param byApp Not asked by the user: a service with "Always awake" opens again
-   *   as soon as the reason ends.
-   */
-  async hibernate(serviceId: string, byApp = false): Promise<void> {
-    const page = this.#views.get(serviceId);
-    if (!page || this.#checking === serviceId) return;
-    this.attach(serviceId);
-    const { url, unread } = page.status;
-    if (this.isOnScreen(serviceId) && !this.covered && !this.#panelOpen && !this.#browser && this.window.isVisible()) {
-      // A page that does not answer must not stop the others from sleeping.
-      await within(1500, this.#picture(serviceId, page), undefined);
-    }
-    // The address is always the latest, even when the picture is older.
-    const last = this.#lastViews.get(serviceId);
-    // Not yet awake, it would leave the length of a loading screen, and the next time that would pass for the page.
-    const length = page.status.waking && last ? last.length : await page.textLength();
-    this.#lastViews.set(serviceId, { image: last?.image ?? null, url, length });
-    // Another click may have closed it while the picture was being taken.
-    if (this.#views.get(serviceId) !== page) return;
-    this.#closePage(serviceId);
-    this.#hibernated.set(serviceId, { at: Date.now(), unread });
-    if (byApp && page.service.awakeOnBattery) this.#owed.add(serviceId);
-    else this.#owed.delete(serviceId);
-    this.#publish();
-  }
-
-  /**
-   * Opens out of sight, one at a time, the services that must stay awake, and
-   * after a restart also the others: once, so their messages arrive.
-   */
-  async #openOwed(): Promise<void> {
-    for (const id of new Set([...this.#owed, ...this.#toStart])) {
-      if (this.#checking || this.#saving === 'low' || this.window.isDestroyed()) return;
-      const service = this.#service(id);
-      if (!service?.awakeOnBattery || this.#views.has(id)) this.#owed.delete(id);
-      // Opened by the user, or already checked.
-      if (!service || this.#views.has(id) || this.#hibernated.get(id)?.at !== 0) this.#toStart.delete(id);
-      const isStart = this.#toStart.has(id);
-      if (!service || (!this.#owed.has(id) && !isStart)) continue;
-      if (this.#resting.includes(service.workspaceId)) continue;
-      if (!this.#owed.has(id)) {
-        await this.measure();
-        const { memoryLimit } = this.#config.settings;
-        // Without room, or without knowing, it only looks for news and closes.
-        if (this.covered || (memoryLimit > 0 && (this.#memory?.totalKb ?? Infinity) > memoryLimit * 1024)) {
-          await this.checkNow(id);
-          this.#toStart.delete(id);
-          continue;
-        }
-        // The user did something while the memory was measured.
-        if (this.#checking || this.#views.has(id) || !this.#service(id)) continue;
-      }
-      this.#checking = id;
-      this.#isPreparing = true;
-      const page = this.#open(service, true);
-      // A site must believe that it is seen at least once, or it may not start.
-      while (this.#checking === id && page.status.waking) await new Promise((done) => setTimeout(done, 250));
-      // Opened or removed by the user in the meantime.
-      if (this.#checking !== id || this.#views.get(id) !== page) continue;
-      this.#owed.delete(id);
-      this.#toStart.delete(id);
-      this.#keepOpen(id);
-      if (isStart) this.#announceStart(service, page);
-    }
-  }
-
-  /** Tells what arrived while the app was closed, when the site does not do it itself. */
-  #announceStart(service: Service, page: ServiceView): void {
-    const before = this.#lastNotification;
-    setTimeout(() => {
-      const { unread } = page.status;
-      if (!service.messages || unread === 0 || this.#views.get(service.id) !== page || this.isOnScreen(service.id)) return;
-      if (!this.#notifications.some((item) => item.id > before && item.serviceId === service.id)) this.#announce(service, '', t('{count} unread', { count: unread }), () => undefined);
-    }, NEWS_MS);
-  }
+  isOpen(serviceId: string): boolean { return this.#views.has(serviceId) && this.sleeper.checking !== serviceId; }
 
   // ---- Hours of the workspaces -------------------------------------------------
 
@@ -960,6 +699,11 @@ export class Desk {
     return workspace ? { workspace } : {};
   }
 
+  /** What decides on the notifications of a service at this moment. */
+  #noticeFacts(service: Service): Parameters<typeof allowsUnread>[0] {
+    return { service, ...this.#workspace(service), settings: this.#config.settings, privacy: this.#privacy, locked: this.#locked, now: new Date() };
+  }
+
   // ---- Network -------------------------------------------------------------------
 
   #checkNetwork(): void {
@@ -972,225 +716,14 @@ export class Desk {
     for (const page of this.#views.values()) page.retryNow();
   }
 
-  /** What decides the checks of a sleeping service. */
-  #checkFacts(service: Service, lastCheck: number): CheckFacts {
-    const { settings } = this.#config;
-    return {
-      now: Date.now(), lastCheck, every: sleepTimes(service, settings, this.#saving).checkEvery, notify: service.notify,
-      open: isInsideHours([service.scheduleId, this.#workspace(service).workspace?.scheduleId ?? null], settings.schedules, new Date()),
-    };
-  }
-
-  /** Sleeping services whose check is due, first the one that has waited the longest. */
-  #dueForCheck(): string[] {
-    return [...this.#hibernated].sort((a, b) => a[1].at - b[1].at).filter(([id, { at }]) => {
-      const service = this.#service(id);
-      // One that is only being prepared for a click still waits for its check.
-      return service && (!this.#views.has(id) || id === this.#checking) && shouldCheck(this.#checkFacts(service, at));
-    }).map(([id]) => id);
-  }
-
-  /** Looks for news in the sleeping service that has waited the longest. */
-  async #checkSleeping(): Promise<void> {
-    if (this.#checking) return;
-    const [due] = this.#dueForCheck();
-    if (due) await this.checkNow(due);
-  }
-
-  /** Tells what happens next to a service, with the same facts that will decide it. */
-  async forecast(serviceId: string): Promise<Forecast | null> {
-    const service = this.#service(serviceId);
-    if (!service || this.covered) return null;
-    // The computer may have been plugged in, or unplugged, a moment ago.
-    this.updatePower();
-    const isChecking = this.#checking === serviceId;
-    const page = this.#views.get(serviceId);
-    if (page && !isChecking) {
-      const facts = this.#idleFacts(serviceId, page);
-      return sleepForecast({ ...facts, busy: facts.busy || (!facts.active && await page.hasUnsentText()) });
-    }
-    const asleep = this.#hibernated.get(serviceId);
-    if (!asleep || (isChecking && !this.#isPreparing)) return null;
-    return checkForecast(this.#checkFacts(service, asleep.at), Math.max(0, this.#dueForCheck().indexOf(serviceId)));
-  }
-
-  /** Opens a sleeping service out of sight, reads its news and closes it again. */
-  async checkNow(serviceId: string): Promise<void> {
-    const service = this.#service(serviceId);
-    const asleep = this.#hibernated.get(serviceId);
-    if (this.#checking || !service || !asleep || this.#views.has(serviceId)) return;
-    this.#isPreparing = false;
-    this.#checking = serviceId;
-    const before = this.#lastNotification;
-    const page = this.#open(service, true);
-    this.#publish();
-    const pause = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms));
-    while (this.#checking === serviceId && page.status.waking) await pause(250);
-    if (page.status.error === null) for (let waited = 0; waited < NEWS_MS && this.#checking === serviceId; waited += 250) await pause(250);
-    // The user opened or removed it in the meantime: it is no longer a check.
-    if (this.#checking !== serviceId || this.#views.get(serviceId) !== page) return;
-    if (page.isPlaying) return this.#keepOpen(serviceId);
-
-    // After an error the old count is still the best answer.
-    const unread = page.status.error === null ? page.status.unread : asleep.unread;
-    this.#checking = null;
-    this.#closePage(serviceId);
-    this.#hibernated.set(serviceId, { at: Date.now(), unread });
-    // Many sites do not announce what arrived before they were opened.
-    const announced = this.#notifications.some((item) => item.id > before && item.serviceId === serviceId);
-    if (unread > asleep.unread && !announced) this.#announce(service, '', t('{count} unread', { count: unread }), () => undefined);
-    this.#publish();
-  }
-
-  /**
-   * The pointer rests on a service: a click is likely, so it starts to load.
-   * Without a click it goes back to sleep as it was.
-   */
-  async prepare(serviceId: string): Promise<void> {
-    const service = this.#service(serviceId);
-    if (!service?.used || this.covered || this.#views.has(serviceId)) return;
-    // This costs nearly nothing, so it is done in any case.
-    const own = this.#session(service.workspaceId);
-    // Never before the proxy is set: the connection would go out without it.
-    void own.ready.then(() => own.session.preconnect({ url: service.startUrl, numSockets: 2 }), () => undefined);
-    if (this.#checking || this.#saving !== 'normal' || !this.#hibernated.has(serviceId)) return;
-    this.#checking = serviceId;
-    this.#isPreparing = true;
-    const page = this.#open(service, true);
-    await new Promise((done) => setTimeout(done, PREPARE_MS));
-    // Opened by the user, or removed.
-    if (this.#checking !== serviceId || this.#views.get(serviceId) !== page) return;
-    this.#closePage(serviceId);
-    this.#publish();
-  }
-
-  /** Turns a check into a normal opening. */
-  #keepOpen(serviceId: string): void {
-    this.#isPreparing = false;
-    this.#checking = null;
-    this.#hibernated.delete(serviceId);
-    this.#publish();
-  }
-
-  /** Puts to sleep all but the open one, those with sound and those with unsent text. */
-  async hibernateOthers(): Promise<void> {
-    for (const [id, page] of [...this.#views]) {
-      if (!this.isOnScreen(id) && !page.isPlaying && !await page.hasUnsentText()) await this.hibernate(id);
-    }
-  }
-
-  lastView(serviceId: string): string | null {
-    return this.#lastViews.get(serviceId)?.image ?? null;
-  }
-
   #closePage(serviceId: string): void {
     const page = this.#views.get(serviceId);
     if (!page) return;
     this.attach(serviceId);
     this.window.contentView.removeChildView(page.view);
     this.#views.delete(serviceId);
-    if (this.#checking === serviceId) {
-      this.#checking = null;
-      this.#isPreparing = false;
-    }
+    this.sleeper.pageClosed(serviceId);
     page.close();
-  }
-
-  // ---- Energy ------------------------------------------------------------------
-
-  /** Reads the power state again and applies what changes. */
-  updatePower(): void {
-    const power = readPower(process.platform, powerMonitor.isOnBatteryPower(), this.#battery);
-    const saving = savingFor(this.#config.settings.power, power, this.#saving);
-    const changed = saving !== this.#saving || power.level !== this.#power.level || power.onBattery !== this.#power.onBattery;
-    this.#power = power;
-    this.#saving = saving;
-    if (changed) this.#publish();
-  }
-
-  reportBattery(charging: unknown, level: unknown): void {
-    if (typeof charging !== 'boolean' || typeof level !== 'number') return;
-    this.#battery = { charging, level };
-    this.updatePower();
-  }
-
-  /** Opens again what went to sleep while the window was hidden. */
-  #wakeWithWindow(): void {
-    const active = this.#config.activeServiceId;
-    for (const id of this.#asleepWithWindow) {
-      const service = this.#service(id);
-      if (service && id !== active && this.isOnScreen(id) && this.#hibernated.has(id) && !this.#views.has(id)) this.#open(service);
-    }
-    if (active && this.#asleepWithWindow.has(active) && this.#hibernated.has(active)) this.select(active);
-    this.#asleepWithWindow.clear();
-  }
-
-  /** Puts one service to sleep when the app uses too much memory. */
-  async #respectLimit(): Promise<void> {
-    if (!this.#memory) return;
-    const { memoryLimit, graceAfter } = this.#config.settings;
-    const pages = await Promise.all([...this.#views].filter(([id]) => id !== this.#checking).map(async ([id, page]) => ({
-      id, lastUse: page.lastUse, lastTyped: page.lastTyped, quiet: !page.service.messages,
-      isProtected: this.isOnScreen(id) || this.#windows.has(id) || page.service.awakeOnBattery
-        || this.#isBusy(page) || await page.hasUnsentText(),
-    })));
-    const chosen = chooseToSleep(pages, { totalKb: this.#memory.totalKb, limitKb: memoryLimit * 1024, now: Date.now(), graceMinutes: graceAfter });
-    if (!chosen) return;
-    await this.hibernate(chosen, true);
-    // Another one may be needed, but only after measuring what this one freed.
-    clearTimeout(this.#limitTimer);
-    this.#limitTimer = setTimeout(() => void this.measure().then(() => this.#respectLimit()), 25_000);
-  }
-
-  /** A call, some sound, or a page still loading. */
-  #isBusy(page: ServiceView): boolean {
-    return page.isPlaying || page.status.waking || page.status.loading;
-  }
-
-  /** What decides whether an open service sleeps or goes back to its start page. */
-  #idleFacts(id: string, page: ServiceView): IdleFacts {
-    // While saving, a page that nobody can see is not in use, even if it is open.
-    const seen = this.#saving === 'normal' || (this.window.isVisible() && !this.window.isMinimized());
-    const { service } = page;
-    const { hibernateAfter } = sleepTimes(service, this.#config.settings, this.#saving);
-    const resting = this.#resting.includes(service.workspaceId);
-    const { restAfter } = this.#config.settings;
-    return {
-      now: Date.now(), lastUse: page.lastUse,
-      active: (seen && this.isOnScreen(id)) || this.#windows.has(id),
-      busy: this.#isBusy(page),
-      hibernateAfter: resting && restAfter ? Math.min(hibernateAfter || restAfter, restAfter) : hibernateAfter,
-      homeAfter: service.homeAfter,
-      atStart: page.status.url === service.startUrl,
-    };
-  }
-
-  async #checkIdle(): Promise<void> {
-    for (const [id, page] of [...this.#views]) {
-      if (id === this.#checking) continue;
-      const facts = this.#idleFacts(id, page);
-      if (!facts.active && !facts.busy && facts.now - page.lastUse > 60_000) await page.trim();
-      const action = idleAction(facts);
-      if (!action || await page.hasUnsentText()) continue;
-      if (action === 'hibernate') {
-        if (this.isOnScreen(id)) this.#asleepWithWindow.add(id);
-        await this.hibernate(id, true);
-      }
-      else {
-        page.home();
-        // Some start pages change address by themselves: wait a whole period.
-        page.lastUse = Date.now();
-      }
-    }
-  }
-
-  async measure(): Promise<void> {
-    if (this.covered) return;
-    const processes = await measureProcesses();
-    if (this.window.isDestroyed()) return;
-    const report = attributeMemory(processes, [...this.#views].map(([id, page]) => ({ id, pids: page.processIds() })));
-    this.#memory = { ...report, gpu: usesGpu() };
-    this.#publish();
   }
 
   // ---- Icons -----------------------------------------------------------------
@@ -1234,7 +767,7 @@ export class Desk {
   /** A page wants to show a notification. */
   notify(contents: WebContents, data: unknown): void {
     const page = [...this.#views.values()].find((item) => item.contents === contents);
-    if (page) this.#receive(page.service, data, (id) => { if (!contents.isDestroyed()) contents.send('page-notification-click', id); });
+    if (page) this.notices.receive(page.service, data, (id) => { if (!contents.isDestroyed()) contents.send('page-notification-click', id); });
   }
 
   /** The site gives its own unread count. */
@@ -1242,105 +775,11 @@ export class Desk {
     [...this.#views.values()].find((item) => item.contents === contents)?.setBadge(readCount(count));
   }
 
-  /** Reads a notification of a page or of a worker. The data can be anything. */
-  #receive(service: Service, data: unknown, reply: (id: unknown) => void): void {
-    if (!isRecord(data) || !Number.isInteger(data.id) || !this.#notificationLimit.take()) return;
-    const title = String(data.title ?? '').slice(0, 300);
-    const body = String(data.body ?? '').slice(0, 2000);
-    this.#announce(service, title, body, () => reply(data.id), data.silent === true);
-  }
-
-  /** Decides on a notification, writes it in the list and shows it if allowed. */
-  #announce(service: Service, title: string, body: string, onOpen: () => void, silent = false): void {
-    const decision = decideNotification({
-      title, body, service, ...this.#workspace(service), settings: this.#config.settings, privacy: this.#privacy, locked: this.#locked, now: new Date(),
-    });
-    if (decision.reason === 'privacy') this.#heldBack += 1;
-    this.#lastNotification += 1;
-    this.#notifications = [
-      { id: this.#lastNotification, serviceId: service.id, title, body, at: Date.now(), reason: decision.reason, highlight: decision.highlight },
-      ...this.#notifications,
-    ].slice(0, MAX_NOTIFICATIONS);
-    this.#publish();
-    if (!decision.show) return;
-
-    const id = this.#lastNotification;
-    void this.#display({
-      title: decision.hideText ? 'WebAppDesk' : `${decision.highlight ? '★ ' : ''}${title || service.name}`,
-      body: decision.hideText ? t('New notification from {name}', { name: service.name }) : body,
-      silent: decision.silent || silent,
-    }, () => {
-      this.show();
-      if (this.covered) return;
-      this.select(service.id);
-      onOpen();
-    }).then((shown) => {
-      if (shown) return;
-      // The list must not say "shown" of something that nobody has seen.
-      this.#notifications = this.#notifications.map((item) => (item.id === id ? { ...item, reason: 'system' } : item));
-      this.#publish();
-    });
-  }
-
-  /**
-   * Hands a notification to the system.
-   *
-   * @returns False when the system refuses it: on macOS for an app without a
-   *   signature, or one that the user has not allowed. It says so only here.
-   */
-  #display(content: { title: string; body: string; silent: boolean }, onClick: () => void): Promise<boolean> {
-    if (!Notification.isSupported()) return Promise.resolve(false);
-    return new Promise((done) => {
-      const notification = new Notification(content);
-      // Kept until it closes: once forgotten, a click on it would do nothing.
-      this.#onScreen.add(notification);
-      if (this.#onScreen.size > 50) this.#onScreen.delete(this.#onScreen.values().next().value!);
-      const finish = (shown: boolean): void => {
-        if (this.#refused === shown) {
-          this.#refused = !shown;
-          this.#publish();
-        }
-        done(shown);
-      };
-      notification.on('show', () => finish(true));
-      notification.on('failed', (_event, reason) => {
-        this.#onScreen.delete(notification);
-        console.error(`Notification refused by the system: ${reason}`);
-        finish(false);
-      });
-      notification.on('close', () => this.#onScreen.delete(notification));
-      notification.on('click', () => {
-        this.#onScreen.delete(notification);
-        onClick();
-      });
-      notification.show();
-    });
-  }
-
-  async testNotification(): Promise<Result> {
-    // Some systems answer nothing when a notification is held back.
-    const silence = new Promise<null>((done) => setTimeout(() => done(null), 4000));
-    const shown = await Promise.race([this.#display({ title: 'WebAppDesk', body: t('Notifications work.'), silent: false }, () => this.show()), silence]);
-    if (shown) return { ok: true };
-    return { ok: false, error: shown === null ? t('The system gave no answer. Check its notification settings.') : t('The system refused the notification. Check that WebAppDesk is allowed in its notification settings.') };
-  }
-
-  openSystemNotifications(): void {
-    // Fixed addresses: nothing from a page can reach this point.
-    const address = { darwin: 'x-apple.systempreferences:com.apple.Notifications-Settings.extension', win32: 'ms-settings:notifications' }[process.platform as string];
-    if (address) shell.openExternal(address).catch(() => undefined);
-  }
-
-  clearNotifications(): void {
-    this.#notifications = [];
-    this.#publish();
-  }
-
   // ---- Privacy, lock and sound -----------------------------------------------
 
   setPrivacy(on: boolean): void {
     if (on === this.#privacy) return;
-    if (on) this.#heldBack = 0;
+    if (on) this.notices.heldBack = 0;
     this.#privacy = on;
     this.#afterCover();
   }
@@ -1389,17 +828,15 @@ export class Desk {
       buttons: [t('Sign out everywhere'), t('Cancel')], defaultId: 1, cancelId: 1,
     });
     if (response !== 0) return;
-    this.#closeBrowser();
+    this.browser.close();
     for (const id of [...this.#views.keys()]) this.#closePage(id);
     // First the sign-ins, then the PIN: if something fails, the app stays locked.
     for (const { id } of [...this.#config.workspaces, { id: VISITOR }]) await this.#clearWorkspace(id);
-    this.#lastViews.clear();
+    this.sleeper.forgetAll();
     // They were made with those sign-ins.
     await this.offline.empty();
-    this.#toStart.clear();
-    this.#hibernated.clear();
-    this.#notifications = [];
-    this.#credentials.clear();
+    this.notices.list = [];
+    this.logins.forgetAll();
     this.#pin.remove();
     // Signed out: there is nothing to look for in any of them.
     this.#config = { ...this.#config, activeServiceId: null, split: null, services: this.#config.services.map((item) => ({ ...item, used: false })) };
@@ -1450,82 +887,23 @@ export class Desk {
   find(text: unknown, forward: unknown): void {
     const page = this.active;
     if (!page || typeof text !== 'string') return;
-    if (!text) return this.stopFind();
-    this.#find ??= { matches: 0, current: 0 };
-    const words = text.slice(0, 200);
-    if (words !== this.#findText) this.#findRepeated = false;
-    this.#findText = words;
-    page.contents.findInPage(words, { forward: forward !== false, findNext: true });
+    if (text) this.#finder.find(page.contents, text.slice(0, 200), forward !== false);
+    else this.stopFind();
   }
 
   stopFind(): void {
-    if (!this.#find) return;
-    this.#find = null;
-    this.#findText = '';
-    this.#views.get(this.#config.activeServiceId ?? '')?.contents.stopFindInPage('keepSelection');
-    this.#publish();
+    this.#finder.stop(this.#views.get(this.#config.activeServiceId ?? '')?.contents);
   }
 
   download(id: unknown, action: unknown): void {
     if (typeof id === 'number' && typeof action === 'string') this.#downloads.act(id, action);
   }
 
-  /** A proxy or a site asks for a password. It is kept until the app is closed. */
-  askLogin(info: AuthInfo, answer: PendingLogin['answer']): void {
-    this.#lastLogin += 1;
-    this.#logins.push({
-      request: { id: this.#lastLogin, host: `${info.host}:${info.port}`, isProxy: info.isProxy },
-      key: `${info.isProxy ? 'proxy' : 'site'} ${info.host}:${info.port}`, answer,
-    });
-    this.#publish();
-  }
-
-  answerLogin(id: unknown, user: unknown, password: unknown): void {
-    const pending = this.#logins.find((item) => item.request.id === id);
-    if (!pending) return;
-    const given = typeof user === 'string' && typeof password === 'string' ? { user, password } : null;
-    if (given) this.#credentials.set(pending.key, given);
-    // A page opens many connections: one answer is enough for all of them.
-    for (const item of this.#logins.filter((other) => other.key === pending.key)) {
-      if (given) item.answer(given.user, given.password);
-      else item.answer();
-    }
-    this.#logins = this.#logins.filter((item) => item.key !== pending.key);
-    this.#publish();
-  }
-
   // ---- Certificates --------------------------------------------------------
 
   async checkCertificate(): Promise<Result> {
     const active = this.#config.activeServiceId;
-    return active ? this.#check(active) : { ok: false, error: t('Open a service first.') };
-  }
-
-  async #autoCheck(serviceId: string): Promise<void> {
-    const url = this.#views.get(serviceId)?.status.url;
-    if (!url || !URL.canParse(url)) return;
-    const last = this.#checkedAt.get(new URL(url).hostname) ?? -Infinity;
-    if (Date.now() - last >= CHECK_EVERY_MS) await this.#check(serviceId);
-  }
-
-  async #check(serviceId: string): Promise<Result> {
-    const service = this.#service(serviceId);
-    const url = this.#views.get(serviceId)?.status.url;
-    if (!service || !url?.startsWith('https:')) return { ok: false, error: t('This page has no certificate.') };
-    const { hostname } = new URL(url);
-    this.#checkedAt.set(hostname, Date.now());
-    const info = await checkCertificate({
-      address: url, userAgent: this.#userAgent, proxy: this.#proxy(service.workspaceId),
-      findLogin: (host, port) => this.#credentials.get(`proxy ${host}:${port}`),
-    });
-    if (!info) {
-      // Not a result: the next visit tries again.
-      this.#checkedAt.delete(hostname);
-      return { ok: false, error: t('The site did not answer. The details above are from the last check.') };
-    }
-    this.#sessions.get(service.workspaceId)?.certificates.record(info);
-    this.#publish();
-    return { ok: true };
+    return active ? this.#certificates.check(active) : { ok: false, error: t('Open a service first.') };
   }
 
   // ---- Changes asked by the interface ----------------------------------------
@@ -1581,11 +959,9 @@ export class Desk {
   #forget(serviceId: string): void {
     this.#closePage(serviceId);
     for (const rule of this.#config.offline) if (rule.serviceId === serviceId) void this.offline.forget(rule.id);
-    this.#hibernated.delete(serviceId);
-    this.#owed.delete(serviceId);
-    this.#lastViews.delete(serviceId);
+    this.sleeper.forget(serviceId);
     this.#icons.forget(serviceId);
-    this.#notifications = this.#notifications.filter((item) => item.serviceId !== serviceId);
+    this.notices.forget(serviceId);
   }
 
   moveService(serviceId: unknown, beforeId: unknown): void {
@@ -1678,7 +1054,7 @@ export class Desk {
   #refresh(): void {
     this.#checkResting();
     this.#checkQuiet();
-    this.updatePower();
+    this.energy.update();
     nativeTheme.themeSource = this.#themeSource();
     this.#paintFrame();
     for (const own of this.#sessions.values()) applySpellcheck(own.session, this.#config.settings.spellcheck);
@@ -1702,42 +1078,19 @@ export class Desk {
 
   // ---- Backup --------------------------------------------------------------
 
-  async exportBackup(): Promise<Result> {
-    const { canceled, filePath } = await dialog.showSaveDialog(this.window, { defaultPath: 'webappdesk-backup.json', filters: [{ name: t('Backup'), extensions: ['json'] }] });
-    if (canceled || !filePath) return { ok: true };
-    try {
-      await writeFile(filePath, createBackup(this.#config), { mode: 0o600 });
-      return { ok: true };
-    } catch (error) {
-      return { ok: false, error: `${t('The backup was not saved.')} ${String(error)}` };
-    }
-  }
+  exportBackup(): Promise<Result> { return saveBackup(this.window, this.#config); }
 
   async importBackup(): Promise<Result> {
-    const { canceled, filePaths } = await dialog.showOpenDialog(this.window, { properties: ['openFile'], filters: [{ name: t('Backup'), extensions: ['json'] }] });
-    const [path] = filePaths;
-    if (canceled || !path) return { ok: true };
-    const refused: Result = { ok: false, error: t('This file is not a valid WebAppDesk backup. Nothing was changed.') };
-    // A real backup is a few kilobytes.
-    const text = await stat(path).then((info) => (info.size < 5_000_000 ? readFile(path, 'utf8') : ''), () => '');
-    const config = readBackup(text);
-    if (!config) return refused;
-    const { response } = await dialog.showMessageBox(this.window, {
-      type: 'question', message: t('Replace the current settings?'),
-      detail: t('The backup has {workspaces} workspaces and {services} services. Workspaces that are not in it are deleted, with their sign-ins.', { workspaces: config.workspaces.length, services: config.services.length }),
-      buttons: [t('Replace'), t('Cancel')], defaultId: 1, cancelId: 1,
-    });
-    if (response !== 0) return { ok: true };
-    this.#closeBrowser();
+    const answer = await chooseBackup(this.window);
+    if (!('config' in answer)) return answer;
+    const { config } = answer;
+    this.browser.close();
     for (const id of [...this.#views.keys()]) this.#closePage(id);
     const gone = this.#config.workspaces.filter((item) => !config.workspaces.some((other) => other.id === item.id));
     for (const workspace of gone) await this.#clearWorkspace(workspace.id);
     this.#sessions.clear();
-    this.#owed.clear();
-    this.#toStart.clear();
-    this.#hibernated.clear();
-    this.#lastViews.clear();
-    this.#notifications = [];
+    this.sleeper.forgetAll();
+    this.notices.list = [];
     const lost = this.#config.offline.filter((rule) => !config.offline.some((other) => other.id === rule.id));
     this.#apply({ ...config, window: this.#config.window });
     for (const rule of lost) await this.offline.forget(rule.id);
@@ -1748,19 +1101,16 @@ export class Desk {
 
   /** Remembers the window size. Called while the window is closing. */
   saveWindow(): void {
-    // The width of an offline page is not the one that the user chose.
-    const { width, height } = this.#fitted?.before ?? this.window.getNormalBounds();
-    this.#config = { ...this.#config, window: { width, height } };
+    this.#config = { ...this.#config, window: this.fit.ownSize };
     this.#save();
   }
 
   /** Closes every page together with the windows it opened. */
   close(): void {
     for (const timer of this.#timers) clearInterval(timer);
-    clearTimeout(this.#limitTimer);
+    this.sleeper.stop();
     this.offline.close();
-    if (this.#browser instanceof MiniBrowser) this.#browser.close();
-    this.#browser = null;
+    this.browser.close();
     for (const own of [...this.#windows.values()]) own.close();
     for (const page of this.#views.values()) page.close();
     this.#views.clear();

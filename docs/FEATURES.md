@@ -59,7 +59,7 @@ macOS and Windows are to be checked by hand.
 | Offline | Automatic updates every 2 or 6 hours, or every day at a time | Tested; the time only as a rule |
 | Offline | Pages that load while they are read, down to the end | Tested with a local site |
 | Offline | Window as wide as the saved pages, on request | Tested on Linux, except from a maximized window or the whole screen |
-| Offline | Bar with the pages of each level, the time left, ring on the page in the bar, stop when the site asks to slow down | Tested; the time left only as a rule |
+| Offline | Bar with the pages of each level, the space already taken, the time left, ring on the page in the bar, stop when the site asks to slow down | Tested; the time left only as a rule |
 | Offline | Wait between two pages chosen by the user, from none to 15 seconds, and from 1 to 64 pages read at the same time | Tested with a local site; the length of the wait only as a rule |
 | Offline | Number of copies and space chosen by the user, all deleted with one button | Tested; the limit of the space only as a rule |
 | Look | English, German, Spanish, French, Italian and Simplified Chinese: that of the computer, or one chosen in the settings | Tested; the translations are still to be read by native speakers |
@@ -70,7 +70,7 @@ macOS and Windows are to be checked by hand.
 | Look | 13 palettes and free colors, separate for light, dark and black | Tested |
 | Sound | A service that plays sound is never put to sleep by the app | Tested with real sound |
 | Sound | Mute everything from the settings, or one service | Tested through do not disturb |
-| Calls | Microphone, camera and screen sharing on request | Refusals tested, real calls not |
+| Calls | Microphone, camera and screen sharing on request | Refusals tested, and sharing a screen of a local site on Linux and Windows; real calls not |
 | Installation | `npm run install:mac` puts a local build in Applications, or in that of the home without administrator rights | Installed and opened by the checks on GitHub; a Mac with the rules of a company, only by hand |
 
 ## Known limits

@@ -1,0 +1,236 @@
+/** Pages, links, sign-ins, certificates, proxies and downloads. */
+import assert from 'node:assert/strict';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { answerDialogs, app, call, configPath, folder, inPage, listen, login, open, opened, page, servers, signIn, site, state, ui, until, urls } from './support.js';
+
+test('the same site has separate sign-ins in two workspaces', async () => {
+  await signIn();
+  await open('Site personal');
+  // The newest page is the personal one: ask both, one must be empty.
+  const seen = await app.evaluate(({ webContents }, address) => Promise.all(
+    webContents.getAllWebContents().filter((item) => item.getURL().startsWith(address))
+      .map((item) => item.executeJavaScript(`document.cookie + '|' + localStorage.account`))), site);
+  assert.deepEqual(seen.sort(), ['account=work|work', '|undefined']);
+});
+
+test('nothing is loaded before the first click, and unread counts appear', async () => {
+  await open('Site work');
+  const value = await state();
+  assert.equal(value.status.bad?.opened, false);
+  await until(state, (item) => item.status.sw?.unread === 4, 'unread');
+});
+
+test('pages of services cannot reach Node, the app or its bridge', async () => {
+  await open('Site work');
+  assert.deepEqual(await inPage(site, `[typeof require, typeof process, typeof module, typeof window.desk]`),
+    ['undefined', 'undefined', 'undefined', 'undefined']);
+  const identity = String(await inPage(site, 'navigator.userAgent'));
+  assert.doesNotMatch(identity, /electron|webappdesk/i);
+  assert.match(identity, /Chrome\/\d+/);
+});
+
+test('links: own pages stay, others open the browser, dangerous ones nothing', async () => {
+  await open('Site personal');
+  await inPage(site, `location.href = '/inside'`);
+  await until(urls, (list) => list.includes(`${site}/inside`), 'inner link');
+  await inPage(`${site}/inside`, `location.href = 'https://outside.example/x'`);
+  await until(opened, (list) => list.some((address) => address === 'https://outside.example/x'), 'outer link');
+  await inPage(`${site}/inside`, `window.open('file:///etc/passwd'); window.open('smb://host/x'); 1`);
+  await new Promise((done) => setTimeout(done, 300));
+  assert.deepEqual(await opened(), ['https://outside.example/x']);
+  assert.ok((await urls()).includes(`${site}/inside`), 'the page did not move');
+});
+
+test('"Back to start" returns to the preset address', async () => {
+  await open('Site personal');
+  await inPage(site, `location.href = '/inside'`);
+  await until(urls, (list) => list.includes(`${site}/inside`), 'inner link');
+  await ui.getByRole('button', { name: 'Back to start' }).click();
+  await until(urls, (list) => !list.includes(`${site}/inside`), 'start page');
+});
+
+test('a sign-in opens in its own window and can answer the page', async () => {
+  await open('Site work');
+  await inPage(site, `window.answer = ''; addEventListener('message', (e) => { window.answer = e.data }); window.open('${login}/signin', 'x', 'width=400,height=400'); 1`);
+  await until(urls, (list) => list.includes(`${login}/signin`), 'sign-in window');
+  await until(() => inPage(`${login}/signin`, 'document.readyState'), (value) => value === 'complete', 'sign-in page');
+  await inPage(`${login}/signin`, `opener.postMessage('done', '*'); window.close(); 1`);
+  // Two pages show the same site: look for the answer in either one.
+  await until(() => app.evaluate(({ webContents }, address) => Promise.all(webContents.getAllWebContents()
+    .filter((item) => item.getURL().startsWith(address)).map((item) => item.executeJavaScript('window.answer'))), site),
+  (list) => list.includes('done'), 'answer');
+});
+
+test('permissions: notifications yes, position no', async () => {
+  await open('Site work');
+  assert.equal(await inPage(site, 'Notification.permission'), 'granted');
+  const position = `new Promise((done) => navigator.geolocation.getCurrentPosition(() => done('yes'), (e) => done(e.code)))`;
+  assert.equal(await inPage(site, position), 1);
+});
+
+test('a passkey request ends at once instead of waiting forever', async () => {
+  await open('Site work');
+  const code = `Promise.race([
+    navigator.credentials.get({ publicKey: { challenge: new Uint8Array(8), timeout: 60000 } }).then(() => 'answered', (e) => e.name),
+    new Promise((done) => setTimeout(() => done('waiting'), 3000)),
+  ]).then((result) => [typeof PublicKeyCredential, result])`;
+  assert.deepEqual(await inPage(site, code), ['undefined', 'NotAllowedError']);
+});
+
+test('certificate: plain http is reported as not encrypted', async () => {
+  await open('Site work');
+  await ui.getByRole('button', { name: /not encrypted/i }).waitFor();
+});
+
+test('certificate: an untrusted one blocks the page and explains why', async () => {
+  await open('Broken certificate');
+  const value = await until(state, (item) => item.status.bad?.certificate?.verdict === 'invalid', 'verdict');
+  assert.match(value.status.bad?.error ?? '', /certificate/i);
+  await ui.getByRole('button', { name: /not valid/i }).click();
+  await ui.getByRole('dialog').getByText('localhost', { exact: true }).first().waitFor();
+  // Checking again must end without errors in the main process.
+  await app.evaluate(() => {
+    const list: string[] = [];
+    (globalThis as unknown as { failures: string[] }).failures = list;
+    process.on('uncaughtException', (error) => { list.push(error.message); });
+  });
+  for (let round = 0; round < 3; round += 1) {
+    await ui.getByRole('button', { name: 'Check now' }).click();
+    await ui.getByRole('button', { name: 'Check now' }).and(ui.locator(':enabled')).waitFor();
+  }
+  assert.deepEqual(await app.evaluate(() => (globalThis as unknown as { failures: string[] }).failures), []);
+  await ui.getByRole('button', { name: 'Close' }).click();
+});
+
+/** Crashes the personal page only. */
+const crash = () => app.evaluate(({ session, webContents }, address) => {
+  for (const item of webContents.getAllWebContents()) {
+    if (item.getURL().startsWith(address) && item.session === session.fromPartition('persist:workspace-p')) item.forcefullyCrashRenderer();
+  }
+}, site);
+
+test('a crashed page comes back by itself, but not for ever', { timeout: 60_000 }, async () => {
+  await open('Site personal');
+  for (let round = 0; round < 3; round += 1) {
+    await crash();
+    await until(state, (item) => /by itself/.test(item.status.sp?.error ?? ''), 'crash message');
+    await until(state, (item) => item.status.sp?.error === null && !item.status.sp.loading, 'recovery');
+  }
+  await crash();
+  await until(state, (item) => /too often/.test(item.status.sp?.error ?? ''), 'left alone');
+  await new Promise((done) => setTimeout(done, 2500));
+  assert.match((await state()).status.sp?.error ?? '', /too often/);
+  await ui.getByRole('button', { name: 'Try again' }).click();
+  await until(state, (item) => item.status.sp?.error === null && !item.status.sp.loading, 'recovery by hand');
+});
+
+test('a page that found no network is opened when the network is back', { timeout: 60_000 }, async () => {
+  const first = createServer(page);
+  const port = await listen(first);
+  await new Promise((done) => first.close(done));
+  await call('addService', { name: 'Later', code: 'LA', workspaceId: 'w', startUrl: `http://localhost:${port}/`, keep: [`localhost:${port}/*`], auth: [] });
+  const status = async () => { const value = await state(); return value.status[value.config.services.find((item) => item.name === 'Later')!.id]; };
+  await until(status, (value) => /by itself/.test(value?.error ?? ''), 'error');
+  const second = createServer(page);
+  servers.push(second);
+  await new Promise<void>((done) => second.listen(port, '127.0.0.1', done));
+  await until(status, (value) => value?.error === null && value.unread === 4, 'opened by itself');
+  await answerDialogs(0);
+  await call('removeService', (await state()).config.activeServiceId);
+});
+
+test('find in page counts the matches', async () => {
+  await open('Site work');
+  await inPage(site, `document.body.innerHTML = '<p>needle and needle</p>'; 1`);
+  await app.evaluate(({ Menu }) => { Menu.getApplicationMenu()!.items.flatMap((item) => item.submenu?.items ?? []).find((item) => item.label === 'Find in page')!.click(); });
+  await ui.getByPlaceholder('Find in page').fill('needle');
+  await ui.getByText('1 of 2').waitFor();
+  await ui.getByRole('button', { name: 'Next' }).click();
+  await ui.getByText('2 of 2').waitFor();
+  await ui.locator('#find-close').click();
+});
+
+test('downloads go to the folder without overwriting', async () => {
+  await open('Site work');
+  const downloads = join(folder, 'downloads');
+  mkdirSync(downloads, { recursive: true });
+  writeFileSync(join(downloads, 'report.pdf'), 'mine');
+  await app.evaluate(({ app: self }, path) => self.setPath('downloads', path), downloads);
+  await inPage(site, `location.href = '/file'`);
+  const value = await until(state, (item) => item.downloads[0]?.state === 'done', 'download');
+  assert.equal(value.downloads[0]?.name, 'report (1).pdf');
+  assert.equal(value.downloads[0]?.canOpen, true);
+  assert.equal(readFileSync(join(downloads, 'report.pdf'), 'utf8'), 'mine');
+  assert.equal(readFileSync(join(downloads, 'report (1).pdf'), 'utf8'), 'content');
+});
+
+test('a proxy is used by its workspace only, and asks for its password', async () => {
+  await open('Site personal');
+  const seen: string[] = [];
+  const proxy = createServer((request, response) => {
+    if (!request.headers['proxy-authorization']) {
+      response.writeHead(407, { 'proxy-authenticate': 'Basic realm="x"' });
+      return void response.end();
+    }
+    seen.push(`${request.url} ${Buffer.from(request.headers['proxy-authorization'].slice(6), 'base64').toString()}`);
+    response.setHeader('content-type', 'text/html');
+    response.end('<title>Proxy</title><h1>through the proxy</h1>');
+  });
+  const address = `127.0.0.1:${await listen(proxy)}`;
+  assert.equal((await call<{ ok: boolean }>('updateWorkspace', 'p', { proxy: { mode: 'fixed', address: 'nonsense', bypass: '' } })).ok, false);
+  assert.deepEqual(await call('updateService', 'sp', { startUrl: 'http://service.example/', keep: ['service.example/*'], forceDark: false }), { ok: true });
+  assert.deepEqual(await call('updateWorkspace', 'p', { proxy: { mode: 'fixed', address, bypass: '' } }), { ok: true });
+  await call('home');
+  await ui.getByRole('heading', { name: 'The proxy asks for a password' }).waitFor();
+  await ui.getByLabel('User name').fill('anna');
+  await ui.getByRole('textbox', { name: 'Password' }).fill('secret');
+  await ui.getByRole('button', { name: 'Sign in' }).click();
+  await until(() => inPage('http://service.example', 'document.body.innerText').catch(() => ''), (text) => text === 'through the proxy', 'page through the proxy');
+  assert.ok(seen.some((line) => line === 'http://service.example/ anna:secret'));
+  assert.doesNotMatch(readFileSync(configPath, 'utf8'), /secret/);
+  // The other workspace goes straight to its site.
+  const before = seen.length;
+  await open('Site work');
+  assert.ok(seen.slice(before).every((line) => line.startsWith('http://service.example/')));
+  await call('updateWorkspace', 'p', { proxy: { mode: 'direct', address: '', bypass: '' } });
+  await call('updateService', 'sp', { startUrl: `${site}/start`, keep: [`${new URL(site).host}/*`] });
+});
+
+test('the screen cannot be recorded without a choice of the user', async () => {
+  await open('Site work');
+  // A real screen: with a wrong one the old way fails by itself, and the test would prove nothing.
+  const screen = await app.evaluate(async ({ desktopCapturer }) => (await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 0, height: 0 } }))[0]?.id ?? 'screen:0:0');
+  const record = (how: string): Promise<unknown> => inPage(site, `navigator.mediaDevices.${how}.then((stream) => { stream.getTracks().forEach((track) => track.stop()); return 'recorded'; }, (error) => error.name)`);
+  const modern = 'getDisplayMedia({ video: true })';
+  // The old way of Chromium has no list where the user chooses.
+  const old = [`{ chromeMediaSource: 'desktop', chromeMediaSourceId: '${screen}' }`, `{ chromeMediaSource: 'desktop' }`].map((from) => `getUserMedia({ video: { mandatory: ${from} } })`);
+
+  await answerDialogs(1); // "Do not allow"
+  for (const how of [modern, ...old]) assert.equal(await record(how), 'NotAllowedError', how);
+  await answerDialogs(0); // "Allow", then "Cancel" in the list
+  assert.notEqual(await record(modern), 'recorded');
+  // The system of macOS shows a list of its own, which a test cannot answer.
+  if (process.platform === 'darwin') return;
+  await app.evaluate(({ dialog }) => {
+    const answers = [0, 1]; // "Allow", then the first of the list
+    dialog.showMessageBox = (async () => ({ response: answers.shift() ?? 1, checkboxChecked: false })) as unknown as typeof dialog.showMessageBox;
+  });
+  assert.equal(await record(modern), 'recorded');
+  assert.equal(await record(modern), 'NotAllowedError', 'each time it is asked again');
+});
+
+test('deleting a workspace deletes its sign-ins', async () => {
+  await answerDialogs(0);
+  assert.deepEqual(await call('addWorkspace', 'Trial', '#123456'), { ok: true });
+  const id = (await state()).config.workspaces.at(-1)!.id;
+  await call('addService', { name: 'Trial site', code: 'TR', workspaceId: id, startUrl: `${login}/trial`, keep: [`${new URL(login).host}/*`], auth: [] });
+  await until(urls, (list) => list.includes(`${login}/trial`), 'trial page');
+  await inPage(`${login}/trial`, `document.cookie = 'trial=1; max-age=9999'; 1`);
+  assert.deepEqual(await call('removeWorkspace', id), { ok: true });
+  assert.ok((await state()).config.services.every((item) => item.workspaceId !== id));
+  const left = await app.evaluate(async ({ session }, name) => (await session.fromPartition(name).cookies.get({})).length, `persist:workspace-${id}`);
+  assert.equal(left, 0);
+});

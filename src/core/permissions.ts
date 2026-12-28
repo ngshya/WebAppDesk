@@ -3,10 +3,13 @@ import { isSiteOf } from './links.js';
 
 export type PermissionDecision = 'allow' | 'ask' | 'deny';
 
-/** Harmless, or followed by a choice of the user, as for sharing the screen. */
-const ALLOWED: ReadonlySet<string> = new Set(['notifications', 'clipboard-sanitized-write', 'fullscreen', 'display-capture']);
-/** Microphone and camera: the user is asked once per run. */
-const ASKED: ReadonlySet<string> = new Set(['media']);
+/** Harmless. */
+const ALLOWED: ReadonlySet<string> = new Set(['notifications', 'clipboard-sanitized-write', 'fullscreen']);
+/**
+ * Microphone and camera: the user is asked once per run. The screen: each time,
+ * because an old way to record it gives no list where the user chooses.
+ */
+const ASKED: ReadonlySet<string> = new Set(['media', 'display-capture']);
 
 /**
  * Decides on a permission request.

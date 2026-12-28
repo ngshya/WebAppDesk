@@ -11,7 +11,7 @@ The sites are treated as untrusted: one of them could be attacked or show hostil
 | The interface reads other files | Private address with two allowed folders, no `file://` |
 | Links that open files or programs | Only http, https, mail and phone leave the app; at most 10 in 10 seconds |
 | Fake sign-in windows | Their title always starts with the real site |
-| Permissions | All denied except notifications, copy and full screen; microphone, camera and screen are asked |
+| Permissions | All denied except notifications, copy and full screen; microphone and camera are asked, and the screen each time, before anything can record it |
 | Dangerous downloads | Clean names, no overwriting, programs never opened from the app, at most 20 in a minute |
 | Guessing the PIN | Slow hash; after 5 mistakes a wait that doubles up to 1 hour, also after a restart |
 | Locked app | The interface receives no names, addresses or notifications, and every other action is refused |

@@ -4,7 +4,7 @@ import { LANGUAGES, locale, mark, t } from '../core/i18n.js';
 import { makePalette, PALETTES, type ThemeLook } from '../core/palettes.js';
 import { PARALLEL_MAX, REST_CHOICES, shortestRest, UNUSED_CHOICES } from '../core/offline.js';
 import { button, check, choice, field, find, make, minutes } from './dom.js';
-import { space } from './offline.js';
+import { space } from './offline-text.js';
 
 /** From Monday, in the language in use. The first of January 2024 was a Monday. */
 const days = (): string[] => Array.from({ length: 7 }, (_, day) => new Intl.DateTimeFormat(locale(), { weekday: 'long', timeZone: 'UTC' }).format(Date.UTC(2024, 0, 1 + day)));

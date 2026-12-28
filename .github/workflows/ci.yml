@@ -3,7 +3,8 @@
 # Linux: always. macOS and Windows cost more, so they are used only for what is
 # going to `main`. The release takes the very files that were checked here.
 # What can go on at the same time does: the app tests are in three parts. Those on
-# macOS are apart, in macos-app.yml: nothing waits for them.
+# macOS and Windows are apart, in macos-app.yml and windows-app.yml: nothing waits
+# for them.
 name: CI
 
 on:
@@ -59,6 +60,11 @@ jobs:
       fail-fast: false
       matrix:
         part: [1, 2, 3]
+        # Files of test/e2e, about two minutes for each part.
+        include:
+          - { part: 1, files: offline }
+          - { part: 2, files: sleep }
+          - { part: 3, files: interface notifications pages restart }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -81,10 +87,10 @@ jobs:
           sudo sysctl --write kernel.core_pattern=core
       - name: Real app
         env:
-          E2E_PART: ${{ matrix.part }}
+          FILES: ${{ matrix.files }}
         run: |
           ulimit -c 0
-          xvfb-run --auto-servernum --server-args="-screen 0 1300x840x24" npm run test:e2e
+          xvfb-run --auto-servernum --server-args="-screen 0 1300x840x24" npm run test:e2e -- $FILES
 
   linux-package:
     name: Linux package
@@ -101,6 +107,8 @@ jobs:
       - run: npm ci
       - name: Known vulnerabilities
         run: npm audit --audit-level=high
+      - name: Common mistakes
+        run: npm run lint
       - name: Rules
         run: npm test
       - name: Prepare the screen

@@ -106,6 +106,8 @@ export function createWorkspaceSession(options: Options): WorkspaceSession {
   /** Answers about microphone and camera, kept until the app is closed. */
   const answers = new Map<string, Promise<boolean>>();
   const refused = new Set<string>();
+  /** One question about the screen at a time: a yes must not be used by another request. */
+  let isAskingScreen = false;
 
   // Asked when a page uses a feature.
   own.setPermissionRequestHandler((contents, permission, callback, details) => {
@@ -113,6 +115,14 @@ export function createWorkspaceSession(options: Options): WorkspaceSession {
     const origin = 'securityOrigin' in details && details.securityOrigin ? details.securityOrigin : details.requestingUrl;
     const decision = decidePermission(permission, origin, keep());
     if (decision !== 'ask') return callback(decision === 'allow');
+    if (permission === 'display-capture') {
+      if (isAskingScreen) return callback(false);
+      isAskingScreen = true;
+      // The answer is not kept, and the list of what to share comes after it.
+      // The old way (chromeMediaSource) looks the same from here, but skips the list.
+      void askForRecording(options.window, new URL(origin).host).then(callback, () => callback(false)).finally(() => { isAskingScreen = false; });
+      return;
+    }
 
     const kinds = 'mediaTypes' in details ? [...(details.mediaTypes ?? [])].sort() : [];
     // Without a kind it is an old way to record the screen without asking.
@@ -176,6 +186,19 @@ async function askForMedia(window: BaseWindow, host: string, kinds: string[]): P
     if (!(await systemPreferences.askForMediaAccess(kind === 'video' ? 'camera' : 'microphone'))) return false;
   }
   return true;
+}
+
+/** Asks before a site records the screen, in any way. */
+async function askForRecording(window: BaseWindow, host: string): Promise<boolean> {
+  const { response } = await dialog.showMessageBox(window, {
+    type: 'question',
+    message: t('Let {host} record your screen?', { host }),
+    detail: t('Most sites then let you choose what to share. A few record the whole screen at once.'),
+    buttons: [t('Allow'), t('Do not allow')],
+    defaultId: 1,
+    cancelId: 1,
+  });
+  return response === 0;
 }
 
 /** Lets the user choose what to share, where the system has no list. */

@@ -76,6 +76,8 @@ export interface EditionInfo {
 }
 
 export interface OfflineRun extends Progress {
+  /** Written on the disk until now. */
+  bytes: number;
   ruleId: string;
   /** Interrupted because the user is back. */
   waiting: boolean;
