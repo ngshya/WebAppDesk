@@ -6,12 +6,13 @@ import {
   app, BaseWindow, clipboard, dialog, nativeTheme, net, powerMonitor, session, shell, systemPreferences, type BrowserWindow, type Session, type WebContents,
 } from 'electron';
 import { certificateForPage } from '../core/certificates.js';
+import { askTargets, newChatOf, readQuestion } from '../core/ask.js';
 import { addService, addServices, addWorkspace, moveService, moveWorkspace, parseNewService, removeService, removeWorkspace, updateService, updateWorkspace } from '../core/config.js';
 import { hasFavorite, moveFavorite, removeFavorite, toggleFavorite } from '../core/favorites.js';
 import { pageBounds, TITLE_BAR_HEIGHT, type Bounds } from '../core/layout.js';
 import { RateLimiter } from '../core/limiter.js';
 import { decideNavigation, isSiteOf, matchesAny } from '../core/links.js';
-import { language, loadLanguage, resolveLanguage, t } from '../core/i18n.js';
+import { language, loadLanguage, locale, resolveLanguage, t } from '../core/i18n.js';
 import type { AppState, Command, Config, Favorite, Result, Service } from '../core/model.js';
 import { allowsUnread, isQuiet } from '../core/notifications.js';
 import { mayUpdate } from '../core/offline.js';
@@ -24,6 +25,7 @@ import { closeSplit, isOnScreen, openBeside, paneBounds, RATIO_MAX, RATIO_MIN, s
 import { saveConfig } from '../core/store.js';
 import { cleanUserAgent, usesOwnIdentity } from '../core/user-agent.js';
 import { within } from '../core/wait.js';
+import { askPage } from './asker.js';
 import { chooseBackup, saveBackup } from './backup-files.js';
 import { BrowserPanel } from './browser-panel.js';
 import { CertificateWatch } from './certificate-watch.js';
@@ -403,6 +405,27 @@ export class Desk {
     if (!favorite || this.covered) return;
     this.#show({ ...this.#config, activeServiceId: favorite.left, split: null }, favorite.left);
     if (favorite.right) this.openBeside(favorite.right, 'right');
+  }
+
+  /** Opens the chosen services side by side, each in a new chat, and writes the question there. */
+  async ask(input: unknown): Promise<Result> {
+    const question = readQuestion(input);
+    const targets = askTargets(this.#config);
+    if (!question || targets.length === 0) return { ok: false, error: t('Add Claude, ChatGPT or another assistant first.') };
+    if (this.networkOff) return { ok: false, error: t('The network is off') };
+    if (this.covered) return { ok: false, error: '' };
+    const [left, right] = targets;
+    this.#show({ ...this.#config, activeServiceId: left!.id, split: null }, left!.id);
+    if (right) this.openBeside(right.id, 'right');
+    const { send } = this.#config.settings.ask;
+    const written = await Promise.all(targets.map(async (service) => {
+      const page = this.#views.get(service.id);
+      return page !== undefined && askPage(page, newChatOf(service), question, send, () => this.#views.get(service.id) === page && !this.covered && !this.networkOff);
+    }));
+    const missing = targets.filter((_service, index) => !written[index]).map((service) => service.name);
+    if (missing.length === 0) return { ok: true };
+    void clipboard.writeText(question);
+    return { ok: false, error: t('Not asked to {names}. The question is copied: paste it there.', { names: new Intl.ListFormat(locale()).format(missing) }) };
   }
 
   isOnScreen(serviceId: string): boolean { return isOnScreen(this.#config, serviceId); }

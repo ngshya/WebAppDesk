@@ -1,10 +1,11 @@
 /** Bar, windows, split view, Home, colors and languages. */
 import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
+import { createServer, type Server } from 'node:http';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { type Locator } from 'playwright-core';
-import { answerDialogs, app, call, folder, inPage, login, open, placeOfPage, setTitle, site, state, tile, ui, until } from './support.js';
+import { answerDialogs, app, call, folder, inPage, listen, login, open, placeOfPage, setTitle, site, state, tile, ui, until, urls } from './support.js';
 
 test('a custom service is added from the dialog, also twice, and the two pages are apart', async () => {
   const fill = async (name: string, workspace: string, path: string) => {
@@ -403,4 +404,65 @@ test('the language changes at once, in the interface and in the menus, and names
   assert.equal(await ui.locator('#reload').getAttribute('title'), 'Reload');
   assert.ok((await labels()).includes('Service'));
   await ui.locator('#settings-dialog [data-close]').click();
+});
+
+/** Two assistants: one has a text box that comes late, the other a box as those of rich editors. The third asks to sign in. */
+function assistants(): { asked: string[]; server: Server } {
+  const asked: string[] = [];
+  const server = createServer((request, response) => {
+    if (request.url === '/asked') return void request.on('data', (part) => asked.push(String(part))).on('end', () => response.end());
+    response.setHeader('content-type', 'text/html');
+    const send = `(event, text) => { if (event.key !== 'Enter') return; event.preventDefault(); navigator.sendBeacon('/asked', location.pathname + ' ' + text); }`;
+    if (request.url === '/one') return void response.end(`<title>One</title><script>setTimeout(() => { const box = document.createElement('textarea'); box.onkeydown = (event) => (${send})(event, box.value); document.body.append(box); }, 700);</script>`);
+    if (request.url === '/two') return void response.end(`<title>Two</title><input type="search"><div id="box" contenteditable="true" style="width:300px;height:60px"></div><script>const box = document.getElementById('box'); box.onkeydown = (event) => (${send})(event, box.innerText);</script>`);
+    if (request.url === '/warning') return void response.end('<title>Warning</title><textarea></textarea><div role="dialog" aria-modal="true">Take care</div>');
+    if (request.url === '/draft') return void response.end('<title>Draft</title><textarea>not finished</textarea>');
+    response.writeHead(404).end();
+  });
+  return { asked, server };
+}
+
+test('a question from Home goes to two services side by side, once', { timeout: 60_000 }, async () => {
+  const { asked, server } = assistants();
+  const base = `http://localhost:${await listen(server)}`;
+  const add = async (name: string, path: string): Promise<string> => {
+    await call('addService', { name, code: name.slice(0, 2), workspaceId: 'w', startUrl: `${base}/${path}`, keep: [`${new URL(base).host}/*`], auth: [] });
+    const service = (await state()).config.services.find((item) => item.name === name)!;
+    await call('updateService', service.id, { messages: false });
+    return service.id;
+  };
+  const [left, right, draft, warning] = [await add('One', 'one'), await add('Two', 'two'), await add('Draft', 'draft'), await add('Warning', 'warning')];
+  await call('updateSettings', { ask: { left, right, send: true } });
+  await call('goHome');
+  const ask = async (question: string): Promise<void> => {
+    await ui.getByRole('button', { name: 'Open a service or ask a question' }).click();
+    await ui.getByPlaceholder('Service, workspace or question').fill(question);
+    await ui.getByRole('option', { name: /^Ask One/ }).waitFor();
+    await ui.keyboard.press('Enter');
+  };
+  await ask('What is "2 + 2"?');
+  await until(async () => [...asked].sort(), (list) => list.length === 2, 'both asked');
+  assert.deepEqual([...asked].sort(), ['/one What is "2 + 2"?', '/two What is "2 + 2"?']);
+  const { split } = (await state()).config;
+  assert.deepEqual([split?.left, split?.right], [left, right]);
+  assert.equal(await ui.locator('#notice').isVisible(), false);
+
+  // Without sending: the text waits in the page. What the user had begun is never mixed with it.
+  asked.length = 0;
+  await call('updateSettings', { ask: { left, right: draft, send: false } });
+  await call('goHome');
+  await ask('Second question');
+  await until(() => inPage(`${base}/one`, 'document.querySelector("textarea")?.value ?? ""'), (text) => text === 'Second question', 'written');
+  await until(() => ui.locator('#notice').textContent(), (text) => text === 'Not asked to Draft. The question is copied: paste it there.', 'told', 30_000);
+  assert.equal(await inPage(`${base}/draft`, 'document.querySelector("textarea").value'), 'not finished');
+  assert.equal(await app.evaluate(({ clipboard }) => clipboard.readText()), 'Second question');
+  assert.deepEqual(asked, []);
+
+  // Nor is anything written under a warning of the site.
+  await call('updateSettings', { ask: { left: warning, right: warning, send: true } });
+  // It goes on waiting when the test ends, and the app closes.
+  call('ask', 'Third question').catch(() => undefined);
+  await until(() => urls(), (list) => list.some((url) => url.endsWith('/warning')), 'opened');
+  await new Promise((done) => setTimeout(done, 2_500));
+  assert.equal(await inPage(`${base}/warning`, 'document.querySelector("textarea").value'), '');
 });

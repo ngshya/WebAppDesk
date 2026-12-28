@@ -5,6 +5,9 @@ What changes for who uses the app. Versions are numbered as in
 
 ## [Unreleased]
 
+### Added
+- A question written on Home, or with Ctrl/Cmd+K, goes to two assistants side by side, each in a new chat: Claude and ChatGPT, or those chosen in the settings, General. The app also sends it, unless you turn that off. If a page is not ready, for example because it asks to sign in, the question is copied and you are told.
+
 ## [0.14.0] - 2026-12-28
 
 ### Added
