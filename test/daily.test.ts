@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { addServices, moveService, parseConfig, removeService, removeWorkspace, updateWorkspace } from '../src/core/config.js';
-import { crashDelay, retryDelay } from '../src/core/errors.js';
+import { crashDelay, RETRIES, retryDelay } from '../src/core/errors.js';
 import { autostartEntry } from '../src/core/login-item.js';
 import { decideNotification } from '../src/core/notifications.js';
 import { isInsideHours } from '../src/core/schedule.js';
@@ -13,8 +13,10 @@ import { catalogService, sampleConfig } from './sample.js';
 const ids = () => { let next = 0; return () => `id-${++next}`; };
 const named = (config: ReturnType<typeof sampleConfig>, name: string): string => config.services.find((item) => item.name === name)!.id;
 
-test('a page is tried again only when the network was the problem, less and less often', () => {
-  const times = [0, 1, 2, 3, 10].map((tries) => retryDelay(-106, tries));
+test('a page is tried again only when the network was the problem, less and less often, and four times', () => {
+  const times = [0, 1, 2, 3].map((tries) => retryDelay(-106, tries));
+  assert.equal(RETRIES, 4);
+  for (const tries of [4, 5, 100]) assert.equal(retryDelay(-106, tries), null, 'then it is left to the user');
   assert.deepEqual([...times].sort((a, b) => a! - b!), times);
   assert.ok(times[0]! <= 5000 && times.at(-1)! <= 5 * 60_000);
   for (const code of [-105, -7, -21, -102, -118, -130]) assert.ok(retryDelay(code, 0), String(code));

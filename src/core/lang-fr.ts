@@ -220,6 +220,7 @@ const words: Dictionary = {
   'Mute all': 'Couper tout le son',
   'Too many wrong tries. Wait {count} seconds.': 'Trop d\'essais incorrects. Attendez {count} secondes.',
   'The PIN must have 4 to 12 digits.': 'Le PIN doit avoir de 4 à 12 chiffres.',
+  'The app has already tried again {count} times: now try by hand.': 'L\'application a déjà réessayé {count} fois : réessayez maintenant à la main.',
   'The app tries again by itself.': 'L\'application réessaie d\'elle-même.',
   'The proxy of this workspace could not be set.': 'Le proxy de cet espace de travail n\'a pas pu être configuré.',
   'The page stopped working.': 'La page a cessé de fonctionner.',

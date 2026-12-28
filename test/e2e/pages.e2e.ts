@@ -143,6 +143,37 @@ test('a page that found no network is opened when the network is back', { timeou
   await call('removeService', (await state()).config.activeServiceId);
 });
 
+test('a page that is never found is tried again four times, then by hand or when the computer wakes up', { timeout: 60_000 }, async () => {
+  const first = createServer(page);
+  const port = await listen(first);
+  await new Promise((done) => first.close(done));
+  // The waits between the tries last minutes: here they last a moment. The others stay as they are.
+  await app.evaluate(({}, waits) => {
+    const wait = globalThis.setTimeout;
+    const seen: number[] = (globalThis as unknown as { waits: number[] }).waits = [];
+    globalThis.setTimeout = ((work: () => void, ms: number) => { if (waits.includes(ms)) seen.push(ms); return wait(work, waits.includes(ms) ? 100 : ms); }) as typeof setTimeout;
+  }, [60_000, 180_000, 300_000]);
+  await call('addService', { name: 'Never', code: 'NE', workspaceId: 'w', startUrl: `http://localhost:${port}/`, keep: [`localhost:${port}/*`], auth: [] });
+  const status = async () => { const value = await state(); return value.status[value.config.services.find((item) => item.name === 'Never')!.id]; };
+  const waits = () => app.evaluate(() => (globalThis as unknown as { waits: number[] }).waits);
+  await until(status, (value) => /by itself/.test(value?.error ?? ''), 'error');
+  await until(status, (value) => /already tried again 4 times/.test(value?.error ?? ''), 'given up', 20_000);
+  assert.deepEqual(await waits(), [60_000, 180_000, 300_000], 'the first one, after five seconds, is not shortened');
+
+  // By hand it is one more try, not four.
+  await ui.getByRole('button', { name: 'Try again' }).click();
+  await until(status, (value) => value?.loading === false && /already tried again 4 times/.test(value.error ?? ''), 'still nothing');
+  assert.equal((await waits()).length, 3);
+
+  const second = createServer(page);
+  servers.push(second);
+  await new Promise<void>((done) => second.listen(port, '127.0.0.1', done));
+  await new Promise((done) => setTimeout(done, 1_500));
+  assert.match((await status())?.error ?? '', /by hand/, 'left alone');
+  await app.evaluate(({ powerMonitor }) => { powerMonitor.emit('resume'); });
+  await until(status, (value) => value?.error === null && value.unread === 4, 'opened when the computer woke up', 20_000);
+});
+
 test('find in page counts the matches', async () => {
   await open('Site work');
   await inPage(site, `document.body.innerHTML = '<p>needle and needle</p>'; 1`);

@@ -220,6 +220,7 @@ const words: Dictionary = {
   'Mute all': '全部静音',
   'Too many wrong tries. Wait {count} seconds.': '错误次数过多。请等待 {count} 秒。',
   'The PIN must have 4 to 12 digits.': 'PIN 必须为 4 到 12 位数字。',
+  'The app has already tried again {count} times: now try by hand.': '应用已重试 {count} 次：现在请手动重试。',
   'The app tries again by itself.': '应用会自动重试。',
   'The proxy of this workspace could not be set.': '无法设置此工作区的代理。',
   'The page stopped working.': '页面已停止工作。',
