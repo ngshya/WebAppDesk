@@ -67,7 +67,7 @@ there was not downloaded, so macOS normally does not ask to approve it.
 > an administrator is not the same as having the permission: the app holds your
 > work accounts, and a rule of the company can still block or report it.
 
-1. Check that you have [Node.js 22](https://nodejs.org) and [git](https://git-scm.com). Both commands must answer with a version. If one is missing, ask for it to who manages the Mac.
+1. Check that you have [Node.js 22 or later](https://nodejs.org) and [git](https://git-scm.com). Both commands must answer with a version. If one is missing, ask for it to who manages the Mac.
 
 ```bash
 node --version
@@ -153,7 +153,7 @@ The app does not update by itself. Services, settings and sign-ins stay.
 **By hand:** download the new version and install it over the old one, with the
 same steps. On a Mac quit the app first, then choose **Replace**.
 
-**With one command**, on every system. It needs [Node.js 22](https://nodejs.org),
+**With one command**, on every system. It needs [Node.js 22 or later](https://nodejs.org),
 [git](https://git-scm.com) and the [GitHub command line](https://cli.github.com).
 The first time:
 
@@ -211,7 +211,7 @@ install it later. To delete them too, delete this folder after quitting the app:
 
 ## Build it yourself
 
-With Node.js 22 and git, after `gh repo clone ngshya/WebAppDesk` and `npm ci`
+With Node.js 22 or later and git, after `gh repo clone ngshya/WebAppDesk` and `npm ci`
 in its folder:
 
 | System | Command | Result |

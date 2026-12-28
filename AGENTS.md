@@ -15,7 +15,7 @@ How to release: [docs/RELEASING.md](docs/RELEASING.md).
 
 ## Commands
 
-Node.js 22 (see `.nvmrc`).
+Node.js 22 or later. The checks on GitHub use 22 (see `.nvmrc`).
 
 | Command | What it does |
 |---|---|
