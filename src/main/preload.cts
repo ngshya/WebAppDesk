@@ -11,7 +11,7 @@ const ACTIONS: Record<keyof DeskActions, true> = {
   addService: true, addServices: true, openBeside: true, closeSplit: true, goHome: true, openFavorite: true, addFavorite: true, favoriteMenu: true, resizeSplit: true, setOpenAtLogin: true, updateService: true, removeService: true, moveService: true,
   addWorkspace: true, moveWorkspace: true, workspaceMenu: true, quietMenu: true, appMenu: true, copyAddress: true, updateWorkspace: true, removeWorkspace: true, updateSettings: true,
   checkCertificate: true, hibernate: true, hibernateOthers: true, measure: true, chooseIcon: true, lastView: true, forecast: true, prepare: true, detach: true, attach: true,
-  setPrivacy: true, setNetworkOff: true, ask: true, lock: true, unlock: true, unlockWithTouchId: true, setPin: true, forgotPin: true,
+  setPrivacy: true, setNetworkOff: true, ask: true, searchGo: true, lock: true, unlock: true, unlockWithTouchId: true, setPin: true, forgotPin: true,
   find: true, stopFind: true, download: true, clearNotifications: true, testNotification: true, openSystemNotifications: true, reportBattery: true, answerLogin: true,
   saveOfflineRule: true, removeOfflineRule: true, previewOffline: true, updateOffline: true, stopOffline: true, removeEdition: true, emptyOffline: true,
   browse: true, browserGo: true, resetBrowser: true, offlineMenu: true, offlinePage: true, pinOffline: true, searchOffline: true, askOffline: true, openOnline: true, fitWindow: true,

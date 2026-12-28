@@ -41,6 +41,7 @@
       <button id="go-home" title="Home"><svg><use href="#i-home"/></svg><span>Home</span></button>
       <button id="ask" hidden><svg><use href="#i-send"/></svg><span>Ask</span></button>
     </div>
+    <button id="search-tab" hidden><svg><use href="#i-split"/></svg><span></span></button>
     <div id="groups"></div>
     <div id="tools">
       <button class="tool" id="switch" aria-label="Switch to" title="Switch to"><svg><use href="#i-search"/></svg></button>
@@ -125,6 +126,15 @@
     <div id="divider" role="separator" aria-orientation="vertical" aria-label="Width of the two pages" tabindex="0"></div>
     <i class="mark"></i>
   </div>
+
+  <!-- The answers to a question. Their pages are drawn by the window, under this bar. -->
+  <section id="search" aria-label="Answers" hidden>
+    <div id="search-bar">
+      <strong id="search-names"></strong><span id="search-question" class="hint"></span>
+      <button id="search-close" class="primary">Close search</button>
+    </div>
+    <div id="search-pages"></div>
+  </section>
 
   <!-- The small browser: a site is looked at here before it is saved. Its page is drawn by the window, under this bar. -->
   <section id="browser" aria-label="Small browser" hidden>

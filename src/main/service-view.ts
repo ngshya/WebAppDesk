@@ -27,7 +27,7 @@ const BY_ITSELF = mark('The app tries again by itself.');
 export const DARK_CSS = `html { filter: invert(1) hue-rotate(180deg) !important; background: #fff !important; }
   img, video, canvas, picture, [style*="background-image"] { filter: invert(1) hue-rotate(180deg) !important; }`;
 
-interface Options {
+export interface PageOptions {
   service: Service;
   session: Session;
   /** Ends when the session can be used. */
@@ -63,7 +63,7 @@ export class ServiceView {
   lastUse = Date.now();
   /** Last key pressed in it, or 0. */
   lastTyped = 0;
-  readonly #options: Options;
+  readonly #options: PageOptions;
   readonly #popups = new Set<BrowserWindow>();
   /** Windows hidden by Privacy mode or by the lock, to show again later. */
   #hidden: BrowserWindow[] | null = null;
@@ -85,7 +85,7 @@ export class ServiceView {
   /** An error is shown, and a new try is waiting. */
   #isWaiting = false;
 
-  constructor(options: Options) {
+  constructor(options: PageOptions) {
     this.#options = options;
     this.service = options.service;
     this.status = { loading: true, unread: 0, url: options.url, error: null, audible: false, waking: options.waking };
@@ -266,20 +266,6 @@ export class ServiceView {
     // While it loads, the script only waits for its turn.
     this.#isStuck = answer === undefined && !this.status.loading;
     return answer;
-  }
-
-  /** Opens an address of the service, and waits until its page has taken the place of the one before, or the time is over. */
-  async goTo(url: string, limit: number): Promise<void> {
-    this.#stopRetry();
-    this.#update({ error: null, loading: true, url });
-    const arrived = this.#options.ready.then(() => new Promise<void>((done) => {
-      if (this.contents.isDestroyed()) return done();
-      // Not the end of the loading: some sites go on with it for as long as they are open.
-      this.contents.once('did-navigate', () => done());
-      // A failure is already reported by `did-fail-load`.
-      this.contents.loadURL(url).then(done, () => done());
-    }));
-    await within(limit, arrived.catch(() => undefined), undefined);
   }
 
   #stopRetry(): void {

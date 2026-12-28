@@ -17,6 +17,7 @@ import { drawLogin } from './login-dialog.js';
 import { drawMessage, drawSplit, drawToolbar, onScreen, openFind, panes } from './pages.js';
 import { browser, offline } from './panels.js';
 import { openPicker, openServiceForm } from './service-form.js';
+import { drawSearch } from './search.js';
 import { drawSettings, showTab } from './settings.js';
 import { openSwitch } from './switcher.js';
 import { followLanguage } from './texts.js';
@@ -41,6 +42,7 @@ function draw(next: AppState): void {
   drawHome();
   offline.draw();
   browser.draw();
+  drawSearch();
   onScreen().forEach((service, index) => drawMessage(panes[index]!, service));
   drawLists();
   drawCertificate();
@@ -144,7 +146,8 @@ for (const type of ['pointerup', 'pointercancel', 'blur']) addEventListener(type
 desk.onState((next) => void receive(next));
 desk.onCommand((command) => {
   // The reader has no search of its own: that of all the copies finds more.
-  if (command.name === 'find') { if (offline.isReading) offline.openCopies(); else openFind(); }
+  // Over the answers there is no place for it.
+  if (command.name === 'find' && !state.search?.isShown) { if (offline.isReading) offline.openCopies(); else openFind(); }
   if (command.name === 'offline') offline.openForm({ serviceId: command.serviceId, url: command.url, name: command.title });
   if (command.name === 'copies') offline.openCopies();
   if (command.name === 'offline-rule') offline.run(command.ruleId, command.action);

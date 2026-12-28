@@ -40,7 +40,8 @@ import { Notices } from './notices.js';
 import { Offline } from './offline.js';
 import { OfflineRules } from './offline-rules.js';
 import { PinStore } from './pin-store.js';
-import { ServiceView } from './service-view.js';
+import { SearchPanel } from './search-panel.js';
+import { type PageOptions, ServiceView } from './service-view.js';
 import { Sleeper } from './sleeper.js';
 import { WindowFit } from './window-fit.js';
 import { applyProxy, applySpellcheck, createWorkspaceSession, type WorkspaceSession } from './workspace-session.js';
@@ -62,6 +63,7 @@ export class Desk {
   #config: Config;
   #panelOpen = false;
   readonly browser: BrowserPanel;
+  readonly search: SearchPanel;
   #openAtLogin = readOpenAtLogin();
   #wasOnline = true;
   #resting: string[] = [];
@@ -133,6 +135,14 @@ export class Desk {
       },
       isCovered: () => this.covered || this.networkOff,
       onPage: (contents) => this.#noteUse(contents),
+      onChange: () => { if (this.browser.isOpen) this.search.hide(); this.#layout(); this.#publish(); },
+    });
+    this.search = new SearchPanel(window, {
+      newPage: (service, onFocus) => {
+        const page = this.#makePage(service, { url: newChatOf(service), onFocus });
+        this.window.contentView.addChildView(page.view);
+        return page;
+      },
       onChange: () => { this.#layout(); this.#publish(); },
     });
     this.#pin = new PinStore(join(dirname(configPath), 'pin.json'));
@@ -146,7 +156,7 @@ export class Desk {
       isNetworkOff: () => this.networkOff,
       isOnScreen: (id) => this.isOnScreen(id),
       isApart: (id) => this.#windows.has(id),
-      isInSight: () => !this.covered && !this.#panelOpen && !this.browser.isOpen && window.isVisible(),
+      isInSight: () => !this.covered && !this.#panelOpen && !this.#isBehind && window.isVisible(),
       session: (id) => this.#session(id),
       open: (service, isOutOfSight) => this.#open(service, isOutOfSight),
       close: (id) => this.#closePage(id),
@@ -159,7 +169,7 @@ export class Desk {
       settings: () => this.#config.settings.offline,
       open: (rule) => this.#identity(rule.serviceId),
       mayUpdate: () => mayUpdate({
-        now: Date.now(), lastInput: this.#lastInput, isPlaying: [...this.#views.values()].some((page) => page.isPlaying),
+        now: Date.now(), lastInput: this.#lastInput, isPlaying: this.#allPages().some((page) => page.isPlaying),
         onBattery: this.energy.power.onBattery, isLow: this.energy.saving === 'low',
       }, this.#config.settings.offline),
       lastInput: () => this.#lastInput,
@@ -180,7 +190,7 @@ export class Desk {
     this.#locked = this.#pin.exists;
     nativeTheme.themeSource = this.#themeSource();
     this.#paintFrame();
-    nativeTheme.on('updated', () => { this.#paintFrame(); for (const page of this.#views.values()) void page.applyDark(); });
+    nativeTheme.on('updated', () => { this.#paintFrame(); for (const page of this.#allPages()) void page.applyDark(); });
     window.on('resize', () => this.#layout());
     powerMonitor.on('lock-screen', () => { if (this.#config.settings.lockAfter > 0) this.lock(); });
     powerMonitor.on('resume', () => setTimeout(() => this.#retryAll(), AFTER_RESUME_MS));
@@ -210,6 +220,9 @@ export class Desk {
   get services(): readonly Service[] { return this.#config.services; }
   /** Nothing of the services may be seen. */
   get covered(): boolean { return this.#privacy || this.#locked; }
+  /** The small browser or the answers are over the pages of the services. */
+  get #isBehind(): boolean { return this.browser.isOpen || this.search.isShown; }
+  #allPages(): ServiceView[] { return [...this.#views.values(), ...this.search.pages]; }
 
   state(): AppState {
     const status: AppState['status'] = {};
@@ -243,14 +256,14 @@ export class Desk {
       quiet: this.quiet, resting: this.#resting, openAtLogin: this.#openAtLogin, notificationsRefused: this.notices.isRefused,
       power: { ...this.energy.power, saving: this.energy.saving },
       login: this.logins.first, find: this.#finder.state, offline: this.offline.state(),
-      browser: this.browser.state,
+      browser: this.browser.state, search: this.search.state,
       dictionaries: process.platform === 'darwin' ? [] : session.defaultSession.availableSpellCheckerLanguages,
     };
     if (!this.#locked) return base;
     // While locked the interface does not even receive what it must not show.
     const { settings } = this.#config;
     return {
-      ...base, status: {}, downloads: [], notifications: [], memory: null, login: null, find: null, resting: [], browser: null, offline: { editions: {}, bytes: 0, run: null, problems: {}, late: [] },
+      ...base, status: {}, downloads: [], notifications: [], memory: null, login: null, find: null, resting: [], browser: null, search: null, offline: { editions: {}, bytes: 0, run: null, problems: {}, late: [] },
       config: { ...this.#config, workspaces: [], services: [], activeServiceId: null, split: null, favorites: [], offline: [], settings: { ...settings, filter: { ...settings.filter, rules: [] } } },
     };
   }
@@ -327,7 +340,9 @@ export class Desk {
 
   /** Leaves the services, which go on under their usual rules, and shows the Home page. */
   goHome(): void {
+    this.stopFind();
     this.browser.close();
+    this.search.hide();
     if (this.covered || !this.#config.activeServiceId) return;
     for (const id of this.#views.keys()) if (this.isOnScreen(id)) void this.#leave(id);
     this.stopFind();
@@ -407,21 +422,21 @@ export class Desk {
     if (favorite.right) this.openBeside(favorite.right, 'right');
   }
 
-  /** Opens the chosen services side by side, each in a new chat, and writes the question there. */
+  /** Opens a new page for each of the chosen services, side by side, and writes the question there. */
   async ask(input: unknown): Promise<Result> {
     const question = readQuestion(input);
     const targets = askTargets(this.#config);
     if (!question || targets.length === 0) return { ok: false, error: t('Add Claude, ChatGPT or another assistant first.') };
     if (this.networkOff) return { ok: false, error: t('The network is off') };
     if (this.covered) return { ok: false, error: '' };
-    const [left, right] = targets;
-    this.#show({ ...this.#config, activeServiceId: left!.id, split: null }, left!.id);
-    if (right) this.openBeside(right.id, 'right');
+    this.stopFind();
+    this.browser.close();
+    const pages = this.search.open(question, targets);
     const { send } = this.#config.settings.ask;
-    const outcomes = await Promise.all(targets.map(async (service) => {
-      const page = this.#views.get(service.id);
-      return page ? askPage(page, newChatOf(service), question, send, () => this.#views.get(service.id) === page && !this.covered && !this.networkOff) : 'page';
-    }));
+    const isOpen = (page: ServiceView): boolean => this.search.pages.includes(page);
+    const outcomes = await Promise.all(pages.map((page) => askPage(page, question, send, () => isOpen(page) && !this.covered)));
+    // Closed by the user, or replaced by another question: there is nothing to tell.
+    if (!pages.every(isOpen)) return { ok: true };
     const missing = targets.flatMap(({ name }, index) => {
       const outcome = outcomes[index]!;
       if (outcome === 'done') return [];
@@ -434,6 +449,15 @@ export class Desk {
     if (missing.length === 0) return { ok: true };
     void clipboard.writeText(question);
     return { ok: false, error: [...missing, t('The question is copied: paste it there.')].join(' ') };
+  }
+
+  searchGo(where: unknown, index?: unknown): void {
+    if (this.covered) return;
+    this.stopFind();
+    if (where === 'show') { this.browser.close(); this.search.show(); }
+    if (where === 'close') this.search.close();
+    if (where === 'reload') this.search.reload(index);
+    if (where !== 'reload' && !this.#panelOpen) this.active?.contents.focus();
   }
 
   isOnScreen(serviceId: string): boolean { return isOnScreen(this.#config, serviceId); }
@@ -470,7 +494,9 @@ export class Desk {
   /** Applies a change of what is on the screen. The service becomes the one in use. */
   #show(next: Config, serviceId: string): void {
     const service = this.#service(serviceId)!;
+    if (this.search.isShown) this.stopFind();
     this.browser.close();
+    this.search.hide();
     this.#shownAt = Date.now();
     for (const id of this.#views.keys()) if (this.isOnScreen(id) && !isOnScreen(next, id)) void this.#leave(id);
     if (serviceId !== this.#config.activeServiceId) this.stopFind();
@@ -512,16 +538,37 @@ export class Desk {
   }
 
   #open(service: Service, checking = false): ServiceView {
-    const own = this.#session(service.workspaceId);
     // Without a last view there is nothing to show while it wakes up.
     const waking = checking || (this.sleeper.asleep.has(service.id) && this.sleeper.lastViews.has(service.id));
     if (!checking) this.sleeper.asleep.delete(service.id);
     // After hibernation the service comes back where it was, if still allowed.
     const last = waking ? this.sleeper.lastViews.get(service.id)?.url : undefined;
-    const page = new ServiceView({
-      service, waking,
+    const page = this.#makePage(service, {
+      waking,
       lengthBefore: this.sleeper.lastViews.get(service.id)?.length ?? 0,
       url: last && matchesAny(last, service.keep) ? last : service.startUrl,
+      onNavigate: () => void this.#certificates.visit(service.id),
+      onFocus: (byClick) => {
+        // In split view a click in a page makes it the one in use. A page that
+        // has just opened can take the focus by itself: that does not count.
+        if (!byClick && Date.now() - this.#shownAt < 2_000) return;
+        if (this.isSplit && this.isOnScreen(service.id) && service.id !== this.#config.activeServiceId
+          && !this.covered && !this.#panelOpen && !this.#isBehind && !this.#windows.has(service.id)) this.select(service.id);
+      },
+      onIcons: (declared) => void this.#updateIcon(service.id, declared),
+    });
+    this.#views.set(service.id, page);
+    // A page being checked goes below the one in use.
+    this.window.contentView.addChildView(page.view, checking ? 0 : undefined);
+    return page;
+  }
+
+  /** A page with the sign-ins and the rules of a service. Who asks for it decides where it goes. */
+  #makePage(service: Service, options: Pick<PageOptions, 'url' | 'onFocus'> & Partial<PageOptions>): ServiceView {
+    const own = this.#session(service.workspaceId);
+    const page = new ServiceView({
+      waking: false, lengthBefore: 0, onNavigate: () => undefined, onIcons: () => undefined,
+      ...options, service,
       session: own.session,
       ready: own.ready,
       ownUserAgent: this.#ownUserAgent,
@@ -529,21 +576,9 @@ export class Desk {
       window: this.window,
       openExternal: (url) => this.#openExternal(url),
       onChange: this.#publish,
-      onNavigate: () => void this.#certificates.visit(service.id),
-      onFocus: (byClick) => {
-        // In split view a click in a page makes it the one in use. A page that
-        // has just opened can take the focus by itself: that does not count.
-        if (!byClick && Date.now() - this.#shownAt < 2_000) return;
-        if (this.isSplit && this.isOnScreen(service.id) && service.id !== this.#config.activeServiceId
-          && !this.covered && !this.#panelOpen && !this.browser.isOpen && !this.#windows.has(service.id)) this.select(service.id);
-      },
-      onIcons: (declared) => void this.#updateIcon(service.id, declared),
     });
     this.#noteUse(page.contents);
     page.contents.on('found-in-page', (_event, result) => this.#finder.found(page.contents, result));
-    this.#views.set(service.id, page);
-    // A page being checked goes below the one in use.
-    this.window.contentView.addChildView(page.view, checking ? 0 : undefined);
     return page;
   }
 
@@ -594,7 +629,7 @@ export class Desk {
   }
 
   #owner(contents: WebContents): ServiceView | undefined {
-    return [...this.#views.values()].find((page) => page.owns(contents));
+    return this.#allPages().find((page) => page.owns(contents));
   }
 
   /** Shows the active page and hides the others. */
@@ -611,6 +646,7 @@ export class Desk {
     };
     const { covered } = this;
     this.browser.place(area, !covered && !this.#panelOpen);
+    this.search.place(area, !covered && !this.#panelOpen, covered);
     for (const [id, page] of this.#views) {
       page.cover(covered);
       const own = this.#windows.get(id);
@@ -625,7 +661,7 @@ export class Desk {
       const bounds = placeOf(id);
       const active = this.isOnScreen(id);
       const checking = id === this.sleeper.checking;
-      const visible = !covered && (checking || (!this.#panelOpen && !this.browser.isOpen && ((active && page.status.error === null) || this.#leaving.has(id))));
+      const visible = !covered && (checking || (!this.#panelOpen && !this.#isBehind && ((active && page.status.error === null) || this.#leaving.has(id))));
       // A page that wakes up leaves only one pixel in the corner of the window.
       // Completely outside, the browser would treat it as hidden and give it no
       // size, and many sites draw nothing until they are seen. Meanwhile the
@@ -641,6 +677,7 @@ export class Desk {
   /** The page that menus and shortcuts act on. */
   get active(): ServiceView | undefined {
     if (this.covered) return undefined;
+    if (this.search.isShown) return this.search.active;
     const focused = [...this.#windows].find(([, own]) => own.isFocused())?.[0];
     return this.#views.get(focused ?? this.#config.activeServiceId ?? '');
   }
@@ -766,6 +803,7 @@ export class Desk {
     this.offline.leave();
     this.#downloads.cancelAll();
     this.browser.close();
+    this.search.close();
     // The last view of what is on the screen, if it comes at once. The others have theirs.
     const seen = this.covered || this.#panelOpen ? [] : [...this.#views].filter(([id, page]) => this.isOnScreen(id) && !page.status.waking);
     await within(300, Promise.all(seen.map(([id, page]) => this.sleeper.picture(id, page))), undefined);
@@ -800,7 +838,7 @@ export class Desk {
   }
 
   #retryAll(): void {
-    for (const page of this.#views.values()) page.retryNow();
+    for (const page of this.#allPages()) page.retryNow();
   }
 
   #closePage(serviceId: string): void {
@@ -916,6 +954,7 @@ export class Desk {
     });
     if (response !== 0) return;
     this.browser.close();
+    this.search.close();
     for (const id of [...this.#views.keys()]) this.#closePage(id);
     // First the sign-ins, then the PIN: if something fails, the app stays locked.
     for (const { id } of [...this.#config.workspaces, { id: VISITOR }]) await this.#clearWorkspace(id);
@@ -963,7 +1002,7 @@ export class Desk {
   }
 
   #applySound(): void {
-    for (const page of this.#views.values()) {
+    for (const page of this.#allPages()) {
       // Privacy mode and do not disturb never interrupt a call.
       page.mute(this.#config.settings.muted || page.service.muted || ((this.#privacy || this.quiet) && !page.inCall));
     }
@@ -979,7 +1018,7 @@ export class Desk {
   }
 
   stopFind(): void {
-    this.#finder.stop(this.#views.get(this.#config.activeServiceId ?? '')?.contents);
+    this.#finder.stop((this.search.isShown ? this.search.active : this.#views.get(this.#config.activeServiceId ?? ''))?.contents);
   }
 
   download(id: unknown, action: unknown): void {
@@ -1044,6 +1083,7 @@ export class Desk {
   }
 
   #forget(serviceId: string): void {
+    if (this.search.pages.some((page) => page.service.id === serviceId)) this.search.close();
     this.#closePage(serviceId);
     for (const rule of this.#config.offline) if (rule.serviceId === serviceId) void this.offline.forget(rule.id);
     this.sleeper.forget(serviceId);
@@ -1077,6 +1117,7 @@ export class Desk {
     const own = this.#sessions.get(id);
     if (result.ok && own && before !== JSON.stringify(config.workspaces.find((item) => item.id === id)?.proxy)) {
       applyProxy(own, this.#proxy(id));
+      if (this.search.pages.some((page) => page.service.workspaceId === id)) this.search.close();
       // Pages must not go on with what they received the old way.
       for (const service of config.services.filter((item) => item.workspaceId === id)) {
         void own.ready.then(() => this.#views.get(service.id)?.reload());
@@ -1173,6 +1214,7 @@ export class Desk {
     if (!('config' in answer)) return answer;
     const { config } = answer;
     this.browser.close();
+    this.search.close();
     for (const id of [...this.#views.keys()]) this.#closePage(id);
     const gone = this.#config.workspaces.filter((item) => !config.workspaces.some((other) => other.id === item.id));
     for (const workspace of gone) await this.#clearWorkspace(workspace.id);
@@ -1200,6 +1242,7 @@ export class Desk {
     this.sleeper.stop();
     this.offline.close();
     this.browser.close();
+    this.search.close();
     for (const own of [...this.#windows.values()]) own.close();
     for (const page of this.#views.values()) page.close();
     this.#views.clear();

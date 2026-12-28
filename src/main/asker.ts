@@ -64,15 +64,17 @@ function inTurn<T>(work: () => Promise<T>): Promise<T> {
  * @param mayGoOn Asked before each step: the user may have closed the page, covered the window or cut the network.
  * @returns Whether the question is in the page, and sent if it had to be, or why not.
  */
-export async function askPage(page: ServiceView, address: string, question: string, send: boolean, mayGoOn: () => boolean): Promise<Outcome> {
+export async function askPage(page: ServiceView, question: string, send: boolean, mayGoOn: () => boolean): Promise<Outcome> {
   const { contents } = page;
+  // The page has just been made, and is on its way there.
+  const site = new URL(page.status.url).origin;
   const deadline = Date.now() + LIMIT_MS;
   const patience = Date.now() + LOADING_MS;
   const canGoOn = (): boolean => mayGoOn() && !contents.isDestroyed();
   /** Pages of the service, or of the site of the new chat: a sign-in elsewhere has boxes too. */
   const isAtHome = (): boolean => {
     const url = contents.getURL();
-    return page.status.error === null && URL.canParse(url) && (new URL(url).origin === new URL(address).origin || matchesAny(url, page.service.keep));
+    return page.status.error === null && URL.canParse(url) && (new URL(url).origin === site || matchesAny(url, page.service.keep));
   };
   const look = async (): Promise<unknown> => {
     if (!canGoOn() || !isAtHome()) return 'page';
@@ -82,7 +84,6 @@ export async function askPage(page: ServiceView, address: string, question: stri
     }
     return await page.runBeside(PREPARE) ?? 'page';
   };
-  await page.goTo(address, LIMIT_MS - LOADING_MS);
 
   // Twice in a row: a page that has just appeared often draws its box again.
   let last: unknown = 'page';
@@ -98,7 +99,8 @@ export async function askPage(page: ServiceView, address: string, question: stri
       // Only an empty box: what came late is never doubled.
       last = await look();
       if (last !== 'ready') return last as Outcome;
-      contents.focus();
+      // Behind another page it would take the keyboard from it.
+      if (page.view.getVisible()) contents.focus();
       await contents.insertText(question);
       for (let steps = 0; steps < STEPS_FOR_A_TRY; steps += 1) {
         await pause();
