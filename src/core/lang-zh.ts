@@ -151,6 +151,7 @@ const words: Dictionary = {
   'The network is off. Click to turn it back on': '网络已切断。点击以重新开启',
   'Cut the network: closes every page and stops every connection': '切断网络：关闭所有页面并停止所有连接',
   '{name} is closed until you turn it back on. The offline copies can be read.': '在重新开启网络之前，{name} 将保持关闭。离线副本仍可阅读。',
+  'Ask': '提问',
   'Ask {names}': '询问 {names}',
   'Service, workspace or question': '服务、工作区或问题',
   'Open a service or ask a question': '打开服务或提问',

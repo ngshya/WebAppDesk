@@ -458,6 +458,22 @@ test('a question from Home goes to two services side by side, once', { timeout: 
   assert.equal(await app.evaluate(({ clipboard }) => clipboard.readText()), 'Second question');
   assert.deepEqual(asked, []);
 
+  // The button of the bar asks from any page. The name of a service is a question too, there.
+  asked.length = 0;
+  await call('updateSettings', { ask: { left, right, send: true } });
+  await open('Site work');
+  await ui.getByRole('button', { name: 'Ask', exact: true }).click();
+  await ui.getByPlaceholder('Ask One and Two').fill('Site');
+  assert.equal(await ui.getByRole('option').count(), 1);
+  await ui.keyboard.press('Enter');
+  await until(async () => [...asked].sort(), (list) => list.length === 2, 'asked from the bar');
+  assert.deepEqual([...asked].sort(), ['/one Site', '/two Site']);
+  await call('setNetworkOff', true);
+  await ui.locator('#ask').waitFor({ state: 'hidden' });
+  await answerDialogs(0);
+  await call('setNetworkOff', false);
+  await ui.locator('#ask').waitFor();
+
   // Nor is anything written under a warning of the site.
   await call('updateSettings', { ask: { left: warning, right: warning, send: true } });
   // It goes on waiting when the test ends, and the app closes.

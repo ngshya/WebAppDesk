@@ -5,6 +5,9 @@ What changes for who uses the app. Versions are numbered as in
 
 ## [Unreleased]
 
+### Added
+- The button Ask, beside Home in the bar, writes a question for your two assistants from any page.
+
 ## [0.14.0] - 2026-12-28
 
 ### Added

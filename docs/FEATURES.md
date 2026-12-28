@@ -71,7 +71,7 @@ macOS and Windows are to be checked by hand.
 | Look | 13 palettes and free colors, separate for light, dark and black | Tested |
 | Sound | A service that plays sound is never put to sleep by the app | Tested with real sound |
 | Sound | Mute everything from the settings, or one service | Tested through do not disturb |
-| Questions | A question from Home or Ctrl/Cmd+K is written and sent in a new chat of two services side by side. Nothing is written over a text already there, under a warning, or on a sign-in page | Tested with local pages; the real sites not |
+| Questions | A question from the button Ask of the bar, which is there on any page, from Home or with Ctrl/Cmd+K is written and sent in a new chat of two services side by side. Nothing is written over a text already there, under a warning, or on a sign-in page | Tested with local pages; the real sites not |
 | Network | One switch closes every page and refuses every connection, also of background workers and after a restart; the offline copies can be read | Tested with a local site that keeps connections open, a download and a separate window; a real call not |
 | Calls | Microphone, camera and screen sharing on request | Refusals tested, and sharing a screen of a local site on Linux and Windows; real calls not |
 | Installation | `npm run install:mac` puts a local build in Applications, or in that of the home without administrator rights | Installed and opened by the checks on GitHub; a Mac with the rules of a company, only by hand |

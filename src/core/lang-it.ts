@@ -151,6 +151,7 @@ const words: Dictionary = {
   'The network is off. Click to turn it back on': 'La rete è staccata. Fai clic per riattivarla',
   'Cut the network: closes every page and stops every connection': 'Stacca la rete: chiude tutte le pagine e ferma ogni connessione',
   '{name} is closed until you turn it back on. The offline copies can be read.': '{name} resta chiuso finché non riattivi la rete. Le copie offline si possono leggere.',
+  'Ask': 'Chiedi',
   'Ask {names}': 'Chiedi a {names}',
   'Service, workspace or question': 'Servizio, area di lavoro o domanda',
   'Open a service or ask a question': 'Apri un servizio o fai una domanda',

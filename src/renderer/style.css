@@ -177,13 +177,13 @@ main { grid-area: main; display: grid; grid-template-columns: minmax(0, 1fr); mi
 
 /* Home */
 #start { flex: none; display: flex; align-items: center; gap: 4px; margin: 12px 10px 0; }
-#go-home { flex: 1; display: flex; align-items: center; gap: 10px; padding: 7px 13px; background: none; border-color: transparent; text-align: left; }
-#go-home:hover { background: var(--nav-hover); border-color: transparent; }
+#go-home, #ask { flex: 1; display: flex; align-items: center; gap: 10px; padding: 7px 13px; background: none; border-color: transparent; text-align: left; }
+:is(#go-home, #ask):hover { background: var(--nav-hover); border-color: transparent; }
 #go-home[aria-current=true] { background: var(--nav-on); box-shadow: inset 4px 0 var(--pop); }
 :is(#start, #home-page) svg { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 [data-compact] #start { flex-direction: column; align-items: stretch; }
-[data-compact] #go-home { justify-content: center; padding-inline: 0; }
-:is([data-compact], [data-bar=top]) #go-home span { display: none; }
+[data-compact] :is(#go-home, #ask) { justify-content: center; padding-inline: 0; }
+:is([data-compact], [data-bar=top]) :is(#go-home, #ask) span { display: none; }
 [data-bar=top] #start { margin: 0 0 0 10px; }
 /* Empty, they would still take the clicks. */
 :is([data-home], [data-reading], [data-browsing]) :is(main, header > :not(#drag, #network-off, #notice)) { display: none; }
@@ -195,6 +195,8 @@ header :is(#network-off, #notice):hover:not(:disabled) { background: var(--pop);
 #home-page > div { max-width: 640px; margin: 0 auto; }
 #home-page h1 { font-size: 26px; }
 #home-page h2 { font-size: 13px; color: var(--muted); margin: 28px 0 8px; }
+/* `display` above would win over `hidden`. */
+#ask[hidden] { display: none; }
 #home-switch { width: 100%; display: flex; align-items: center; gap: 10px; margin-top: 18px; padding: 10px 14px; color: var(--muted); text-align: left; }
 #home-switch span { flex: 1; }
 kbd { font: inherit; font-size: 12px; }
