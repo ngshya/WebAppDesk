@@ -14,7 +14,7 @@
     "start": "npm run build && node scripts/sign-dev.mjs && electron .",
     "test": "npm run build && node --test \"dist/test/*.test.js\" \"scripts/*.test.mjs\"",
     "lint": "oxlint --type-aware",
-    "test:e2e": "npm run build && node --test \"dist/test/e2e/*.e2e.js\"",
+    "test:e2e": "npm run build && node scripts/e2e.mjs",
     "prebuild": "node -e \"require(\\\"fs\\\").rmSync(\\\"dist\\\",{recursive:true,force:true})\"",
     "package": "npm run build && node scripts/package.mjs",
     "install:mac": "npm run build && node scripts/package.mjs --install",

@@ -23,7 +23,7 @@ Node.js 22 (see `.nvmrc`).
 | `npm start` | Builds and opens the app |
 | `npm test` | Rules, in a few seconds |
 | `npm run lint` | Common mistakes, in a few seconds |
-| `npm run test:e2e` | The real app with small local sites, in about 6 minutes. `E2E_PART=1`, `2` or `3` runs a third of it |
+| `npm run test:e2e` | The real app with small local sites, in about 7 minutes. `npm run test:e2e -- offline sleep` runs only those files |
 | `npm run package:deb`, `package:mac`, `package:setup` | Packages for Linux, macOS and Windows |
 | `npm run install:mac` | Builds the app and installs it on this Mac |
 | `npm run smoke -- <program>` | Opens a packaged app and asks it to quit |

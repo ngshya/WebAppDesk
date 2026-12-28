@@ -1,0 +1,37 @@
+# The tests of the real app on Windows, for each change of `develop`.
+#
+# For information, as macos-app.yml: they are not among the checks that protect
+# `main`, and nothing waits for them.
+name: Windows app
+
+on:
+  push:
+    branches: [develop]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-app-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  app:
+    name: Windows app, for information
+    runs-on: windows-2025
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - name: Real app
+        shell: bash
+        run: |
+          node node_modules/electron/install.js
+          npm run test:e2e
