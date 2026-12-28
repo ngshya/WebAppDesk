@@ -87,6 +87,22 @@ function makeZip(app) {
   return file;
 }
 
+/**
+ * Tries a command up to four times, ten seconds apart. While macOS still looks at
+ * the files just written, `hdiutil` stops with "Resource busy": nothing is wrong with them.
+ */
+function runAgain(command, args) {
+  for (let left = 3; ; left -= 1) {
+    try {
+      return run(command, args);
+    } catch (error) {
+      if (left === 0) throw error;
+      console.log(`${command} failed: trying again in 10 seconds.`);
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10_000);
+    }
+  }
+}
+
 function makeDmg(folder) {
   const stage = join(OUT, 'dmg');
   rmSync(stage, { recursive: true, force: true });
@@ -95,7 +111,7 @@ function makeDmg(folder) {
   // The usual window: drag the app on the folder.
   symlinkSync('/Applications', join(stage, 'Applications'));
   const file = join(OUT, `${NAME}-${version}-mac-${arch}.dmg`);
-  run('hdiutil', ['create', '-volname', NAME, '-srcfolder', stage, '-ov', '-format', 'UDZO', file]);
+  runAgain('hdiutil', ['create', '-volname', NAME, '-srcfolder', stage, '-ov', '-format', 'UDZO', file]);
   rmSync(stage, { recursive: true, force: true });
   return file;
 }
