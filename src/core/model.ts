@@ -134,6 +134,8 @@ export interface Settings {
   /** Minutes in which a service just used is left alone, whatever the memory. */
   graceAfter: number;
   askDownload: boolean;
+  /** The two services that get a question written on Home. Null is found by the app. */
+  ask: { left: string | null; right: string | null; send: boolean };
   /** What is on the screen when the app starts. */
   startWith: 'home' | 'last';
   power: PowerSettings;
@@ -382,6 +384,8 @@ export interface DeskActions {
   detach(serviceId: string): Promise<void>;
   attach(serviceId: string): Promise<void>;
   setPrivacy(on: boolean): Promise<void>;
+  /** Opens a new chat in the chosen services, and writes the question there. */
+  ask(question: string): Promise<Result>;
   /** Closes every page and refuses every connection, or asks and allows them again. */
   setNetworkOff(off: boolean): Promise<void>;
   /** Opens the menu with the durations of do not disturb. */

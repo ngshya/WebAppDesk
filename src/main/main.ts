@@ -88,6 +88,7 @@ function connectBridge(desk: Desk, window: BrowserWindow): void {
     attach: onService((id) => desk.attach(id)),
     setPrivacy: (on) => desk.setPrivacy(on === true),
     setNetworkOff: (off) => desk.setNetworkOff(off === true),
+    ask: (question) => desk.ask(question),
     lock: () => desk.lock(),
     unlock: (pin) => desk.unlock(pin),
     unlockWithTouchId: () => desk.unlockWithTouchId(),

@@ -1,4 +1,5 @@
 /** The Home page, and the cover of Privacy mode and of the lock. */
+import { askTargets } from '../core/ask.js';
 import { locale, t } from '../core/i18n.js';
 import { openUntil } from '../core/schedule.js';
 import { code, desk, icon, serviceById, services, size, state, whenChanged, workspaceOf } from './context.js';
@@ -26,6 +27,7 @@ export function drawHome(): void {
   const hour = now.getHours();
   find('#greeting').textContent = hour >= 5 && hour < 12 ? t('Good morning') : hour >= 12 && hour < 18 ? t('Good afternoon') : t('Good evening');
   find('#today').textContent = now.toLocaleDateString(locale(), { weekday: 'long', day: 'numeric', month: 'long' });
+  find('#home-switch span').textContent = askTargets(config).length > 0 && !config.settings.networkOff ? t('Open a service or ask a question') : t('Open a service');
   find('kbd', homePage).textContent = `${modifier()}+K`;
 
   const unread = services().map((service) => ({

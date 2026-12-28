@@ -32,6 +32,7 @@ export function defaultSettings(): Settings {
     blurLastView: false,
     spellcheck: { enabled: false, languages: [] },
     askDownload: false,
+    ask: { left: null, right: null, send: true },
     startWith: 'home',
     quietUntil: null,
     networkOff: false,
@@ -68,6 +69,7 @@ export function parseSettings(value: unknown): Settings {
   const bar = isRecord(value.bar) ? value.bar : {};
   const filter = isRecord(value.filter) ? value.filter : {};
   const spellcheck = isRecord(value.spellcheck) ? value.spellcheck : {};
+  const ask = isRecord(value.ask) ? value.ask : {};
   const power = isRecord(value.power) ? value.power : {};
   const palettes = isRecord(value.palettes) ? value.palettes : {};
   return {
@@ -106,6 +108,7 @@ export function parseSettings(value: unknown): Settings {
       languages: readList(spellcheck.languages, (code) => (typeof code === 'string' && /^[a-z]{2,3}(-[A-Za-z0-9]{2,8})?$/.test(code) ? code : null), 10),
     },
     askDownload: readBoolean(value.askDownload, base.askDownload),
+    ask: { left: isId(ask.left) ? ask.left : null, right: isId(ask.right) ? ask.right : null, send: readBoolean(ask.send, base.ask.send) },
     startWith: readChoice(value.startWith, ['home', 'last'], base.startWith),
     quietUntil: typeof value.quietUntil === 'number' && value.quietUntil >= 0 ? value.quietUntil : null,
     networkOff: readBoolean(value.networkOff, base.networkOff),

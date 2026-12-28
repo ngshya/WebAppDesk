@@ -30,6 +30,8 @@ const MESSAGES = { messages: true };
 export const CATALOG: readonly CatalogEntry[] = [
   entry('AI assistants', 'CL', 'Claude', 'https://claude.ai/new', ['claude.ai/*'], [...GOOGLE, ...APPLE]),
   entry('AI assistants', 'GE', 'Gemini', 'https://gemini.google.com/app', ['gemini.google.com/*'], GOOGLE),
+  // Its web version. The programs for the computer are something else.
+  entry('AI assistants', 'AG', 'Antigravity', 'https://antigravity.google.com/', ['antigravity.google.com/*'], GOOGLE),
   entry('AI assistants', 'CG', 'ChatGPT', 'https://chatgpt.com/', ['chatgpt.com/*'], ['auth.openai.com/*', ...GOOGLE, ...APPLE, ...MICROSOFT]),
   entry('AI assistants', 'PE', 'Perplexity', 'https://www.perplexity.ai/', ['www.perplexity.ai/*'], [...GOOGLE, ...APPLE]),
   entry('AI assistants', 'CO', 'Copilot', 'https://copilot.com/', COPILOT, [...MICROSOFT, ...GOOGLE, ...APPLE]),

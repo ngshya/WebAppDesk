@@ -1,5 +1,6 @@
 /** The settings panel. Each change is applied at once: there is no Save button. */
 import type { AppState, DeskApi, Result, Rule, Schedule, Settings, Workspace } from '../core/model.js';
+import { canBeAsked } from '../core/ask.js';
 import { LANGUAGES, locale, mark, t } from '../core/i18n.js';
 import { makePalette, PALETTES, type ThemeLook } from '../core/palettes.js';
 import { PARALLEL_MAX, REST_CHOICES, shortestRest, UNUSED_CHOICES } from '../core/offline.js';
@@ -48,6 +49,7 @@ export function drawSettings(desk: DeskApi, getState: () => AppState): void {
         (value) => save({ language: value as Settings['language'] }))),
       row(t('When the app starts, show'), choice(t('When the app starts, show'), [['home', t('Home')], ['last', t('The last service')]], settings.startWith,
         (value) => save({ startWith: value as Settings['startWith'] }))),
+      ...questions(),
       row(t('Position of the bar'), choice(t('Position of the bar'), [['left', t('Left')], ['right', t('Right')], ['top', t('Top')]], settings.bar.position,
         async (value) => save({ bar: { ...(await desk.getState()).config.settings.bar, position: value as Settings['bar']['position'] } }))),
       check(t('Show the address of the page and its buttons, in the bar of the window'), settings.addressBar, (addressBar) => save({ addressBar })),
@@ -214,6 +216,20 @@ export function drawSettings(desk: DeskApi, getState: () => AppState): void {
     grid.setAttribute('aria-label', t('Colors of the theme: {theme}', { theme: title }));
     return [make('h3', '', title), grid,
       make('label', 'own-color', field(t('Own color for the theme: {theme}', { theme: title }), PALETTES[present]?.accent ?? present, use, 'color'), present in PALETTES ? t('Or start from a color of yours') : t('Your color, in use'))];
+  }
+
+  function questions(): HTMLElement[] {
+    const keepAsk = async (change: Partial<Settings['ask']>): Promise<void> => save({ ask: { ...(await desk.getState()).config.settings.ask, ...change } });
+    const names = state.config.services.filter(canBeAsked).map((service): [string, string] =>
+      [service.id, `${service.name} (${state.config.workspaces.find((item) => item.id === service.workspaceId)?.name ?? ''})`]);
+    const side = (text: string, value: string | null, keep: (id: string | null) => Promise<void>): HTMLElement =>
+      row(text, choice(text, [['', t('Found by the app')], ...names], names.some(([id]) => id === value) ? value! : '', (id) => keep(id || null)));
+    return [
+      side(t('Questions from Home, on the left'), settings.ask.left, (left) => keepAsk({ left })),
+      side(t('Questions from Home, on the right'), settings.ask.right, (right) => keepAsk({ right })),
+      check(t('Send the question by itself. Otherwise you press Enter in each page'), settings.ask.send, (send) => keepAsk({ send })),
+      make('p', 'hint', t('The terms of some sites do not allow that a program writes for you. Your account is yours: decide if you want it.')),
+    ];
   }
 
   function spelling(): HTMLElement[] {

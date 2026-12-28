@@ -268,6 +268,14 @@ export class ServiceView {
     return answer;
   }
 
+  /** Opens an address of the service, and waits until it is loaded or the time is over. */
+  async goTo(url: string, limit: number): Promise<void> {
+    this.#stopRetry();
+    this.#update({ error: null, loading: true, url });
+    // A failure is already reported by `did-fail-load`.
+    await within(limit, this.#options.ready.then(() => (this.contents.isDestroyed() ? undefined : this.contents.loadURL(url))).catch(() => undefined), undefined);
+  }
+
   #stopRetry(): void {
     clearTimeout(this.#retryTimer);
     this.#isWaiting = false;
