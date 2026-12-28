@@ -33,6 +33,9 @@ export let secure = '';
 export let title = '(4) Site';
 export const setTitle = (value: string): void => { title = value; };
 
+/** An address written in a page as text, never as HTML. */
+export const asText = (text: string): string => text.replace(/[&<>"']/g, (sign) => `&#${sign.charCodeAt(0)};`);
+
 export const page: RequestListener = (request, response) => {
   if (request.url === '/icon.svg') {
     response.setHeader('content-type', 'image/svg+xml');
@@ -54,7 +57,7 @@ export const page: RequestListener = (request, response) => {
     return void response.end(`<title>${title}</title><body>Loading your chats <progress></progress>
       <script>setTimeout(() => { document.body.textContent = 'message '.repeat(400); }, 3000)</script>`);
   }
-  response.end(`<title>${title}</title><link rel="icon" href="/icon.svg"><h1>${request.url}</h1>`);
+  response.end(`<title>${title}</title><link rel="icon" href="/icon.svg"><h1>${asText(request.url ?? '')}</h1>`);
 };
 
 export const listen = async (server: Server): Promise<number> => {

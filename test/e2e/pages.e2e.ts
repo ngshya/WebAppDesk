@@ -37,7 +37,7 @@ test('links: own pages stay, others open the browser, dangerous ones nothing', a
   await inPage(site, `location.href = '/inside'`);
   await until(urls, (list) => list.includes(`${site}/inside`), 'inner link');
   await inPage(`${site}/inside`, `location.href = 'https://outside.example/x'`);
-  await until(opened, (list) => list.includes('https://outside.example/x'), 'outer link');
+  await until(opened, (list) => list.some((address) => address === 'https://outside.example/x'), 'outer link');
   await inPage(`${site}/inside`, `window.open('file:///etc/passwd'); window.open('smb://host/x'); 1`);
   await new Promise((done) => setTimeout(done, 300));
   assert.deepEqual(await opened(), ['https://outside.example/x']);

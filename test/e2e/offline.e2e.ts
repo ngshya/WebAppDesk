@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { type Locator } from 'playwright-core';
 import { readOfflineRule, type OfflineRule } from '../../src/core/offline.js';
-import { answerDialogs, app, call, folder, inPage, listen, open, placeOfPage, state, tile, ui, until } from './support.js';
+import { answerDialogs, app, asText, call, folder, inPage, listen, open, placeOfPage, state, tile, ui, until } from './support.js';
 
 /** A small news site. It can be switched off, and remembers what was asked. */
 const news = { isOn: true, isBusy: false, slow: 0, asked: [] as string[] };
@@ -46,7 +46,7 @@ const newsPage: RequestListener = (request, response) => {
     : `<h1>Article ${number}</h1><p>Text of article ${number}</p><a href="/deep-${number}">Another long title that goes deeper</a> <a href="/news">Front page</a>`;
   setTimeout(() => {
     response.setHeader('content-type', 'text/html');
-    response.end(`<title>${path === '/news' ? 'Daily news' : `Article ${number}`}</title><link rel="canonical" href="${path.split('?')[0]}"><style>@media (prefers-color-scheme: dark) { body { background: #111; color: #eee } }</style>${body}`);
+    response.end(`<title>${path === '/news' ? 'Daily news' : `Article ${number}`}</title><link rel="canonical" href="${asText(path.split('?')[0]!)}"><style>@media (prefers-color-scheme: dark) { body { background: #111; color: #eee } }</style>${body}`);
   }, news.slow);
 };
 
