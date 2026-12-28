@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import electronPath from 'electron';
 import { _electron } from 'playwright-core';
-import { answerDialogs, app, call, configPath, folder, inWork, launch, open, signIn, state, tile, ui, until } from './support.js';
+import { answerDialogs, app, call, clock, configPath, folder, inWork, launch, open, pause, signIn, state, tile, ui, until } from './support.js';
 
 test('backup: saved, refused when wrong, restored', async () => {
   await signIn();
@@ -39,10 +39,8 @@ test('after a restart, services to keep awake open without a click', { timeout: 
   await open('Site work');
   await app.close();
   await launch();
-  for (let tries = 0; tries < 60 && !(await state()).status.sp?.opened; tries += 1) await new Promise((done) => setTimeout(done, 500));
-  const value = await state();
+  const value = await until(state, ({ status }) => status.sp?.opened === true, 'open by itself', 30_000);
   assert.deepEqual([value.status.sp?.opened, value.status.sp?.unread, value.config.activeServiceId], [true, 4, 'sw']);
-  await call('updateService', 'sp', { awakeOnBattery: false });
 });
 
 test('after a restart, the services used before open once without a click, and tell what arrived', { timeout: 60_000 }, async () => {
@@ -50,6 +48,8 @@ test('after a restart, the services used before open once without a click, and t
   await open('Site work');
   await app.close();
   await launch();
+  // Its news have 15 seconds to arrive: here less.
+  await clock.hurry({ 15_000: 1_500 });
   const asleep = await state();
   assert.deepEqual([asleep.status.sp?.opened, asleep.status.sp?.hibernated], [false, true], 'until its turn it is asleep, and looks so');
   assert.match((await tile('Site personal').getAttribute('title'))!, /asleep/);
@@ -68,11 +68,11 @@ test('after a restart without room in memory, services are only checked', { time
   await call('updateSettings', { memoryLimit: 512 });
   await app.close();
   await launch();
+  await clock.hurry({ 250: 25 });
   // As if another process of the app took 9 GB.
   await app.evaluate(({ app: own }) => { const real = own.getAppMetrics.bind(own); own.getAppMetrics = () => [...real(), { ...real()[0]!, pid: 999_999_999, memory: { ...real()[0]!.memory, workingSetSize: 9e6, privateBytes: 9e6 } }]; });
   await until(state, ({ status }) => status.sp?.checking === true, 'its turn', 25_000);
   await until(state, ({ status }) => status.sp?.checking === false && status.sp.opened === false && status.sp.unread === 4, 'closed again', 25_000);
-  await call('updateSettings', { memoryLimit: 1536 });
 });
 
 test('services, workspaces and sign-ins survive a restart', async () => {
@@ -102,7 +102,6 @@ test('the app starts on Home when the user wants it', async () => {
   await launch();
   await ui.getByRole('region', { name: 'Home' }).waitFor();
   assert.equal((await state()).config.activeServiceId, null);
-  await call('updateSettings', { startWith: 'last' });
 });
 
 test('lock: starts locked, shows and does nothing until the PIN is right', async () => {
@@ -157,7 +156,7 @@ test('the network stays off after a restart, also with a service to keep awake',
   await ui.locator('#network-off').waitFor();
   await tile('Site work').click();
   await tile('Site personal').click();
-  await new Promise((done) => setTimeout(done, 4_000));
+  await pause(4_000);
   const { status } = await state();
   assert.deepEqual([status.sw?.opened, status.sp?.opened], [false, false]);
   await answerDialogs(0);

@@ -11,6 +11,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'no
 import { createServer, type RequestListener, type Server } from 'node:http';
 import { createServer as createSecureServer } from 'node:https';
 import { type AddressInfo } from 'node:net';
+import { fileURLToPath } from 'node:url';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, afterEach, before, beforeEach } from 'node:test';
@@ -66,15 +67,47 @@ export const listen = async (server: Server): Promise<number> => {
   return (server.address() as AddressInfo).port;
 };
 
+/** Only where nothing tells the end: to see that something does not happen. */
+export const pause = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms));
+
 /** Waits for a condition, because pages load in their own time. */
-export async function until<T>(read: () => Promise<T>, wanted: (value: T) => boolean, what: string, limit = 10_000): Promise<T> {
+export async function until<T>(read: () => Promise<T>, wanted: (value: T) => boolean, what: string, limit = 10_000, step = 60): Promise<T> {
   const deadline = Date.now() + limit;
   for (;;) {
     const value = await read();
     if (wanted(value)) return value;
     if (Date.now() > deadline) throw new Error(`${what}: last value ${JSON.stringify(value)}`);
-    await new Promise((done) => setTimeout(done, 60));
+    await pause(step);
   }
+}
+
+/** The timers of the main process: see clock.cts. */
+export const clock = {
+  /** Does now what the app does each time that these seconds pass. */
+  ring: async (seconds: number): Promise<void> => {
+    const count = await app.evaluate(({}, period) => (globalThis as unknown as { clock: { ring: (ms: number) => number } }).clock.ring(period), seconds * 1_000);
+    assert.ok(count > 0, `the app does something every ${seconds} seconds`);
+  },
+  /** From now on waits of these lengths, in milliseconds, last as told. */
+  hurry: (waits: Record<number, number>): Promise<void> => app.evaluate(({}, value) => { Object.assign((globalThis as unknown as { clock: { hurry: object } }).clock.hurry, value); }, waits),
+  /** The waits made shorter until now. */
+  begun: (): Promise<number[]> => app.evaluate(() => (globalThis as unknown as { clock: { begun: number[] } }).clock.begun),
+  /** Moves the time of the day forward. */
+  skip: (minutes: number): Promise<void> => app.evaluate(({}, ms) => { const now = Date.now.bind(Date); Date.now = () => now() + ms; }, minutes * 60_000),
+};
+
+/** A battery, or a plug, that this computer may not have. */
+export async function power(onBattery: boolean, level: number): Promise<void> {
+  await app.evaluate(({ powerMonitor }, on) => { powerMonitor.isOnBatteryPower = () => on; }, onBattery);
+  await call('reportBattery', !onBattery, level);
+}
+
+/** Adds a service with a page of its own. Quiet ones can get a question. @returns Its id. */
+export async function addSite(name: string, url: string, { quiet = false, keep = `${new URL(url).host}/*` } = {}): Promise<string> {
+  assert.deepEqual(await call('addService', { name, code: name.slice(0, 2), workspaceId: 'w', startUrl: url, keep: [keep], auth: [] }), { ok: true });
+  const { id } = (await state()).config.services.findLast((item) => item.name === name)!;
+  if (quiet) await call('updateService', id, { messages: false });
+  return id;
 }
 
 /** Calls an action of the interface, as its buttons do. */
@@ -137,7 +170,7 @@ export async function signIn(): Promise<void> {
 export async function launch({ locked = false } = {}): Promise<void> {
   app = await _electron.launch({
     executablePath: electronPath as unknown as string,
-    args: ['.', `--user-data-dir=${folder}`],
+    args: ['-r', fileURLToPath(new URL('clock.cjs', import.meta.url)), '.', `--user-data-dir=${folder}`],
     timeout: 20_000,
     // The driver would otherwise force light colors on every page.
     colorScheme: null,

@@ -60,7 +60,6 @@ test('background workers obey the same rules, and are written in the list', asyn
   await call('setPrivacy', true);
   await inPage(site, ask);
   await until(last, ([title, reason]) => title === 'from worker' && reason === 'privacy', 'held back');
-  await call('setPrivacy', false);
 });
 
 test('Privacy mode covers everything, holds notifications back and mutes', async () => {
@@ -84,8 +83,6 @@ test('a collapsed workspace shows the total of its unread messages', async () =>
   await fold.click();
   await tile('Site personal').waitFor({ state: 'detached' });
   await fold.and(ui.locator('[aria-expanded=false]')).waitFor();
-  await fold.click();
-  await open('Site personal');
 });
 
 test('unread count given by the site itself, as Telegram does', async () => {

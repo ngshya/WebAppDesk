@@ -99,6 +99,33 @@ export class CertificateLog {
   }
 }
 
+/** A site is not checked again by itself before this time. */
+const CHECK_EVERY_MS = 30 * 60_000;
+
+/**
+ * When each site was checked, for each workspace: two of them can go out through
+ * different proxies, and one of the two may read the traffic.
+ */
+export class CheckTimes {
+  readonly #times = new Map<string, Map<string, number>>();
+
+  isDue(workspaceId: string, host: string, now: number): boolean {
+    return now - (this.#times.get(workspaceId)?.get(host) ?? -Infinity) >= CHECK_EVERY_MS;
+  }
+
+  note(workspaceId: string, host: string, now: number): void {
+    const own = this.#times.get(workspaceId) ?? new Map<string, number>();
+    this.#times.set(workspaceId, own.set(host, now));
+  }
+
+  /** What was found is no longer sure: of a site, of a workspace with another proxy, or of all after a change of network. */
+  forget(workspaceId?: string, host?: string): void {
+    if (workspaceId === undefined) this.#times.clear();
+    else if (host === undefined) this.#times.delete(workspaceId);
+    else this.#times.get(workspaceId)?.delete(host);
+  }
+}
+
 /**
  * Picks the certificate details for the page that is open.
  *

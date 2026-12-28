@@ -1,5 +1,6 @@
 /** Connects configuration, pages and interface. The only owner of the state. */
 import { randomUUID } from 'node:crypto';
+import os from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
@@ -14,6 +15,7 @@ import { RateLimiter } from '../core/limiter.js';
 import { decideNavigation, isSiteOf, matchesAny } from '../core/links.js';
 import { language, loadLanguage, resolveLanguage, t } from '../core/i18n.js';
 import type { AppState, Command, Config, Favorite, Result, Service } from '../core/model.js';
+import { networkKey } from '../core/network.js';
 import { allowsUnread, isQuiet } from '../core/notifications.js';
 import { mayUpdate } from '../core/offline.js';
 import { makePalette } from '../core/palettes.js';
@@ -66,6 +68,7 @@ export class Desk {
   readonly search: SearchPanel;
   #openAtLogin = readOpenAtLogin();
   #wasOnline = true;
+  #network = networkKey(os.networkInterfaces());
   #resting: string[] = [];
   /** Last change of what is on the screen. */
   #shownAt = 0;
@@ -193,7 +196,7 @@ export class Desk {
     nativeTheme.on('updated', () => { this.#paintFrame(); for (const page of this.#allPages()) void page.applyDark(); });
     window.on('resize', () => this.#layout());
     powerMonitor.on('lock-screen', () => { if (this.#config.settings.lockAfter > 0) this.lock(); });
-    powerMonitor.on('resume', () => setTimeout(() => this.#retryAll(), AFTER_RESUME_MS));
+    powerMonitor.on('resume', () => setTimeout(() => this.#onOtherNetwork(), AFTER_RESUME_MS));
     for (const name of ['show', 'restore'] as const) window.on(name as 'show', () => this.sleeper.wakeWithWindow());
     this.energy.update();
     this.#timers = [
@@ -784,8 +787,11 @@ export class Desk {
 
   #checkNetwork(): void {
     const online = net.isOnline();
-    if (online && !this.#wasOnline) this.#retryAll();
+    const network = networkKey(os.networkInterfaces());
+    // A VPN that connects opens sites that were not there, and nothing else tells it.
+    if (online && (!this.#wasOnline || network !== this.#network)) this.#onOtherNetwork();
     this.#wasOnline = online;
+    this.#network = network;
   }
 
   /**
@@ -835,6 +841,13 @@ export class Desk {
 
   #applyNetwork(networkOff: boolean): void {
     this.#apply({ ...this.#config, settings: { ...this.#config.settings, networkOff } });
+  }
+
+  /** It may be another network, with somebody else in the middle: what is on the screen is checked at once, the rest when it is opened. */
+  #onOtherNetwork(): void {
+    this.#retryAll();
+    this.#certificates.forget();
+    for (const id of this.#views.keys()) if (this.isOnScreen(id)) void this.#certificates.visit(id);
   }
 
   #retryAll(): void {
@@ -1117,6 +1130,7 @@ export class Desk {
     const own = this.#sessions.get(id);
     if (result.ok && own && before !== JSON.stringify(config.workspaces.find((item) => item.id === id)?.proxy)) {
       applyProxy(own, this.#proxy(id));
+      this.#certificates.forget(id);
       if (this.search.pages.some((page) => page.service.workspaceId === id)) this.search.close();
       // Pages must not go on with what they received the old way.
       for (const service of config.services.filter((item) => item.workspaceId === id)) {

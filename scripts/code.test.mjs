@@ -16,3 +16,9 @@ test('the rules do not know Electron, and the interface does not know the main p
   const wrong = files.filter(({ name, text }) => (name.startsWith('core/') && /from '(electron|\.\.\/(main|renderer)\/)/.test(text)) || (name.startsWith('renderer/') && /from '(electron|node:|\.\.\/main\/)/.test(text)));
   assert.deepEqual(wrong.map(({ name }) => name), []);
 });
+
+test('the tests of a rule are where one looks for them: in the file with the name of its module', () => {
+  const names = (folder, end) => readdirSync(new URL(`../${folder}`, import.meta.url)).filter((name) => name.endsWith(end)).map((name) => name.slice(0, -end.length));
+  const modules = names('src/core', '.ts');
+  assert.deepEqual(names('test', '.test.ts').filter((name) => !modules.includes(name)), []);
+});

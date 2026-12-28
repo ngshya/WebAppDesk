@@ -63,8 +63,8 @@ jobs:
         # Files of test/e2e, about two minutes for each part.
         include:
           - { part: 1, files: offline }
-          - { part: 2, files: sleep }
-          - { part: 3, files: interface notifications pages restart }
+          - { part: 2, files: sleep notifications restart }
+          - { part: 3, files: interface pages }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

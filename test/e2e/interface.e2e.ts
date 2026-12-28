@@ -5,7 +5,7 @@ import { createServer, type Server } from 'node:http';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { type Locator } from 'playwright-core';
-import { answerDialogs, app, call, folder, inPage, listen, login, open, placeOfPage, setTitle, site, state, tile, ui, until, urls } from './support.js';
+import { addSite, answerDialogs, app, call, folder, inPage, listen, login, open, pause, placeOfPage, setTitle, site, state, tile, ui, until, urls } from './support.js';
 
 test('a custom service is added from the dialog, also twice, and the two pages are apart', async () => {
   const fill = async (name: string, workspace: string, path: string) => {
@@ -57,10 +57,7 @@ test('services are chosen from the list, for both workspaces in one go', async (
   assert.equal(await dialog.getByRole('button', { name: 'WhatsApp' }).isDisabled(), true, 'one page per account');
   await dialog.getByRole('button', { name: 'Google Keep' }).click();
   await dialog.getByRole('button', { name: 'Add', exact: true }).click();
-  const twice = await until(state, (item) => item.config.services.some((service) => service.name === 'Google Keep 2'), 'a second one');
-  added.push(twice.config.services.find((item) => item.name === 'Google Keep 2')!);
-  await answerDialogs(0);
-  for (const item of added) await call('removeService', item.id);
+  await until(state, (item) => item.config.services.some((service) => service.name === 'Google Keep 2'), 'a second one');
 });
 
 test('text typed by the user is never run as code', async () => {
@@ -283,7 +280,7 @@ test('a click is not lost when the bar changes under the finger', async () => {
     await ui.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
     await ui.mouse.down();
     await during();
-    await new Promise((done) => setTimeout(done, 200));
+    await pause(200);
     await ui.mouse.up();
   };
   await open('Site personal');
@@ -292,9 +289,6 @@ test('a click is not lost when the bar changes under the finger', async () => {
   await until(state, (value) => value.config.activeServiceId === 'sp', 'opened');
   // What changed meanwhile is drawn after the click.
   await until(() => ui.locator('#groups .unread').allTextContents(), (list) => list.includes('41'), 'the count');
-  await badge(4);
-  // As it was, for the tests that follow.
-  await call('hibernate', 'sw');
 });
 
 test('states are icons, visible also in the narrow bar', async () => {
@@ -330,7 +324,7 @@ test('quick switch opens a service from the keyboard', async () => {
   await ui.getByRole('combobox', { name: 'Service or workspace' }).fill('site pers');
   await ui.keyboard.press('Enter');
   await until(state, (value) => value.config.activeServiceId === 'sp', 'switched');
-  await new Promise((done) => setTimeout(done, 300));
+  await pause(300);
   assert.equal(await ui.locator('dialog[open]').count(), 0);
 });
 
@@ -377,7 +371,6 @@ test('the bar moves to the top and to the right, and pages follow', async () => 
   await ui.mouse.move((box.x - 117), 300, { steps: 4 });
   await ui.mouse.up();
   await until(state, (value) => value.config.settings.bar.size === 197, 'dragged');
-  await call('updateSettings', { bar: { position: 'left', size: 236 } });
 });
 
 test('the language changes at once, in the interface and in the menus, and names stay', async () => {
@@ -434,12 +427,7 @@ function assistants(): { asked: string[]; server: Server } {
 test('a question from Home goes to two services side by side, once', { timeout: 60_000 }, async () => {
   const { asked, server } = assistants();
   const base = `http://localhost:${await listen(server)}`;
-  const add = async (name: string, path: string): Promise<string> => {
-    await call('addService', { name, code: name.slice(0, 2), workspaceId: 'w', startUrl: `${base}/${path}`, keep: [`${new URL(base).host}/*`], auth: [] });
-    const service = (await state()).config.services.find((item) => item.name === name)!;
-    await call('updateService', service.id, { messages: false });
-    return service.id;
-  };
+  const add = (name: string, path: string) => addSite(name, `${base}/${path}`, { quiet: true });
   const [left, right, draft, warning] = [await add('One', 'one'), await add('Two', 'two'), await add('Draft', 'draft'), await add('Warning', 'warning')];
   await call('updateSettings', { ask: { left, right, send: true } });
   await call('goHome');
@@ -493,7 +481,7 @@ test('a question from Home goes to two services side by side, once', { timeout: 
   // It goes on waiting when the test ends, and the app closes.
   call('ask', 'Third question').catch(() => undefined);
   await until(() => urls(), (list) => list.some((url) => url.endsWith('/warning')), 'opened');
-  await new Promise((done) => setTimeout(done, 2_500));
+  await pause(2_500);
   assert.equal(await inPage(`${base}/warning`, 'document.querySelector("textarea").value'), '');
 });
 
@@ -527,9 +515,7 @@ test('who gets the question is chosen under it and kept', { timeout: 90_000 }, a
   const base = `http://localhost:${await listen(server)}`;
   const ids: Record<string, string> = {};
   for (const [name, path, keep] of [['One', 'one', '/*'], ['Two', 'two', '/*'], ['Slow', 'slow', '/elsewhere/*']]) {
-    await call('addService', { name, code: name!.slice(0, 2), workspaceId: 'w', startUrl: `${base}/${path}`, keep: [new URL(base).host + keep], auth: [] });
-    ids[name!] = (await state()).config.services.find((item) => item.name === name)!.id;
-    await call('updateService', ids[name!], { messages: false });
+    ids[name!] = await addSite(name!, `${base}/${path}`, { quiet: true, keep: new URL(base).host + keep });
   }
   await call('updateSettings', { ask: { left: ids.One, right: ids.Two, send: true } });
   await ui.getByRole('button', { name: 'Ask', exact: true }).click();
@@ -557,9 +543,7 @@ test('who gets the question is chosen under it and kept', { timeout: 90_000 }, a
 test('a box drawn again just before Return does not lose the question, nor send it twice', { timeout: 60_000 }, async () => {
   const { asked, server } = assistants();
   const base = `http://localhost:${await listen(server)}`;
-  await call('addService', { name: 'Two', code: 'TW', workspaceId: 'w', startUrl: `${base}/two`, keep: [`${new URL(base).host}/*`], auth: [] });
-  const id = (await state()).config.services.find((item) => item.name === 'Two')!.id;
-  await call('updateService', id, { messages: false });
+  const id = await addSite('Two', `${base}/two`, { quiet: true });
   await call('updateSettings', { ask: { left: id, right: id, send: true } });
   // The first keys wait until the page has put another box in the place of the one with the text.
   await app.evaluate(({ app: electron }) => electron.once('web-contents-created', (_event, contents) => {
@@ -572,16 +556,14 @@ test('a box drawn again just before Return does not lose the question, nor send 
   }));
   assert.deepEqual(await call('ask', 'Lost?'), { ok: true });
   await until(async () => asked, (list) => list.length > 0, 'asked');
-  await new Promise((done) => setTimeout(done, 1_500));
+  await pause(1_500);
   assert.deepEqual(asked, ['again Lost?']);
 });
 
 test('the answers are in pages apart, with the same sign-in, and closing them leaves all as it was', { timeout: 60_000 }, async () => {
   const { asked, server } = assistants();
   const base = `http://localhost:${await listen(server)}`;
-  await call('addService', { name: 'Two', code: 'TW', workspaceId: 'w', startUrl: `${base}/two`, keep: [`${new URL(base).host}/*`], auth: [] });
-  const id = (await state()).config.services.find((item) => item.name === 'Two')!.id;
-  await call('updateService', id, { messages: false });
+  const id = await addSite('Two', `${base}/two`, { quiet: true });
   await call('updateSettings', { ask: { left: id, right: id, send: true } });
   await open('Two');
   // Something in the page of the service that would be lost if it was used, and a cookie as a sign-in.
