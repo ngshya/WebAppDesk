@@ -97,6 +97,8 @@ onClick('#settings', openSettings);
 onClick('#energy', () => { showTab('Memory and battery'); openSettings(); });
 onClick('#privacy', () => desk.setPrivacy(true));
 onClick('#show', () => desk.setPrivacy(false));
+onClick('#cut', () => desk.setNetworkOff(!state.config.settings.networkOff));
+onClick('#network-off', () => desk.setNetworkOff(false));
 onClick('#certificate', () => openDialog('#certificate-dialog'));
 onClick('#check', async () => {
   const check = find<HTMLButtonElement>('#check');

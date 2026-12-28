@@ -147,3 +147,20 @@ test('a new user is asked which services to use', async () => {
   assert.equal(new Set(tops).size, 1);
   await other.close();
 });
+
+test('the network stays off after a restart, also with a service to keep awake', { timeout: 60_000 }, async () => {
+  await open('Site work');
+  await call('updateService', 'sw', { awakeOnBattery: true });
+  await call('setNetworkOff', true);
+  await app.close();
+  await launch();
+  await ui.locator('#network-off').waitFor();
+  await tile('Site work').click();
+  await tile('Site personal').click();
+  await new Promise((done) => setTimeout(done, 4_000));
+  const { status } = await state();
+  assert.deepEqual([status.sw?.opened, status.sp?.opened], [false, false]);
+  await answerDialogs(0);
+  await call('setNetworkOff', false);
+  await until(state, (value) => value.status.sp?.opened === true, 'open again');
+});

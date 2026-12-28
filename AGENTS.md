@@ -51,7 +51,7 @@ To read little, open only the row of what you change:
 | Offline reading | `offline` | `offline`, `offline-rules`, `offline-camera`; small browser: `browser-panel`, `mini-browser` | `offline-*`, `browser` | `offline` | `offline` |
 | Sleep, memory, battery | `idle`, `memory`, `power`, `schedule` | `sleeper`, `energy`, `usage` | `settings` | `sleep` | `sleep` |
 | Notifications, unread | `notifications`, `filter` | `notices`, `page-preload` | `lists`, `bar` | `notifications` | `notifications` |
-| Pages, links, sign-ins | `links`, `user-agent`, `passkeys`, `proxy`, `certificates` | `service-view`, `workspace-session`, `certificate-*`, `logins`, `finder`, `downloads` | `pages`, `login-dialog` | `pages` | `pages` |
+| Pages, links, sign-ins | `links`, `user-agent`, `passkeys`, `proxy`, `certificates` | `service-view`, `workspace-session`, `certificate-*`, `logins`, `finder`, `downloads`, `network-switch` | `pages`, `login-dialog` | `pages` | `pages` |
 | Bar, Home, split, window | `layout`, `split`, `favorites`, `palettes` | `desk`, `window-fit`, `menu`, `icons` | `bar`, `home`, `pages`, `switcher`, `service-form` | `interface` | `interface` |
 | Settings, lock, backup | `config`, `settings`, `store`, `pin`, `backup` | `desk`, `pin-store`, `backup-files` | `settings`, `texts` | `restart` | `interface` |
 | Tests, packages, releases | | | | `support` | `project` |

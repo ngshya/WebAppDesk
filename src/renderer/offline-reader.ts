@@ -107,6 +107,7 @@ function drawBar(): void {
   find('#reader-date').textContent = t('Copy of {date}', { date: whenSaved(page.at) });
   find<HTMLButtonElement>('#reader-back').disabled = past.length === 0;
   find('#reader-links').setAttribute('aria-pressed', String(state.config.settings.offline.showLinks));
+  find<HTMLButtonElement>('#reader-online').disabled = state.config.settings.networkOff;
   find('#reader-pin').setAttribute('aria-pressed', String(page.pinned));
   const other = find('#reader-look');
   other.hidden = !page.shots.light || !page.shots.dark;
@@ -181,7 +182,7 @@ function offerMissing(link: OfflineShot['links'][number]): void {
   const hide = (): void => { missing.hidden = true; };
   const text = make('span', 'text', t('This page is not in the copy.'));
   missing.replaceChildren(...[text,
-    navigator.onLine && button(t('Open online'), () => { hide(); close(); return desk.openOnline(from.ruleId, link.url); }),
+    navigator.onLine && !state.config.settings.networkOff && button(t('Open online'), () => { hide(); close(); return desk.openOnline(from.ruleId, link.url); }),
     link.canAsk && button(t('Save it with the next update'), async (): Promise<void> => {
       await desk.askOffline(from.ruleId, link.url);
       text.textContent = t('It will be in the next copy.');

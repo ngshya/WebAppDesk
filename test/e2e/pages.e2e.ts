@@ -1,7 +1,8 @@
 /** Pages, links, sign-ins, certificates, proxies and downloads. */
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { createServer } from 'node:http';
+import { createServer, type Server } from 'node:http';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { answerDialogs, app, call, configPath, folder, inPage, listen, login, open, opened, page, servers, signIn, site, state, ui, until, urls } from './support.js';
@@ -233,4 +234,77 @@ test('deleting a workspace deletes its sign-ins', async () => {
   assert.ok((await state()).config.services.every((item) => item.workspaceId !== id));
   const left = await app.evaluate(async ({ session }, name) => (await session.fromPartition(name).cookies.get({})).length, `persist:workspace-${id}`);
   assert.equal(left, 0);
+});
+
+/** A site that keeps connections open, in its page and in a worker that goes on without it. */
+function busySite(): { open: Set<string>; asked: string[]; server: Server } {
+  const open = new Set<string>();
+  const asked: string[] = [];
+  const stream = `(address) => fetch(address).then(async (answer) => { const reader = answer.body.getReader(); while (!(await reader.read()).done); })`;
+  const server = createServer((request, response) => {
+    const path = request.url!;
+    asked.push(path);
+    if (path.startsWith('/stream')) {
+      open.add(path);
+      const timer = setInterval(() => response.write('x'), 100);
+      response.on('close', () => { clearInterval(timer); open.delete(path); });
+      return void response.writeHead(200, { 'content-type': 'text/plain' }).write('x');
+    }
+    if (path === '/busy-worker.js') {
+      response.setHeader('content-type', 'text/javascript');
+      return void response.end(`onmessage = (event) => { new WebSocket('ws://' + location.host + '/socket-worker'); event.waitUntil((${stream})('/stream-worker')); setInterval(() => fetch('/again-worker'), 200); };`);
+    }
+    response.setHeader('content-type', 'text/html');
+    response.end(`<title>Busy</title><script>
+      new WebSocket('ws://' + location.host + '/socket-page');
+      (${stream})('/stream-page');
+      navigator.serviceWorker.register('/busy-worker.js').then(() => navigator.serviceWorker.ready).then((it) => it.active.postMessage(1));
+    </script>`);
+  });
+  server.on('upgrade', (request, socket) => {
+    const path = request.url!;
+    asked.push(path);
+    const accept = createHash('sha1').update(`${request.headers['sec-websocket-key']}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`).digest('base64');
+    socket.write(`HTTP/1.1 101 OK\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`);
+    open.add(path);
+    socket.on('close', () => open.delete(path)).on('end', () => socket.end()).on('error', () => undefined).resume();
+  });
+  return { open, asked, server };
+}
+
+test('network off: every connection ends, also those of the workers, and none is made until it is turned on', { timeout: 60_000 }, async () => {
+  const busy = busySite();
+  const base = `http://localhost:${await listen(busy.server)}`;
+  await call('addService', { name: 'Busy', code: 'BU', workspaceId: 'w', startUrl: `${base}/`, keep: [`${new URL(base).host}/*`], auth: [] });
+  await open('Busy');
+  await until(async () => [...busy.open].sort(), (list) => list.length === 4, 'four connections');
+  const id = (await state()).config.services.find((item) => item.name === 'Busy')!.id;
+
+  await ui.getByRole('button', { name: 'Cut the network' }).click();
+  await until(async () => [...busy.open], (list) => list.length === 0, 'no connection');
+  await until(state, (value) => value.config.settings.networkOff && Object.values(value.status).every((item) => !item.opened), 'no page');
+  busy.asked.length = 0;
+  // Everything that opens a page or asks something to a site.
+  await call('select', id);
+  await call('prepare', id);
+  await call('detach', id);
+  await call('reload');
+  await call('browse', `${base}/browser`);
+  await call('updateSettings', { networkOff: false });
+  await app.evaluate(async ({ net, session }, address) => {
+    for (const own of [session.defaultSession, session.fromPartition('persist:workspace-w')]) net.request({ url: address, session: own }).on('error', () => undefined).end();
+    await session.fromPartition('persist:workspace-w').fetch(address).catch(() => undefined);
+  }, `${base}/app`);
+  await new Promise((done) => setTimeout(done, 1_500));
+  assert.deepEqual([busy.asked, [...busy.open]], [[], []]);
+  assert.equal((await state()).config.settings.networkOff, true, 'the settings do not turn it on');
+  await ui.getByRole('heading', { name: 'The network is off' }).waitFor();
+
+  await answerDialogs(1); // "Cancel"
+  await ui.locator('#network-off').click();
+  assert.equal((await state()).config.settings.networkOff, true);
+  await answerDialogs(0); // "Turn on"
+  await ui.locator('#network-off').click();
+  await until(async () => [...busy.open].filter((path) => path.endsWith('page')), (list) => list.length === 2, 'connected again');
+  assert.equal(await ui.locator('#network-off').isVisible(), false);
 });

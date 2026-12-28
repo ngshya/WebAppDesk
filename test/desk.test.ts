@@ -104,12 +104,13 @@ test('the loading screen of a site is not taken for its page', () => {
 
 test('the new choices are saved, and older files get the defaults', () => {
   const old = JSON.parse(JSON.stringify(sampleConfig(ids())));
-  for (const key of ['quietUntil', 'addressBar', 'memoryLimit', 'graceAfter']) delete old.settings[key];
+  for (const key of ['quietUntil', 'networkOff', 'addressBar', 'memoryLimit', 'graceAfter']) delete old.settings[key];
   assert.deepEqual(parseConfig(old), sampleConfig(ids()));
   const read = parseSettings({ quietUntil: 0, addressBar: false, memoryLimit: 3072 });
   assert.deepEqual([read.quietUntil, read.addressBar, read.memoryLimit], [0, false, 3072]);
   const wrong = parseSettings({ quietUntil: 'x', addressBar: 'x', memoryLimit: 1 });
   assert.deepEqual([wrong.quietUntil, wrong.addressBar, wrong.memoryLimit], [null, true, 1536]);
+  assert.deepEqual([parseSettings({ networkOff: true }).networkOff, parseSettings({ networkOff: 1 }).networkOff], [true, false]);
   // Up to 0.9.2 it was hidden until a button was pressed: now everybody sees it.
   assert.deepEqual([parseSettings({ showAddress: false }).addressBar, parseSettings({ toolbar: 'auto' }).addressBar], [true, true]);
   // "Automatic" of version 0.5.0 becomes the new default.

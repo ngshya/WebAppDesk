@@ -5,7 +5,7 @@ import { createServer, type RequestListener } from 'node:http';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { type Locator } from 'playwright-core';
-import { readOfflineRule, type OfflineRule } from '../../src/core/offline.js';
+import { readOfflineRule, type OfflinePreview, type OfflineRule } from '../../src/core/offline.js';
 import { answerDialogs, app, asText, call, folder, inPage, listen, open, placeOfPage, state, tile, ui, until } from './support.js';
 
 /** A small news site. It can be switched off, and remembers what was asked. */
@@ -465,4 +465,19 @@ test('offline: the lock hides the copies, and they can all be deleted', async ()
   await until(state, (value) => value.config.offline.length === 0, 'rule removed');
   assert.ok(!existsSync(join(folder, 'offline', rule.id)));
   await open('Site work');
+});
+
+test('offline: the copies are read while the network is off', { timeout: 60_000 }, async () => {
+  const rule = await addNews();
+  await call('setNetworkOff', true);
+  news.asked.length = 0;
+  await ui.getByRole('button', { name: /^Read the copy of/ }).click();
+  await link(/^Article 1$/).locator('rect').last().click();
+  await until(() => ui.locator('#reader-title').textContent(), (text) => text === 'Article 1', 'another page of the copy');
+  assert.equal(await ui.getByRole('button', { name: 'Open online' }).isDisabled(), true);
+  // Not made, and the copy stays.
+  await call('updateOffline', rule.id);
+  assert.ok('error' in await call<OfflinePreview>('previewOffline', rule));
+  assert.equal((await state()).offline.editions[rule.id]!.length, 1);
+  assert.deepEqual(news.asked, []);
 });
