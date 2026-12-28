@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readdirSync, readFileSync } from 'node:fs';
-import { changelogSection, checkedRun, checkFiles, checkRelease, hasPackages, newestVersion, releaseFiles, releaseNotes, updateFile } from './release-rules.mjs';
+import { changelogSection, checkedRun, checkFiles, checkRelease, hasPackages, lacksMac, newestVersion, releaseFiles, releaseNotes, updateFile } from './release-rules.mjs';
 
 const changelog = `# Changelog
 
@@ -78,6 +78,17 @@ test('files are published again only when they are all there, and made from the 
   assert.equal(hasPackages(files.slice(1), 't1'), false);
   assert.equal(hasPackages([{ ...files[0], expired: true }, ...files.slice(1)], 't1'), false);
   assert.equal(hasPackages([...files, { name: 'package-extra', expired: false }], 't1'), false, 'it would be published too');
+});
+
+test('the checks are run again only when the Mac never came', () => {
+  const never = { name: 'macOS package', conclusion: 'cancelled', runner_id: 0 };
+  const jobs = [{ name: 'Linux', conclusion: 'success', runner_id: 1 }, never, { name: 'macOS', conclusion: 'failure', runner_id: 2 }];
+  assert.equal(lacksMac(jobs), true);
+  assert.equal(lacksMac([]), false);
+  assert.equal(lacksMac([jobs[0]]), false, 'all is well');
+  assert.equal(lacksMac([...jobs, { name: 'Windows', conclusion: 'failure', runner_id: 3 }]), false, 'something else failed');
+  assert.equal(lacksMac([jobs[0], { ...never, runner_id: 4 }, jobs[2]]), false, 'stopped while it ran');
+  assert.equal(lacksMac([jobs[0], { ...never, conclusion: 'failure', runner_id: 4 }, jobs[2]]), false, 'a test failed on the Mac');
 });
 
 test('the checks run every file of the app tests, once', () => {
