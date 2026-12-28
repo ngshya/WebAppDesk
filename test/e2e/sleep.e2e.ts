@@ -84,6 +84,9 @@ test('a sleeping service is checked out of sight, and its unread count is kept',
   const writing = (await state()).status.sw!.url;
   await app.evaluate(({ webContents }, url) => webContents.getAllWebContents().find((item) => item.getURL() === url)!.focus(), writing);
   await inPage(writing, "const box = document.createElement('input'); box.id = 'writing'; document.body.append(box); box.focus(); window.lost = 0; addEventListener('blur', () => { window.lost += 1; });");
+  // On a Mac without a person the app is not in front, and the system names no page: what counts is that nothing changes.
+  const focused = await active();
+  if (process.platform !== 'darwin') assert.equal(focused, writing);
   await app.evaluate(({ Menu }) => {
     // The menu of the service is the way to ask for a check at once.
     const popup = Menu.prototype.popup;
@@ -98,7 +101,7 @@ test('a sleeping service is checked out of sight, and its unread count is kept',
   assert.equal(value.status.sp?.unread, 9);
   assert.equal(value.status.sp?.hibernated, true);
   assert.equal(value.notifications.find((item) => item.id > before)?.body, '9 unread');
-  assert.deepEqual([await active(), await inPage(writing, "[document.hasFocus(), document.activeElement.id, window.lost]")], [writing, [true, 'writing', 0]], 'the cursor stays where it was');
+  assert.deepEqual([await active(), await inPage(writing, "[document.hasFocus(), document.activeElement.id, window.lost]")], [focused, [true, 'writing', 0]], 'the cursor stays where it was');
   setTitle('(4) Site');
 });
 
