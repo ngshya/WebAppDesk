@@ -1,0 +1,14 @@
+# Decisions: Notifications
+
+What is shown, held back and counted. How to write one: [DECISIONS.md](../DECISIONS.md).
+
+| # | Date | Decision | Reason |
+|---|---|---|---|
+| 18 | 2026-12-26 | Notifications of the pages are replaced by the app's own | The only way to filter them before they appear. Those of background workers, which cannot be read, are shown only when no rule is active |
+| 19 | 2026-12-26 | Order: Privacy mode, service, filter, hours. A service without rules is not filtered | Better one notification too many than an important one lost |
+| 26 | 2026-12-26 | The filter uses words and `*`, not regular expressions | A regular expression can be made endless by a hostile message |
+| 48 | 2026-12-26 | Unread counts come first from the number that a site gives for its icon, then from the title | Telegram gives it only in the first way. Read in the code of both its versions |
+| 49 | 2026-12-26 | Notifications of background workers pass through the app too. Replaces the second part of 18 | Now they can be filtered, held back and listed like the others |
+| 50 | 2026-12-26 | Do not disturb replaces "Mute all" in the bar | One button for notifications and sound. It comes before every rule and never touches a call. Sound alone is still in the settings |
+| 65 | 2026-12-26 | The answer of the system to each notification is read and shown | macOS refuses those of apps that are not signed or not allowed, and says so only with an event. The list called them "shown" |
+| 74 | 2026-12-26 | "Unread" is a part of the panel of the bell | One place for what has arrived, and no other button |
