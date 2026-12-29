@@ -456,7 +456,8 @@ test('a question from Home goes to two services side by side, once', { timeout: 
   await call('updateSettings', { ask: { left, right: draft, send: false } });
   await call('goHome');
   await ask('Second question');
-  await until(() => inPage(`${base}/one`, 'document.querySelector("textarea")?.value ?? ""'), (text) => text === 'Second question', 'written');
+  // The page of the first question is closed for the new one: it can go away while it is read.
+  await until(() => inPage(`${base}/one`, 'document.querySelector("textarea")?.value ?? ""').catch(() => ''), (text) => text === 'Second question', 'written');
   await until(() => ui.locator('#notice').textContent(), (text) => text === 'There is already a text in Draft. The question is copied: paste it there.', 'told', 30_000);
   assert.equal(await inPage(`${base}/draft`, 'document.querySelector("textarea").value'), 'not finished');
   assert.equal(await app.evaluate(({ clipboard }) => clipboard.readText()), 'Second question');
@@ -646,4 +647,19 @@ test('while a question of the app is open, what happens elsewhere is kept, and t
   assert.deepEqual(await answer, { ok: true });
   const { config } = await until(state, (value) => value.config.workspaces.length === 1, 'removed');
   assert.deepEqual(config.services.map((item) => item.name), ['Changed meanwhile', 'Broken certificate']);
+});
+
+test('the settings tell the version of the app and its date, on every tab', async () => {
+  const { version } = JSON.parse(readFileSync('package.json', 'utf8')) as { version: string };
+  const { date } = JSON.parse(readFileSync('dist/src/main/release.json', 'utf8')) as { date: string };
+  await ui.getByRole('button', { name: 'Settings', exact: true }).click();
+  const text = (await ui.locator('#version').textContent())!;
+  assert.ok(text.startsWith(`WebAppDesk ${version} · `), text);
+  // Written for people, in their language: the year and the day are there in any case.
+  assert.ok(text.includes(date.slice(0, 4)) && text.includes(String(Number(date.slice(8)))), text);
+  await ui.getByRole('tab', { name: 'Privacy' }).click();
+  assert.ok(await ui.locator('#version').isVisible());
+  await call('updateSettings', { language: 'it' });
+  await until(() => ui.locator('#version').textContent(), (value) => value !== text, 'the date in Italian');
+  if (process.env.WAD_SHOT) await ui.screenshot({ path: process.env.WAD_SHOT });
 });

@@ -15,7 +15,12 @@ export interface Workspace {
   collapsed: boolean;
   /** Outside these hours it is silent and asleep. Null is always. */
   scheduleId: string | null;
+  /** Sites that the user has allowed to use the microphone or the camera, without asking again. */
+  media: MediaGrant[];
 }
+
+/** `site` is the whole origin, such as `https://claude.ai`: another port or `http` is another site. */
+export interface MediaGrant { site: string; kind: 'audio' | 'video' }
 
 /** How a workspace reaches the internet. Passwords are asked, never saved. */
 export interface ProxySettings {
@@ -262,6 +267,10 @@ export interface LoginRequest { id: number; host: string; isProxy: boolean }
 /** What the interface receives every time something changes. */
 export interface AppState {
   platform: string;
+  /** Number of this version of the app. */
+  version: string;
+  /** Its date as `YYYY-MM-DD`, or null when it is not known. */
+  released: string | null;
   /** The language in use. */
   language: Language;
   config: Config;

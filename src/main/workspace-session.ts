@@ -3,9 +3,9 @@ import { desktopCapturer, dialog, session, systemPreferences, type BaseWindow, t
 import { CertificateLog, describeCertificate } from '../core/certificates.js';
 import { mark, t } from '../core/i18n.js';
 import { isSiteOf } from '../core/links.js';
-import type { Service, Settings } from '../core/model.js';
+import type { MediaGrant, Service, Settings } from '../core/model.js';
 import { withoutPasskeys } from '../core/passkeys.js';
-import { decidePermission } from '../core/permissions.js';
+import { decidePermission, hasMedia } from '../core/permissions.js';
 import type { ProxyConfig } from '../core/proxy.js';
 import { GOOGLE_SIGN_IN } from '../core/user-agent.js';
 import { dirname, join } from 'node:path';
@@ -51,6 +51,10 @@ interface Options {
   spellcheck: Settings['spellcheck'];
   onDownload: (item: DownloadItem) => void;
   onMedia: (contents: WebContents) => void;
+  /** Sites of the workspace that may use microphone or camera without asking. The user can change them at any time. */
+  media: () => readonly MediaGrant[];
+  /** The user has allowed a site: from now on it does not ask. */
+  onAllowed: (site: string, kinds: Array<MediaGrant['kind']>) => void;
   /** A background worker of a site wants to show a notification or a count. */
   onWorker: (scope: string, channel: 'page-notification' | 'page-badge', data: unknown, reply: (id: unknown) => void) => void;
   /** Whether a notification that did not pass through the page may be shown. */
@@ -105,8 +109,9 @@ export function createWorkspaceSession(options: Options): WorkspaceSession {
   });
 
   const keep = (): string[] => options.services().flatMap((service) => service.keep);
-  /** Answers about microphone and camera, kept until the app is closed. */
-  const answers = new Map<string, Promise<boolean>>();
+  /** Questions about microphone and camera that are open now. */
+  const asking = new Map<string, Promise<boolean>>();
+  /** What was refused, until the app is closed. Without this a page could ask without end. */
   const refused = new Set<string>();
   /** One question about the screen at a time: a yes must not be used by another request. */
   let isAskingScreen = false;
@@ -129,17 +134,23 @@ export function createWorkspaceSession(options: Options): WorkspaceSession {
     const kinds = 'mediaTypes' in details ? [...(details.mediaTypes ?? [])].sort() : [];
     // Without a kind it is an old way to record the screen without asking.
     if (kinds.length === 0) return callback(false);
-    const host = new URL(origin).host;
-    const key = `${host} ${kinds.join('+')}`;
+    const site = new URL(origin).origin;
+    const key = `${site} ${kinds.join('+')}`;
     // Pages often ask several times in a row: one question is enough.
-    let answer = answers.get(key);
+    let answer = asking.get(key);
     if (!answer) {
-      answer = askForMedia(options.window, host, kinds);
-      answers.set(key, answer);
+      const isKnown = hasMedia(options.media(), site, kinds);
+      if (!isKnown && refused.has(key)) return callback(false);
+      // macOS is asked each time: there the user can take it back from the whole app.
+      answer = (isKnown ? allowedBySystem(kinds) : askForMedia(options.window, new URL(origin).host, kinds)).then((granted) => {
+        if (granted && !isKnown) options.onAllowed(site, kinds);
+        if (!granted && !isKnown) refused.add(key);
+        return granted;
+      }).finally(() => asking.delete(key));
+      asking.set(key, answer);
     }
     void answer.then((granted) => {
       if (granted) options.onMedia(contents);
-      else refused.add(host);
       callback(granted);
     }, () => callback(false));
   });
@@ -151,7 +162,9 @@ export function createWorkspaceSession(options: Options): WorkspaceSession {
     // here comes from frames and background workers.
     if (permission === 'notifications' && !options.allowsUnread(contents, origin)) return false;
     const decision = decidePermission(permission, origin, keep());
-    return decision === 'allow' || (decision === 'ask' && !refused.has(new URL(origin).host));
+    if (decision !== 'ask') return decision === 'allow';
+    const site = new URL(origin).origin;
+    return options.media().some((item) => item.site === site) || ![...refused].some((key) => key.startsWith(`${site} `));
   });
 
   // USB, serial, HID and Bluetooth devices are never offered to web pages.
@@ -170,19 +183,23 @@ export function createWorkspaceSession(options: Options): WorkspaceSession {
 }
 
 /** Asks the user, then macOS, for microphone or camera. */
-async function askForMedia(window: BaseWindow, host: string, kinds: string[]): Promise<boolean> {
+async function askForMedia(window: BaseWindow, host: string, kinds: ReadonlyArray<MediaGrant['kind']>): Promise<boolean> {
   const [camera, microphone] = [kinds.includes('video'), kinds.some((kind) => kind !== 'video')];
   const { response } = await dialog.showMessageBox(window, {
     type: 'question',
     // Whole sentences: the words around the names change in some languages.
     message: t(camera && microphone ? mark('Let {host} use the camera and the microphone?') : camera ? mark('Let {host} use the camera?') : mark('Let {host} use the microphone?'), { host }),
-    detail: t('The answer is valid until you quit WebAppDesk.'),
+    detail: t('If you allow it, it does not ask again. You can take it back in Settings, Privacy.'),
     buttons: [t('Allow'), t('Do not allow')],
     // Enter and Esc both choose the safe answer.
     defaultId: 1,
     cancelId: 1,
   });
-  if (response !== 0) return false;
+  return response === 0 && allowedBySystem(kinds);
+}
+
+/** macOS has a permission of its own for the whole app. It shows a question only the first time. */
+async function allowedBySystem(kinds: ReadonlyArray<MediaGrant['kind']>): Promise<boolean> {
   if (process.platform !== 'darwin') return true;
   for (const kind of kinds) {
     if (!(await systemPreferences.askForMediaAccess(kind === 'video' ? 'camera' : 'microphone'))) return false;

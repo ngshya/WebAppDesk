@@ -11,7 +11,7 @@ The sites are treated as untrusted: one of them could be attacked or show hostil
 | The interface reads other files | Private address with two allowed folders, no `file://` |
 | Links that open files or programs | Only http, https, mail and phone leave the app; at most 10 in 10 seconds |
 | Fake sign-in windows | Their title always starts with the real site |
-| Permissions | All denied except notifications, copy and full screen; microphone and camera are asked, and the screen each time, before anything can record it |
+| Permissions | All denied except notifications, copy and full screen; microphone and camera are asked, and the screen each time, before anything can record it. A yes to microphone or camera is kept for that exact site, in that workspace, until the user takes it back in the settings; it is never read from a backup |
 | Dangerous downloads | Clean names, no overwriting, programs never opened from the app, at most 20 in a minute |
 | Guessing the PIN | Slow hash; after 5 mistakes a wait that doubles up to 1 hour, also after a restart |
 | Locked app | The interface receives no names, addresses or notifications, and every other action is refused |
@@ -33,6 +33,7 @@ The sites are treated as untrusted: one of them could be attacked or show hostil
 
 - Anyone who can use your computer account can open the app and its sign-ins. The PIN closes the app but does not encrypt the data: who can read the disk can read the sign-ins, or delete the PIN file.
 - Cookies are not encrypted yet: it needs a signed package. Until then, treat the data folder as secret and keep the disk encrypted.
+- A site allowed to use the microphone or the camera can turn them on again without a question, as in a browser. Allow only those that you trust.
 - Offline copies are pictures of pages, also private ones, and are not encrypted. The PIN hides them in the app, not on the disk.
 - The certificate button uses a connection of its own, on the same network. It shows the common kinds of interception, not a program reading the screen or the memory.
 - Security fixes of Chromium arrive with Electron: update it often (`npm outdated`).

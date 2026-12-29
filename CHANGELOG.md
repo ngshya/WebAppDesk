@@ -5,6 +5,14 @@ What changes for who uses the app. Versions are numbered as in
 
 ## [Unreleased]
 
+## [0.18.0] - 2026-12-29
+
+### Added
+- The version of the app and its date are written in small at the bottom of the settings.
+
+### Changed
+- A site that you allow to use the microphone or the camera no longer asks again after a restart. Settings, Privacy lists these sites, with "Ask again" to take it back. A "no" is still valid until you quit, and the screen is asked each time. Backups do not hold these permissions.
+
 ## [0.17.0] - 2026-12-29
 
 ### Changed

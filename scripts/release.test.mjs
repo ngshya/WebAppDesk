@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readdirSync, readFileSync } from 'node:fs';
-import { changelogSection, checkedRun, checkFiles, checkRelease, hasPackages, lacksMac, newestVersion, releaseFiles, releaseNotes, updateFile } from './release-rules.mjs';
+import { changelogSection, checkedRun, checkFiles, checkRelease, hasPackages, lacksMac, newestVersion, releaseDate, releaseFiles, releaseNotes, updateFile } from './release-rules.mjs';
 
 const changelog = `# Changelog
 
@@ -22,6 +22,12 @@ test('the section of a version is found, without the others', () => {
   assert.equal(changelogSection(changelog, '1.10.0'), '### Added\n- Something new.');
   assert.equal(changelogSection(changelog, '1.9.0'), '- Older.');
   assert.equal(changelogSection(changelog, '1.1.0'), null, 'a dot is a dot, and a part of a number is not enough');
+});
+
+test('the date of a version comes from its title', () => {
+  assert.equal(releaseDate(changelog, '1.10.0'), '2027-01-02');
+  assert.equal(releaseDate(changelog, '1.11.0'), null);
+  assert.equal(releaseDate('## [1.10.0] - soon', '1.10.0'), null);
 });
 
 test('versions are compared as numbers, and other tags are ignored', () => {

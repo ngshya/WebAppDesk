@@ -3,7 +3,9 @@ import { allowsOnePage, catalogEntryFor } from './catalog.js';
 import { t } from './i18n.js';
 import type { Config, NewService, ProxySettings, Result, Service, Workspace } from './model.js';
 import { readFavorites } from './favorites.js';
+import { isSiteOf } from './links.js';
 import { readOfflineRules } from './offline.js';
+import { readMedia } from './permissions.js';
 import { toProxyConfig } from './proxy.js';
 import { isId, isRecord, isText, readBoolean, readChoice, readMinutes } from './read.js';
 import { defaultSettings, parseSettings } from './settings.js';
@@ -49,7 +51,7 @@ function webHost(address: string): string | null {
 /** First-run setup: two workspaces, and the user chooses the services. */
 export function defaultConfig(newId: Id): Config {
   const workspace = (name: string, color: string): Workspace =>
-    ({ id: newId(), name, color, proxy: { ...SYSTEM_PROXY }, collapsed: false, scheduleId: null });
+    ({ id: newId(), name, color, proxy: { ...SYSTEM_PROXY }, collapsed: false, scheduleId: null, media: [] });
   return {
     version: 1, workspaces: [workspace('Work', '#F4B942'), workspace('Personal', '#7FD0BA')], services: [],
     activeServiceId: null, split: null, favorites: [], offline: [], window: null, settings: defaultSettings(),
@@ -64,7 +66,7 @@ function readWorkspace(item: unknown): Workspace | null {
     mode: readChoice(item.proxy.mode, ['system', 'direct', 'fixed', 'pac'], 'system'),
     address: String(item.proxy.address ?? ''), bypass: String(item.proxy.bypass ?? ''),
   } : { ...SYSTEM_PROXY };
-  return toProxyConfig(proxy) ? { id: item.id, name: item.name, color: item.color, proxy, collapsed: readBoolean(item.collapsed, false), scheduleId: isId(item.scheduleId) ? item.scheduleId : null } : null;
+  return toProxyConfig(proxy) ? { id: item.id, name: item.name, color: item.color, proxy, collapsed: readBoolean(item.collapsed, false), scheduleId: isId(item.scheduleId) ? item.scheduleId : null, media: readMedia(item.media) } : null;
 }
 
 /** Reads a service. What came with later versions has a default. */
@@ -226,7 +228,12 @@ export function moveWorkspace(config: Config, workspaceId: string, beforeId: str
 
 /** Removes a service. Its sign-in stays in the workspace, shared with the others. */
 export function removeService(config: Config, serviceId: string): Config {
-  return withoutMissing({ ...config, services: config.services.filter((item) => item.id !== serviceId) });
+  const services = config.services.filter((item) => item.id !== serviceId);
+  // Added again one day, the site asks again.
+  const workspaces = config.workspaces.map((workspace) => ({
+    ...workspace, media: workspace.media.filter(({ site }) => services.some((item) => item.workspaceId === workspace.id && isSiteOf(site, item.keep))),
+  }));
+  return withoutMissing({ ...config, services, workspaces });
 }
 
 /** Adds a workspace with a free name and color. */
@@ -238,7 +245,7 @@ export function addWorkspace(config: Config, name: string, color: string, newId:
     return fail(config, t('A workspace named {name} already exists.', { name: clean }));
   }
   return {
-    config: { ...config, workspaces: [...config.workspaces, { id: newId(), name: clean, color, proxy: { ...SYSTEM_PROXY }, collapsed: false, scheduleId: null }] },
+    config: { ...config, workspaces: [...config.workspaces, { id: newId(), name: clean, color, proxy: { ...SYSTEM_PROXY }, collapsed: false, scheduleId: null, media: [] }] },
     result: { ok: true },
   };
 }
