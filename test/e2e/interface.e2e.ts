@@ -52,6 +52,8 @@ test('services are chosen from the list, for both workspaces in one go', async (
   assert.deepEqual(added.map((item) => item.name).sort(), ['Google Keep', 'WhatsApp', 'WhatsApp Personal']);
   // Nothing is contacted until the user opens them.
   assert.ok(added.every((item) => value.status[item.id]?.opened === false));
+  // The list is drawn once, when it opens: the interface must know the new ones by then.
+  await tile('Google Keep').waitFor();
   await ui.getByRole('button', { name: 'Add service' }).click();
   await dialog.getByLabel('Workspace').selectOption({ label: 'Work' });
   assert.equal(await dialog.getByRole('button', { name: 'WhatsApp' }).isDisabled(), true, 'one page per account');
