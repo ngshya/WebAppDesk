@@ -1,7 +1,8 @@
 /** A question from Home: who gets it, and where. */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { askTargets, newChatOf, readQuestion } from '../src/core/ask.js';
+import { runInNewContext } from 'node:vm';
+import { asCode, askTargets, newChatOf, readQuestion } from '../src/core/ask.js';
 import type { Service } from '../src/core/model.js';
 import { defaultSettings, parseSettings } from '../src/core/settings.js';
 
@@ -35,4 +36,12 @@ test('older settings, and wrong ones, get the default', () => {
   const wanted = { left: null, right: null, send: true };
   assert.deepEqual([parseSettings({}).ask, parseSettings({ ask: { left: '../x', right: 4, send: 'no' } }).ask], [wanted, wanted]);
   assert.deepEqual(parseSettings({ ask: { left: 'a', right: null, send: false } }).ask, { left: 'a', right: null, send: false });
+});
+
+test('a question written inside code stays a text, whatever it holds', () => {
+  for (const text of ['plain', 'quotes " \' ` ${1 + 1} \\', '</script><script>alert(1)</script>', 'a\u2028b\u2029c', '"; throw 1; "', '日本語 😀']) {
+    const code = asCode(text);
+    assert.equal(runInNewContext(code), text);
+    assert.doesNotMatch(code, /[<>/\u2028\u2029]/);
+  }
 });
