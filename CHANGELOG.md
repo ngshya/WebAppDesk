@@ -5,6 +5,8 @@ What changes for who uses the app. Versions are numbered as in
 
 ## [Unreleased]
 
+## [0.17.0] - 2026-12-29
+
 ### Changed
 - A page that cannot be reached is tried again four times in about nine minutes, and no longer for ever. Then it tells you so, and waits for "Try again", for another network, such as a VPN that connects, or for the computer to wake up.
 - The certificate of the page in use is checked again at once when you change network or the computer wakes up, and no longer up to half an hour later. Each workspace is checked on its own, because it can have its own proxy.
