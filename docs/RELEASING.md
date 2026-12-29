@@ -35,7 +35,7 @@ When it has ended and is red, read it before the merge.
 then runs it again by itself, up to three times: wait while it goes on. It never
 repeats a check that really ran and failed.
 
-"CodeQL" is green also with new alerts of low or medium severity. Open it and read
+"CodeQL", the check of GitHub on the pull request, is green also with new alerts of low or medium severity. Open it and read
 how many there are before the merge.
 
 Merge it with **"Create a merge commit"**. With "Squash" or "Rebase", `main` and
@@ -66,6 +66,12 @@ If a file is missing, nothing is published.
 
 How to install it: [INSTALL.md](INSTALL.md).
 
+## Security scans
+
+Each push to `develop` is looked at by "Security scan", in the workflow "CodeQL on develop". It is
+red for any finding, and the summary of the run tells the file and the line. The
+page "Code scanning" of GitHub shows only `main` and the pull requests to it.
+
 ## If something goes wrong
 
 - **The checks of the pull request fail.** Repair on `develop` and push: the pull request follows.
@@ -78,7 +84,7 @@ To do once, by hand:
 
 1. Settings, General: make `develop` the default branch, and leave only "Allow merge commits".
 2. Settings, Rules: for `main`, require a pull request and the checks "Ready for main", "Linux", "macOS" and "Windows", and forbid force pushes.
-3. Settings, Rules: for `develop`, only "Restrict deletions" and "Block force pushes". CodeQL, as GitHub sets it up, looks at `main` and at the protected branches. Do not require its results here: they come after the push.
+3. Settings, Rules: for `develop`, only "Restrict deletions" and "Block force pushes". Do not require the results of a scan there: they come after the push.
 
 ## What it costs
 

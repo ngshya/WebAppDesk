@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readdirSync, readFileSync } from 'node:fs';
-import { changelogSection, checkedRun, checkFiles, checkRelease, hasPackages, lacksMac, newestVersion, releaseDate, releaseFiles, releaseNotes, updateFile } from './release-rules.mjs';
+import { changelogSection, checkedRun, checkFiles, checkRelease, hasPackages, lacksMac, newestVersion, releaseDate, releaseFiles, releaseNotes, updateFile, findingsOf } from './release-rules.mjs';
 
 const changelog = `# Changelog
 
@@ -103,4 +103,10 @@ test('the checks run every file of the app tests, once', () => {
   const listed = [...workflow('ci.yml').matchAll(/part: \d+, files: ([a-z ]+?) \}/g)].flatMap((match) => match[1].split(' '));
   assert.deepEqual(listed.sort(), files.sort());
   for (const name of ['macos-app.yml', 'windows-app.yml']) assert.match(workflow(name), /npm run test:e2e$/m, `${name} runs them all`);
+});
+
+test('the findings of a security scan are written with their place', () => {
+  const result = { ruleId: 'js/example', message: { text: 'Not safe' }, locations: [{ physicalLocation: { artifactLocation: { uri: 'src/a.ts' }, region: { startLine: 7 } } }] };
+  assert.deepEqual(findingsOf(JSON.stringify({ runs: [{ results: [result] }, {}] })), ['src/a.ts:7 js/example: Not safe']);
+  assert.deepEqual(findingsOf(JSON.stringify({ runs: [{ results: [{ ruleId: 'x', message: { text: 'y' } }] }] })), ['unknown file:1 x: y']);
 });

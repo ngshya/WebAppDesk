@@ -124,3 +124,11 @@ The app is not signed by Apple or Microsoft: the first time, the system asks for
 See [how to install it](https://github.com/${repository}/blob/v${version}/docs/INSTALL.md).
 `;
 }
+
+/** @returns One line for each finding of a CodeQL report, with its place. */
+export function findingsOf(sarif) {
+  return JSON.parse(sarif).runs.flatMap((run) => (run.results ?? []).map((result) => {
+    const place = result.locations?.[0]?.physicalLocation;
+    return `${place?.artifactLocation?.uri ?? 'unknown file'}:${place?.region?.startLine ?? 1} ${result.ruleId}: ${result.message.text}`;
+  }));
+}
