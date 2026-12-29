@@ -167,10 +167,11 @@ export async function signIn(): Promise<void> {
   await inWork(`document.cookie = 'account=work; max-age=9999'; localStorage.account = 'work'`);
 }
 
-export async function launch({ locked = false } = {}): Promise<void> {
+/** @param flags More options for the browser engine. */
+export async function launch({ locked = false, flags = [] as string[] } = {}): Promise<void> {
   app = await _electron.launch({
     executablePath: electronPath as unknown as string,
-    args: ['-r', fileURLToPath(new URL('clock.cjs', import.meta.url)), '.', `--user-data-dir=${folder}`],
+    args: ['-r', fileURLToPath(new URL('clock.cjs', import.meta.url)), '.', `--user-data-dir=${folder}`, ...flags],
     timeout: 20_000,
     // The driver would otherwise force light colors on every page.
     colorScheme: null,
@@ -213,7 +214,7 @@ function firstConfig(): Config {
   });
   return {
     version: 1, activeServiceId: null, split: null, favorites: [], offline: [], window: null, settings: { ...defaultSettings(), language: 'en', startWith: 'last' },
-    workspaces: [{ id: 'w', name: 'Work', color: '#F4B942', proxy: { mode: 'direct', address: '', bypass: '' }, collapsed: false, scheduleId: null }, { id: 'p', name: 'Personal', color: '#7FD0BA', proxy: { mode: 'direct', address: '', bypass: '' }, collapsed: false, scheduleId: null }],
+    workspaces: [{ id: 'w', name: 'Work', color: '#F4B942', proxy: { mode: 'direct', address: '', bypass: '' }, collapsed: false, scheduleId: null, media: [] }, { id: 'p', name: 'Personal', color: '#7FD0BA', proxy: { mode: 'direct', address: '', bypass: '' }, collapsed: false, scheduleId: null, media: [] }],
     services: [service('sw', 'Site work', 'w', site), service('sp', 'Site personal', 'p', site), service('bad', 'Broken certificate', 'w', secure)],
   };
 }

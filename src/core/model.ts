@@ -15,7 +15,12 @@ export interface Workspace {
   collapsed: boolean;
   /** Outside these hours it is silent and asleep. Null is always. */
   scheduleId: string | null;
+  /** Sites that the user has allowed to use the microphone or the camera, without asking again. */
+  media: MediaGrant[];
 }
+
+/** `site` is the whole origin, such as `https://claude.ai`: another port or `http` is another site. */
+export interface MediaGrant { site: string; kind: 'audio' | 'video' }
 
 /** How a workspace reaches the internet. Passwords are asked, never saved. */
 export interface ProxySettings {

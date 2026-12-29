@@ -456,7 +456,8 @@ test('a question from Home goes to two services side by side, once', { timeout: 
   await call('updateSettings', { ask: { left, right: draft, send: false } });
   await call('goHome');
   await ask('Second question');
-  await until(() => inPage(`${base}/one`, 'document.querySelector("textarea")?.value ?? ""'), (text) => text === 'Second question', 'written');
+  // The page of the first question is closed for the new one: it can go away while it is read.
+  await until(() => inPage(`${base}/one`, 'document.querySelector("textarea")?.value ?? ""').catch(() => ''), (text) => text === 'Second question', 'written');
   await until(() => ui.locator('#notice').textContent(), (text) => text === 'There is already a text in Draft. The question is copied: paste it there.', 'told', 30_000);
   assert.equal(await inPage(`${base}/draft`, 'document.querySelector("textarea").value'), 'not finished');
   assert.equal(await app.evaluate(({ clipboard }) => clipboard.readText()), 'Second question');

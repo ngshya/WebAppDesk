@@ -18,6 +18,7 @@ import type { AppState, Command, Config, Favorite, Result, Service } from '../co
 import { networkKey } from '../core/network.js';
 import { allowsUnread, isQuiet } from '../core/notifications.js';
 import { mayUpdate } from '../core/offline.js';
+import { addMedia } from '../core/permissions.js';
 import { makePalette } from '../core/palettes.js';
 import { toProxyConfig, type ProxyConfig } from '../core/proxy.js';
 import { isRecord } from '../core/read.js';
@@ -599,6 +600,11 @@ export class Desk {
         onCertificate: this.#publish,
         onDownload: (item) => this.#downloads.add(item, this.#config.settings.askDownload),
         onMedia: (contents) => this.#owner(contents)?.noteMedia(),
+        media: () => this.#config.workspaces.find((item) => item.id === workspaceId)?.media ?? [],
+        onAllowed: (site, kinds) => {
+          const workspace = this.#config.workspaces.find((item) => item.id === workspaceId);
+          if (workspace) this.updateWorkspace(workspaceId, { media: addMedia(workspace.media, site, kinds) });
+        },
         onWorker: (scope, channel, data, reply) => {
           // Pages of the same site share the worker: the one that is open is the one to show.
           const sharing = services().filter((item) => isSiteOf(scope, item.keep));
@@ -979,7 +985,10 @@ export class Desk {
     this.logins.forgetAll();
     this.#pin.remove();
     // Signed out: there is nothing to look for in any of them.
-    this.#config = { ...this.#config, activeServiceId: null, split: null, services: this.#config.services.map((item) => ({ ...item, used: false })) };
+    this.#config = {
+      ...this.#config, activeServiceId: null, split: null, services: this.#config.services.map((item) => ({ ...item, used: false })),
+      workspaces: this.#config.workspaces.map((item) => ({ ...item, media: [] })),
+    };
     this.#save();
     this.#uncover();
   }

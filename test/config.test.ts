@@ -253,3 +253,15 @@ test('a workspace is renamed, and removed with its services, but never the last 
   assert.ok(one.config.services.every((item) => item.workspaceId === personal));
   assert.equal(removeWorkspace(one.config, personal).result.ok, false);
 });
+
+test('a removed service takes its microphone with it, unless another one uses the same site', () => {
+  const start = sampleConfig(newIds());
+  const slack = start.services.find((item) => item.name === 'Slack')!;
+  const media = [{ site: 'https://app.slack.com', kind: 'audio' }, { site: 'https://web.whatsapp.com', kind: 'video' }];
+  const { config } = updateWorkspace(start, slack.workspaceId, { media });
+  assert.deepEqual(parseConfig(JSON.parse(JSON.stringify(config))), config);
+  assert.deepEqual(removeService(config, slack.id).workspaces[0]!.media, [media[1]]);
+  const old = JSON.parse(JSON.stringify(start));
+  for (const item of old.workspaces) delete item.media;
+  assert.deepEqual(parseConfig(old), start, 'a file without the field');
+});

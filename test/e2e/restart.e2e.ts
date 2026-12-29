@@ -168,3 +168,45 @@ test('the network stays off after a restart, also with a service to keep awake',
   await call('setNetworkOff', false);
   await until(state, (value) => value.status.sp?.opened === true, 'open again');
 });
+
+test('the microphone allowed once is not asked again, also after a restart, until it is taken back', { timeout: 60_000 }, async () => {
+  const start = async (): Promise<void> => {
+    await app.close();
+    await launch({ flags: ['--use-fake-device-for-media-stream'] });
+    // Counts the questions. "Allow" is the first button, "Do not allow" the second.
+    await app.evaluate(({ dialog, systemPreferences }) => {
+      const counter = globalThis as unknown as { asked: number; answer: number };
+      Object.assign(counter, { asked: 0, answer: 0 });
+      dialog.showMessageBox = (async () => { counter.asked += 1; return { response: counter.answer, checkboxChecked: false }; }) as unknown as typeof dialog.showMessageBox;
+      // Nobody can answer macOS in a test.
+      systemPreferences.askForMediaAccess = async () => true;
+    });
+    await open('Site work');
+  };
+  const asked = () => app.evaluate(() => (globalThis as unknown as { asked: number }).asked);
+  const answer = (value: number) => app.evaluate((_electron, wanted) => { (globalThis as unknown as { answer: number }).answer = wanted; }, value);
+  const use = (what: string): Promise<unknown> => inWork(`navigator.mediaDevices.getUserMedia({ ${what}: true }).then((stream) => { stream.getTracks().forEach((track) => track.stop()); return 'used'; }, (error) => error.name)`);
+
+  await start();
+  await answer(1);
+  assert.deepEqual([await use('audio'), await use('audio'), await asked()], ['NotAllowedError', 'NotAllowedError', 1], 'a no is asked once until the app is closed');
+
+  await start();
+  assert.deepEqual([await use('audio'), await asked()], ['used', 1], 'and again after');
+  assert.deepEqual((await state()).config.workspaces.map((item) => item.media.map(({ kind }) => kind)), [['audio'], []], 'only in this workspace');
+
+  await start();
+  assert.deepEqual([await use('audio'), await asked()], ['used', 0]);
+  await answer(1);
+  assert.deepEqual([await use('video'), await asked()], ['NotAllowedError', 1], 'the camera is another question');
+  assert.equal(await use('audio'), 'used', 'a no to the camera does not touch the microphone');
+
+  await ui.getByRole('button', { name: 'Settings' }).click();
+  await ui.getByRole('tab', { name: 'Privacy' }).click();
+  await ui.getByText(/localhost:\d+ in Work: microphone/).waitFor();
+  if (process.env.WAD_SHOT) { await ui.getByRole('button', { name: 'Ask again' }).scrollIntoViewIfNeeded(); await ui.screenshot({ path: process.env.WAD_SHOT }); }
+  await ui.getByRole('button', { name: 'Ask again' }).click();
+  await ui.getByText('No site can use them without asking.').waitFor();
+  await ui.keyboard.press('Escape');
+  assert.deepEqual([await use('audio'), await asked()], ['NotAllowedError', 2]);
+});

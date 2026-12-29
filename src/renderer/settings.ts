@@ -84,6 +84,7 @@ export function drawSettings(desk: DeskApi, getState: () => AppState): void {
       make('h3', '', t('Lock')), pinBox(),
       row(t('Lock when the computer is not used for'), choice(t('Lock when the computer is not used for'), minutes(settings.lockAfter, t('Never')), String(settings.lockAfter), (value) => save({ lockAfter: Number(value) }))),
       make('p', 'hint', t('With a PIN the app also starts locked. The PIN keeps curious eyes away. It does not encrypt the data on the disk.')),
+      make('h3', '', t('Microphone and camera')), ...allowedSites(),
     ],
     'Memory and battery': resources,
     'Offline reading': () => {
@@ -328,6 +329,27 @@ export function drawSettings(desk: DeskApi, getState: () => AppState): void {
     const text = field(t('Words of the new rule'), '', () => undefined);
     text.placeholder = t('Words, for example: urgent, or invoice*overdue');
     return make('div', 'line', text, button(t('Add rule'), () => (text.value.trim() ? add(text.value.trim()) : undefined)));
+  }
+
+  /** Sites that no longer ask for microphone or camera, each with a way to take it back. */
+  function allowedSites(): HTMLElement[] {
+    const lines = state.config.workspaces.flatMap((workspace) => workspace.media.map((grant, index) => {
+      const values = { host: new URL(grant.site).host, workspace: workspace.name };
+      const text = grant.kind === 'audio' ? t('{host} in {workspace}: microphone', values) : t('{host} in {workspace}: camera', values);
+      const back = button(t('Ask again'), async () => {
+        // Another site may have been allowed since the panel was drawn.
+        const now = (await desk.getState()).config.workspaces.find((item) => item.id === workspace.id);
+        if (now) await report(desk.updateWorkspace(workspace.id, { media: now.media.filter((item) => item.site !== grant.site || item.kind !== grant.kind) }));
+      });
+      // Several buttons have the same word: a screen reader must tell them apart.
+      const name = make('span', '', text);
+      name.id = `media-${workspace.id}-${index}`;
+      back.setAttribute('aria-describedby', name.id);
+      return make('div', 'line', name, back);
+    }));
+    return lines.length > 0
+      ? [make('p', 'hint', t('These sites use them without asking. After "Ask again", a call already open goes on until its page is loaded again.')), ...lines]
+      : [make('p', 'hint', t('No site can use them without asking. Those that you allow are listed here.'))];
   }
 
   function pinBox(): HTMLElement {

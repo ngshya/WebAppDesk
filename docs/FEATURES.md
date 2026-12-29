@@ -73,7 +73,7 @@ macOS and Windows are to be checked by hand.
 | Sound | Mute everything from the settings, or one service | Tested through do not disturb |
 | Questions | A question from the button Ask of the bar, which is there on any page, from Home or with Ctrl/Cmd+K is written and sent in a new chat of two services side by side. The pages are new and use the sign-in of the services, whose own pages are not touched; they wait while a service is looked at, and go away with one button. The two services are chosen under the question, or in the settings. Nothing is written over a text already there, under a warning, or on a sign-in page, and the reason is told | Tested with local pages; the real sites not |
 | Network | One switch closes every page and refuses every connection, also of background workers and after a restart; the offline copies can be read | Tested with a local site that keeps connections open, a download and a separate window; a real call not |
-| Calls | Microphone, camera and screen sharing on request | Refusals tested, and sharing a screen of a local site on Linux and Windows; real calls not |
+| Calls | Microphone, camera and screen sharing on request. For microphone and camera a yes is kept, until it is taken back in the settings | Refusals tested, a yes that stays after a restart with a simulated microphone, and sharing a screen of a local site on Linux and Windows; real calls not |
 | Installation | `npm run install:mac` puts a local build in Applications, or in that of the home without administrator rights | Installed and opened by the checks on GitHub; a Mac with the rules of a company, only by hand |
 
 ## Known limits
