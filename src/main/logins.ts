@@ -1,8 +1,8 @@
 /** Passwords asked by proxies and sites. They are kept until the app is closed, never on disk. */
-import type { AuthInfo } from 'electron';
+import type { AuthInfo, WebContents } from 'electron';
 import type { LoginRequest } from '../core/model.js';
 
-interface Pending { request: LoginRequest; key: string; answer: (user?: string, password?: string) => void }
+interface Pending { request: LoginRequest; key: string; answer: (user?: string, password?: string) => void; isGone: () => boolean }
 interface Login { user: string; password: string }
 
 export class Logins {
@@ -12,19 +12,24 @@ export class Logins {
 
   constructor(private readonly onChange: () => void) {}
 
-  /** The one to ask the user about. */
-  get first(): LoginRequest | null { return this.#pending[0]?.request ?? null; }
+  /** The one to ask the user about. A page that was closed no longer waits for its answer. */
+  get first(): LoginRequest | null {
+    this.#pending = this.#pending.filter((item) => !item.isGone());
+    return this.#pending[0]?.request ?? null;
+  }
 
   /** What the user has already written for a proxy. */
   forProxy(host: string, port: number): Login | undefined { return this.#known.get(`proxy ${host}:${port}`); }
 
   forgetAll(): void { this.#known.clear(); }
 
-  ask(info: AuthInfo, answer: Pending['answer']): void {
+  /** @param contents The page that waits. A check of a certificate has none. */
+  ask(contents: WebContents | null, info: AuthInfo, answer: Pending['answer']): void {
     this.#last += 1;
     this.#pending.push({
       request: { id: this.#last, host: `${info.host}:${info.port}`, isProxy: info.isProxy },
       key: `${info.isProxy ? 'proxy' : 'site'} ${info.host}:${info.port}`, answer,
+      isGone: () => contents?.isDestroyed() ?? false,
     });
     this.onChange();
   }

@@ -5,13 +5,13 @@ macOS and Windows are to be checked by hand.
 
 | Area | Feature | Status |
 |---|---|---|
-| Services | 28 ready-made services, plus any other site | Tested; all the new ones opened by hand, without signing in |
+| Services | 29 ready-made services, plus any other site | Tested; all the new ones opened by hand, without signing in |
 | Services | Chosen from a list, several at once and for more than one workspace; other sites with an "Advanced" part | Tested |
 | Services | The same site several times in a workspace, with one sign-in | Tested |
 | Services | Split view: two side by side, on the side chosen from the menu, with a line to drag | Tested |
 | Services | "Always awake" also after a restart | Tested |
 | Services | After a restart, those used before open once by themselves, one at a time, then sleep; above the memory limit they are only checked | Tested |
-| Services | New try by itself without network or after a crash | Tested; wake-up of the computer to be checked by hand |
+| Services | New try by itself without network, four times, or after a crash; then by hand, or when the network is back | Tested; wake-up of the computer to be checked by hand |
 | Workspaces | Hours: outside them, silent and asleep | Tested |
 | Notifications | "Unread" list in the panel of the bell | Tested |
 | Look | The address is always shown, unless the settings hide it; Ctrl or Cmd+L goes to it | Tested |

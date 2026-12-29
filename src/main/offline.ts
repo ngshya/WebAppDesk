@@ -38,8 +38,10 @@ interface StoredPage {
   depth: number;
 }
 interface Edition { id: string; at: number; complete: boolean; pages: StoredPage[] }
-/** What is written for a theme of a page, with the print of each strip to find equal ones. */
-/** Without a type the pictures are webp, as they were until version 0.11. */
+/**
+ * What is written for a theme of a page, with the print of each strip to find
+ * equal ones. Without a type the pictures are webp, as they were until version 0.11.
+ */
 type StoredShot = Shot & { prints: string[]; type?: 'jpg' };
 
 interface Hooks {

@@ -23,7 +23,7 @@ Node.js 22 or later. The checks on GitHub use 22 (see `.nvmrc`).
 | `npm start` | Builds and opens the app |
 | `npm test` | Rules, in a few seconds |
 | `npm run lint` | Common mistakes, in a few seconds |
-| `npm run test:e2e` | The real app with small local sites, in about 7 minutes. `npm run test:e2e -- offline sleep` runs only those files |
+| `npm run test:e2e` | The real app with small local sites, in about 5 minutes. `npm run test:e2e -- offline sleep` runs only those files |
 | `npm run package:deb`, `package:mac`, `package:setup` | Packages for Linux, macOS and Windows |
 | `npm run install:mac` | Builds the app and installs it on this Mac |
 | `npm run smoke -- <program>` | Opens a packaged app and asks it to quit |
@@ -40,7 +40,7 @@ user: the sandbox of the browser never starts as root.
 | `src/core` | Rules without Electron: links, notifications, sleep, settings, split view |
 | `src/main` | Window, pages, sessions, menus and the bridge. `desk.ts` is the only owner of the settings and of the pages; its parts receive from it only what they need |
 | `src/renderer` | The interface. It draws the state and sends requests; it decides nothing |
-| `test`, `test/e2e` | Tests of the rules, and of the real app |
+| `test`, `test/e2e` | Tests of the rules, each in the file with the name of its module, and of the real app |
 | `scripts` | Packages, releases and updates |
 | `docs` | [Features](docs/FEATURES.md), [decisions](docs/DECISIONS.md), [security](docs/SECURITY.md), [to do](docs/TODO.md), [installation](docs/INSTALL.md) |
 
@@ -51,10 +51,10 @@ To read little, open only the row of what you change:
 | Offline reading | `offline` | `offline`, `offline-rules`, `offline-camera`; small browser: `browser-panel`, `mini-browser` | `offline-*`, `browser` | `offline` | `offline` |
 | Sleep, memory, battery | `idle`, `memory`, `power`, `schedule` | `sleeper`, `energy`, `usage` | `settings` | `sleep` | `sleep` |
 | Notifications, unread | `notifications`, `filter` | `notices`, `page-preload` | `lists`, `bar` | `notifications` | `notifications` |
-| Pages, links, sign-ins | `links`, `user-agent`, `passkeys`, `proxy`, `certificates` | `service-view`, `workspace-session`, `certificate-*`, `logins`, `finder`, `downloads`, `network-switch` | `pages`, `login-dialog` | `pages` | `pages` |
+| Pages, links, sign-ins | `links`, `user-agent`, `passkeys`, `proxy`, `certificates`, `network`, `errors` | `service-view`, `workspace-session`, `certificate-*`, `logins`, `finder`, `downloads`, `network-switch` | `pages`, `login-dialog` | `pages` | `pages` |
 | Bar, Home, split, window | `ask`, `layout`, `split`, `favorites`, `palettes` | `desk`, `asker`, `search-panel`, `window-fit`, `menu`, `icons` | `bar`, `home`, `pages`, `switcher`, `search`, `service-form` | `interface` | `interface` |
 | Settings, lock, backup | `config`, `settings`, `store`, `pin`, `backup` | `desk`, `pin-store`, `backup-files` | `settings`, `texts` | `restart` | `interface` |
-| Tests, packages, releases | | | | `support` | `project` |
+| Tests, packages, releases | | | | `support`, `clock` | `project` |
 
 `core/model.ts` has the types of all, `renderer/context.ts` what the interface
 shares. The files `lang-xx.ts` are long: search in them, do not read them whole.
@@ -88,6 +88,7 @@ compiler complains when one is missing.
 
 - A page completely outside the window counts as hidden and gets no size: many sites then draw nothing. One pixel must stay inside.
 - The state reaches the interface up to 40 ms after a change. In app tests wait with `until`, do not read at once.
+- An app test never waits for a timer of the app: `clock.ring`, `clock.hurry` and `clock.skip` of `support.ts` move it. `pause` is only to see that nothing happens. Each test starts a new app: nothing has to be put back at its end.
 - `npm test` passing says nothing about the interface: run the app tests too, and look at a picture of what you changed.
 - An invisible element above another one takes its clicks. A picture does not show it, a test with a real click does.
 - A page that loads takes the keyboard, even out of sight, unless `focusOnNavigation` is off.

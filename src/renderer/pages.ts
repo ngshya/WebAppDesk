@@ -168,6 +168,6 @@ export function closeFind(): void {
 }
 findText.addEventListener('input', () => void desk.find(findText.value, true));
 findForm.addEventListener('submit', (event) => { event.preventDefault(); void desk.find(findText.value, true); });
-findForm.addEventListener('keydown', (event) => { if (event.key === 'Escape') closeFind(); });
+findForm.addEventListener('keydown', (event) => { if (event.key === 'Escape' && !event.isComposing) closeFind(); });
 find('#find-previous').addEventListener('click', () => void desk.find(findText.value, false));
 find('#find-close').addEventListener('click', closeFind);

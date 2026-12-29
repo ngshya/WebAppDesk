@@ -1,7 +1,6 @@
 # To do
 
 - [ ] Tell in the app when a new release is out.
-- [ ] Run the app tests on Windows too. On macOS they are for information: see decision 145.
 - [ ] Find out why the app tests stop at the background workers with playwright-core 1.66: it is kept at 1.63, and Dependabot does not propose others.
 - [ ] Signed packages for macOS (paid Apple account) and Windows (certificate), cookie encryption.
 - [ ] More languages: Portuguese, Russian, Japanese, Hindi, and Arabic, which also needs the interface from right to left.

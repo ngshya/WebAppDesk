@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { type Locator } from 'playwright-core';
 import { readOfflineRule, type OfflinePreview, type OfflineRule } from '../../src/core/offline.js';
-import { answerDialogs, app, asText, call, folder, inPage, listen, open, placeOfPage, state, tile, ui, until } from './support.js';
+import { addSite, answerDialogs, app, asText, call, clock, folder, inPage, listen, open, pause, placeOfPage, state, tile, ui, until } from './support.js';
 
 /** A small news site. It can be switched off, and remembers what was asked. */
 const news = { isOn: true, isBusy: false, slow: 0, asked: [] as string[] };
@@ -56,9 +56,8 @@ async function addNews(change: Partial<OfflineRule> = {}, isSaved = true): Promi
   const base = `http://localhost:${await listen(createServer(newsPage))}`;
   // The shortest rests between the pages.
   await app.evaluate(() => { Math.random = () => 0; });
-  await call('addService', { name: 'News', code: 'NE', workspaceId: 'w', startUrl: `${base}/news`, keep: [`${new URL(base).host}/*`], auth: [] });
+  const serviceId = await addSite('News', `${base}/news`);
   await open('News');
-  const serviceId = (await state()).config.services.find((item) => item.name === 'News')!.id;
   const rule = { ...readOfflineRule({ id: 'news', serviceId, name: 'Daily news', url: `${base}/news`, width: 900, look: 'light', depth: 1, keep: 2 })!, ...change };
   assert.deepEqual(await call('saveOfflineRule', rule), { ok: true });
   if (isSaved) await call('updateOffline', rule.id);
@@ -69,11 +68,10 @@ const link = (name: string | RegExp) => ui.locator('#reader-sheet').getByRole('l
 
 test('offline: a site is saved from its menu, and read without the site', { timeout: 90_000 }, async () => {
   const base = `http://localhost:${await listen(createServer(newsPage))}`;
-  await call('addService', { name: 'News', code: 'NE', workspaceId: 'w', startUrl: `${base}/news`, keep: [`${new URL(base).host}/*`], auth: [] });
+  const id = await addSite('News', `${base}/news`);
   await open('News');
   // The shortest rests between the pages.
   await app.evaluate(() => { Math.random = () => 0; });
-  const id = (await state()).config.services.find((item) => item.name === 'News')!.id;
   news.asked = [];
   await app.evaluate(({ webContents }, message) => webContents.getAllWebContents().find((item) => item.getURL().includes('index.html'))!.send('command', message),
     { name: 'offline', serviceId: id, url: `${base}/news`, title: 'Daily news' });
@@ -106,7 +104,7 @@ test('offline: a site is saved from its menu, and read without the site', { time
   const own = ui.locator('.offline').getByRole('button', { name: 'Daily news' });
   assert.match((await own.getAttribute('title'))!, /^Daily news\nSaving: \d of 4 pages \| \d+ MB/);
   assert.equal(await own.locator('.ring').count(), 1);
-  for (let tries = 0; tries < 60 && (await state()).offline.run; tries += 1) await new Promise((done) => setTimeout(done, 500));
+  await until(state, (value) => value.offline.run === null, 'the update has ended', 30_000);
   const { offline, config } = await state();
   const rule = config.offline[0]!;
   await own.locator('.ring').waitFor({ state: 'detached' });
@@ -165,6 +163,11 @@ test('offline: a site is saved from its menu, and read without the site', { time
   await ui.locator('#reader-title').getByText('Daily news').waitFor();
   assert.equal(await ui.locator('#reader-sheet .match').count(), 1);
   assert.ok(await ui.locator('#reader-page').evaluate((item) => item.scrollTop) > 500, 'it opens where the words are');
+  // The search opens also over the reader, and gives its place back to what is chosen.
+  await app.evaluate(({ Menu }) => { for (const item of Menu.getApplicationMenu()!.items.flatMap((menu) => menu.submenu?.items ?? [])) if (item.accelerator === 'CmdOrCtrl+F') item.click(); });
+  await ui.getByRole('searchbox', { name: 'Search in the copies' }).fill('CITTA');
+  await ui.locator('#copies-found').getByRole('button', { name: /Daily news/ }).click();
+  await until(() => ui.locator('dialog[open]').count(), (count) => count === 0, 'only the reader');
   await ui.keyboard.press('Escape');
   await ui.locator('#home-page').waitFor();
 });
@@ -328,7 +331,7 @@ test('offline: the wait between two pages is chosen in the settings, and pages c
   // The app is used: it waits, and goes on by itself when nobody touches it.
   void call('updateOffline', 'together');
   await until(state, (value) => (value.offline.run?.done ?? 0) >= 1, 'begun', 20_000);
-  await new Promise((done) => setTimeout(done, 1100));
+  await pause(1100);
   await tile('Site work').click();
   await until(state, (value) => value.offline.run?.waiting === true, 'it waits');
   // Every page is counted in the space, also those saved at the same moment.
@@ -337,9 +340,9 @@ test('offline: the wait between two pages is chosen in the settings, and pages c
     .flatMap((name) => readdirSync(join(making, name)).map((file) => statSync(join(making, name, file)).size)).reduce((sum, size) => sum + size, 0);
   await until(state, ({ offline: { run } }) => run!.bytes > 0 && Math.abs(run!.bytes - onDisk()) < run!.bytes * 0.02, 'space');
   const asleep = asked;
-  await new Promise((done) => setTimeout(done, 1500));
+  await pause(1500);
   assert.equal(asked, asleep, 'nothing is asked meanwhile');
-  await app.evaluate(() => { const now = Date.now.bind(Date); Date.now = () => now() + 61_000; });
+  await clock.skip(1.1);
   await until(state, (value) => value.offline.run === null && value.offline.editions.together?.length === 2, 'done by itself', 40_000);
   assert.equal((await state()).offline.editions.together![0]!.complete, true);
 
@@ -351,7 +354,7 @@ test('offline: the wait between two pages is chosen in the settings, and pages c
   const stopped = await until(state, (value) => value.offline.run === null && value.offline.editions.together?.length === 3, 'stopped');
   assert.equal(stopped.offline.editions.together![0]!.complete, false);
   const before = asked;
-  await new Promise((done) => setTimeout(done, 1500));
+  await pause(1500);
   assert.equal(asked, before, 'nobody goes on');
 });
 
@@ -378,16 +381,17 @@ test('offline: updates start by themselves only while the app is not used, and g
   await call('askOffline', rule.id, `${origin}/deep-1`);
   assert.deepEqual(await call('saveOfflineRule', { ...(await state()).config.offline[0]!, every: 2, keep: 1 }), { ok: true });
   // Three hours later: the copy is old, and nobody touched the app.
-  await app.evaluate(() => { const now = Date.now.bind(Date); Date.now = () => now() + 3 * 3_600_000; });
+  await clock.skip(180);
   assert.deepEqual((await state()).offline.late, [rule.id]);
   news.slow = 700;
-  for (let tries = 0; tries < 80 && !(await state()).offline.run?.done; tries += 1) await new Promise((done) => setTimeout(done, 500));
+  await clock.ring(30);
+  await until(state, (value) => Boolean(value.offline.run?.done), 'begun by itself', 30_000);
   await tile('Site personal').click();
   const paused = await until(state, (value) => value.offline.run?.waiting === true, 'it waits');
   assert.ok(paused.offline.run!.done < 5);
   news.slow = 0;
   await call('updateOffline', rule.id);
-  for (let tries = 0; tries < 60 && (await state()).offline.run; tries += 1) await new Promise((done) => setTimeout(done, 500));
+  await until(state, (value) => value.offline.run === null, 'the update has ended', 30_000);
   const { offline, config } = await state();
   // The new copy has the page that was asked. Of the old one only the kept page is left.
   assert.deepEqual(offline.editions[rule.id]!.map((item) => [item.pages, item.pinned, item.complete]), [[5, 0, true], [1, 1, false]]);
@@ -414,9 +418,6 @@ test('offline: a site without a dark theme gets one, and a check for robots is l
   assert.match(offline.problems.busy!, /asks to slow down/);
   assert.deepEqual(offline.editions.busy!.map((item) => [item.pages, item.complete]), [[2, false]]);
   assert.ok(!news.asked.includes('/article-3?utm_source=home') && !news.asked.includes('/article-3'), 'nothing more is asked');
-  await call('updateSettings', { offline: chosen });
-  await answerDialogs(0);
-  await call('removeOfflineRule', 'busy');
 });
 
 test('offline: what a page adds while it is read down to the end is saved too', async () => {
@@ -432,9 +433,6 @@ test('offline: what a page adds while it is read down to the end is saved too', 
   assert.deepEqual([edition!.pages, edition!.complete], [2, true]);
   const twins = await call<{ shots: { light: { links: Array<{ page: { title: string } | null }> } } }>('offlinePage', 'twins', edition!.id, null);
   assert.deepEqual(twins.shots.light.links.map((item) => item.page?.title), ['Article 1', 'Article 1']);
-  await answerDialogs(0);
-  await call('removeOfflineRule', 'lazy');
-  await call('removeOfflineRule', 'twins');
 });
 
 test('offline: the lock hides the copies, and they can all be deleted', async () => {

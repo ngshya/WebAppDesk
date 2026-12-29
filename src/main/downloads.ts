@@ -59,6 +59,12 @@ export class Downloads {
     for (const { item } of [...this.#entries]) item?.cancel();
   }
 
+  /** The files stay where they are: only the list and what is still on its way go. */
+  forgetAll(): void {
+    this.cancelAll();
+    this.#entries = [];
+  }
+
   act(id: number, action: string): void {
     const entry = this.#entries.find((item) => item.info.id === id);
     if (!entry) return;

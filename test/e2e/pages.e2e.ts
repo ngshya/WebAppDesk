@@ -5,7 +5,8 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { answerDialogs, app, call, configPath, folder, inPage, listen, login, open, opened, page, servers, signIn, site, state, ui, until, urls } from './support.js';
+import type { ServiceStatus } from '../../src/core/model.js';
+import { addSite, answerDialogs, app, call, clock, configPath, folder, inPage, listen, login, open, opened, page, pause, servers, signIn, site, state, tile, ui, until, urls } from './support.js';
 
 test('the same site has separate sign-ins in two workspaces', async () => {
   await signIn();
@@ -40,7 +41,7 @@ test('links: own pages stay, others open the browser, dangerous ones nothing', a
   await inPage(`${site}/inside`, `location.href = 'https://outside.example/x'`);
   await until(opened, (list) => list.some((address) => address === 'https://outside.example/x'), 'outer link');
   await inPage(`${site}/inside`, `window.open('file:///etc/passwd'); window.open('smb://host/x'); 1`);
-  await new Promise((done) => setTimeout(done, 300));
+  await pause(300);
   assert.deepEqual(await opened(), ['https://outside.example/x']);
   assert.ok((await urls()).includes(`${site}/inside`), 'the page did not move');
 });
@@ -106,6 +107,28 @@ test('certificate: an untrusted one blocks the page and explains why', async () 
   await ui.getByRole('button', { name: 'Close' }).click();
 });
 
+test('certificate: checked again after half an hour or on another network, not at each visit', async () => {
+  const checkedAt = async () => (await state()).status.bad?.certificate?.checkedAt ?? 0;
+  await open('Broken certificate');
+  // The page itself is the first to see it, then the check: when nothing is left to wait for, the time stays.
+  let last = 0;
+  await until(checkedAt, (time) => { const isSame = time > 0 && time === last; last = time; return isSame; }, 'checked', 10_000, 1_000);
+  await open('Site work');
+  await tile('Broken certificate').click();
+  await pause(1_000);
+  assert.equal(await checkedAt(), last, 'too early');
+
+  await open('Site work');
+  await clock.skip(31);
+  await tile('Broken certificate').click();
+  last = await until(checkedAt, (time) => time > last, 'half an hour later');
+
+  // What is on the screen is checked without a click, a few seconds after the computer wakes up.
+  await clock.hurry({ 3_000: 50 });
+  await app.evaluate(({ powerMonitor }) => { powerMonitor.emit('resume'); });
+  await until(checkedAt, (time) => time > last, 'after waking up');
+});
+
 /** Crashes the personal page only. */
 const crash = () => app.evaluate(({ session, webContents }, address) => {
   for (const item of webContents.getAllWebContents()) {
@@ -122,25 +145,61 @@ test('a crashed page comes back by itself, but not for ever', { timeout: 60_000 
   }
   await crash();
   await until(state, (item) => /too often/.test(item.status.sp?.error ?? ''), 'left alone');
-  await new Promise((done) => setTimeout(done, 2500));
+  await pause(2500);
   assert.match((await state()).status.sp?.error ?? '', /too often/);
   await ui.getByRole('button', { name: 'Try again' }).click();
   await until(state, (item) => item.status.sp?.error === null && !item.status.sp.loading, 'recovery by hand');
 });
 
-test('a page that found no network is opened when the network is back', { timeout: 60_000 }, async () => {
+/** A site that does not answer until it is turned on. @returns Its status in the app, and the switch. */
+async function lateSite(): Promise<{ status: () => Promise<ServiceStatus | undefined>; turnOn: () => Promise<void> }> {
   const first = createServer(page);
   const port = await listen(first);
   await new Promise((done) => first.close(done));
-  await call('addService', { name: 'Later', code: 'LA', workspaceId: 'w', startUrl: `http://localhost:${port}/`, keep: [`localhost:${port}/*`], auth: [] });
-  const status = async () => { const value = await state(); return value.status[value.config.services.find((item) => item.name === 'Later')!.id]; };
+  const id = await addSite('Later', `http://localhost:${port}/`);
+  return {
+    status: async () => (await state()).status[id],
+    turnOn: () => {
+      const second = createServer(page);
+      servers.push(second);
+      return new Promise<void>((done) => second.listen(port, '127.0.0.1', done));
+    },
+  };
+}
+const isOpen = (value?: ServiceStatus): boolean => value?.error === null && value.unread === 4;
+
+test('a page that found no network is opened when the network is back', { timeout: 60_000 }, async () => {
+  const { status, turnOn } = await lateSite();
   await until(status, (value) => /by itself/.test(value?.error ?? ''), 'error');
-  const second = createServer(page);
-  servers.push(second);
-  await new Promise<void>((done) => second.listen(port, '127.0.0.1', done));
-  await until(status, (value) => value?.error === null && value.unread === 4, 'opened by itself');
-  await answerDialogs(0);
-  await call('removeService', (await state()).config.activeServiceId);
+  await turnOn();
+  await until(status, isOpen, 'opened by itself');
+});
+
+test('a page that is never found is tried again four times, then by hand or on another network', { timeout: 60_000 }, async () => {
+  // After the first one, the waits between the tries last minutes: here a moment.
+  const waits = [60_000, 180_000, 300_000];
+  await clock.hurry(Object.fromEntries(waits.map((ms) => [ms, 100])));
+  const { status, turnOn } = await lateSite();
+  await until(status, (value) => /already tried again 4 times/.test(value?.error ?? ''), 'given up', 20_000);
+  assert.deepEqual(await clock.begun(), waits);
+
+  // By hand it is one more try, not four.
+  await ui.getByRole('button', { name: 'Try again' }).click();
+  await until(status, (value) => value?.loading === false && /already tried again 4 times/.test(value.error ?? ''), 'still nothing');
+  assert.deepEqual(await clock.begun(), waits);
+
+  await turnOn();
+  await clock.ring(5);
+  await pause(1_000);
+  assert.match((await status())?.error ?? '', /by hand/, 'left alone');
+  // As when a VPN connects.
+  await app.evaluate(() => {
+    const os = process.getBuiltinModule('node:os');
+    const now = os.networkInterfaces();
+    os.networkInterfaces = () => ({ ...now, vpn: [{ address: '10.8.0.2', family: 'IPv4', internal: false, netmask: '255.255.255.0', mac: '', cidr: null }] });
+  });
+  await clock.ring(5);
+  await until(status, isOpen, 'opened on the other network');
 });
 
 test('find in page counts the matches', async () => {
@@ -151,7 +210,6 @@ test('find in page counts the matches', async () => {
   await ui.getByText('1 of 2').waitFor();
   await ui.getByRole('button', { name: 'Next' }).click();
   await ui.getByText('2 of 2').waitFor();
-  await ui.locator('#find-close').click();
 });
 
 test('downloads go to the folder without overwriting', async () => {
@@ -196,8 +254,6 @@ test('a proxy is used by its workspace only, and asks for its password', async (
   const before = seen.length;
   await open('Site work');
   assert.ok(seen.slice(before).every((line) => line.startsWith('http://service.example/')));
-  await call('updateWorkspace', 'p', { proxy: { mode: 'direct', address: '', bypass: '' } });
-  await call('updateService', 'sp', { startUrl: `${site}/start`, keep: [`${new URL(site).host}/*`] });
 });
 
 test('the screen cannot be recorded without a choice of the user', async () => {
@@ -277,7 +333,7 @@ function busySite(): { open: Set<string>; asked: string[]; server: Server } {
 test('network off: every connection ends, also those of the workers, and none is made until it is turned on', { timeout: 60_000 }, async () => {
   const busy = busySite();
   const base = `http://localhost:${await listen(busy.server)}`;
-  await call('addService', { name: 'Busy', code: 'BU', workspaceId: 'w', startUrl: `${base}/`, keep: [`${new URL(base).host}/*`], auth: [] });
+  await addSite('Busy', `${base}/`);
   await open('Busy');
   await until(async () => [...busy.open].sort(), (list) => list.length === 4, 'four connections');
   await inPage(base, `location.href = '/stream-file'`);
@@ -305,7 +361,7 @@ test('network off: every connection ends, also those of the workers, and none is
     for (const own of [session.defaultSession, session.fromPartition('persist:workspace-w')]) net.request({ url: address, session: own }).on('error', () => undefined).end();
     await session.fromPartition('persist:workspace-w').fetch(address).catch(() => undefined);
   }, `${base}/app`);
-  await new Promise((done) => setTimeout(done, 1_500));
+  await pause(1_500);
   assert.deepEqual([busy.asked, [...busy.open]], [[], []]);
   assert.equal((await state()).config.settings.networkOff, true, 'the settings do not turn it on');
   await ui.getByRole('heading', { name: 'The network is off' }).waitFor();
@@ -317,4 +373,26 @@ test('network off: every connection ends, also those of the workers, and none is
   await ui.locator('#network-off').click();
   await until(async () => [...busy.open].filter((path) => path.endsWith('page')), (list) => list.length === 2, 'connected again');
   assert.equal(await ui.locator('#network-off').isVisible(), false);
+});
+
+test('a site that asks for a password gets it, and a question of a closed page goes away', async () => {
+  const address = `http://localhost:${await listen(createServer((request, response) => {
+    if (request.headers.authorization) return void response.writeHead(200, { 'content-type': 'text/html' }).end('<title>Inside</title>');
+    response.writeHead(401, { 'www-authenticate': 'Basic realm="x"', 'content-type': 'text/html' }).end('<title>Refused</title>');
+  }))}/`;
+  const id = await addSite('Closed site', address);
+  await call('select', id);
+  const dialog = ui.locator('#login-dialog[open]');
+  await dialog.waitFor();
+  // Closed by the app, by its menu or by another service: nobody waits for the answer.
+  await call('hibernate', id);
+  await until(() => dialog.count(), (count) => count === 0, 'the question goes away');
+  assert.equal((await state()).login, null);
+  await call('select', id);
+  await dialog.waitFor();
+  await dialog.locator('[name=user]').fill('someone');
+  await dialog.locator('[name=password]').fill('secret');
+  await ui.keyboard.press('Enter');
+  await until(() => inPage(address, 'document.title').catch(() => ''), (title) => title === 'Inside', 'inside');
+  await until(() => dialog.count(), (count) => count === 0, 'answered');
 });

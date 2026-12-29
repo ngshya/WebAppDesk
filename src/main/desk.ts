@@ -1,5 +1,6 @@
 /** Connects configuration, pages and interface. The only owner of the state. */
 import { randomUUID } from 'node:crypto';
+import os from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
@@ -14,6 +15,7 @@ import { RateLimiter } from '../core/limiter.js';
 import { decideNavigation, isSiteOf, matchesAny } from '../core/links.js';
 import { language, loadLanguage, resolveLanguage, t } from '../core/i18n.js';
 import type { AppState, Command, Config, Favorite, Result, Service } from '../core/model.js';
+import { networkKey } from '../core/network.js';
 import { allowsUnread, isQuiet } from '../core/notifications.js';
 import { mayUpdate } from '../core/offline.js';
 import { makePalette } from '../core/palettes.js';
@@ -66,6 +68,7 @@ export class Desk {
   readonly search: SearchPanel;
   #openAtLogin = readOpenAtLogin();
   #wasOnline = true;
+  #network = networkKey(os.networkInterfaces());
   #resting: string[] = [];
   /** Last change of what is on the screen. */
   #shownAt = 0;
@@ -181,7 +184,7 @@ export class Desk {
     this.offlineRules = new OfflineRules(window, this.offline, {
       rules: () => this.#config.offline,
       save: (offline) => this.#apply({ ...this.#config, offline }),
-      hasService: (id) => this.#service(id) !== undefined,
+      hasService: (id) => this.#service(id) !== undefined, isLocked: () => this.#locked,
     });
     this.#noteUse(window.webContents);
     window.on('focus', () => this.#used());
@@ -193,7 +196,7 @@ export class Desk {
     nativeTheme.on('updated', () => { this.#paintFrame(); for (const page of this.#allPages()) void page.applyDark(); });
     window.on('resize', () => this.#layout());
     powerMonitor.on('lock-screen', () => { if (this.#config.settings.lockAfter > 0) this.lock(); });
-    powerMonitor.on('resume', () => setTimeout(() => this.#retryAll(), AFTER_RESUME_MS));
+    powerMonitor.on('resume', () => setTimeout(() => this.#onOtherNetwork(), AFTER_RESUME_MS));
     for (const name of ['show', 'restore'] as const) window.on(name as 'show', () => this.sleeper.wakeWithWindow());
     this.energy.update();
     this.#timers = [
@@ -784,8 +787,11 @@ export class Desk {
 
   #checkNetwork(): void {
     const online = net.isOnline();
-    if (online && !this.#wasOnline) this.#retryAll();
+    const network = networkKey(os.networkInterfaces());
+    // A VPN that connects opens sites that were not there, and nothing else tells it.
+    if (online && (!this.#wasOnline || network !== this.#network)) this.#onOtherNetwork();
     this.#wasOnline = online;
+    this.#network = network;
   }
 
   /**
@@ -835,6 +841,13 @@ export class Desk {
 
   #applyNetwork(networkOff: boolean): void {
     this.#apply({ ...this.#config, settings: { ...this.#config.settings, networkOff } });
+  }
+
+  /** It may be another network, with somebody else in the middle: what is on the screen is checked at once, the rest when it is opened. */
+  #onOtherNetwork(): void {
+    this.#retryAll();
+    this.#certificates.forget();
+    for (const id of this.#views.keys()) if (this.isOnScreen(id)) void this.#certificates.visit(id);
   }
 
   #retryAll(): void {
@@ -962,6 +975,7 @@ export class Desk {
     // They were made with those sign-ins.
     await this.offline.empty();
     this.notices.list = [];
+    this.#downloads.forgetAll();
     this.logins.forgetAll();
     this.#pin.remove();
     // Signed out: there is nothing to look for in any of them.
@@ -1076,7 +1090,8 @@ export class Desk {
       detail: t('Its sign-in stays in the workspace. To delete it, sign out of the site first.'),
       buttons: [t('Remove'), t('Cancel')], defaultId: 1, cancelId: 1,
     });
-    if (response !== 0) return false;
+    // Locked in the meantime, by the time that passed.
+    if (response !== 0 || this.#locked) return false;
     this.#forget(service.id);
     this.#apply(removeService(this.#config, service.id));
     return true;
@@ -1117,6 +1132,7 @@ export class Desk {
     const own = this.#sessions.get(id);
     if (result.ok && own && before !== JSON.stringify(config.workspaces.find((item) => item.id === id)?.proxy)) {
       applyProxy(own, this.#proxy(id));
+      this.#certificates.forget(id);
       if (this.search.pages.some((page) => page.service.workspaceId === id)) this.search.close();
       // Pages must not go on with what they received the old way.
       for (const service of config.services.filter((item) => item.workspaceId === id)) {
@@ -1129,16 +1145,18 @@ export class Desk {
   async removeWorkspace(workspaceId: unknown): Promise<Result> {
     const workspace = this.#config.workspaces.find((item) => item.id === workspaceId);
     if (!workspace) return { ok: false, error: t('The workspace could not be read.') };
-    const { config, result } = removeWorkspace(this.#config, workspace.id);
-    if (!result.ok) return result;
-    const services = this.#config.services.filter((item) => item.workspaceId === workspace.id);
+    const { result: allowed } = removeWorkspace(this.#config, workspace.id);
+    if (!allowed.ok) return allowed;
+    const ownServices = (): Service[] => this.#config.services.filter((item) => item.workspaceId === workspace.id);
     const { response } = await dialog.showMessageBox(this.window, {
       type: 'warning', message: t('Delete {name}?', { name: workspace.name }),
-      detail: t('This removes {count} services and signs out of all of them on this computer. It cannot be undone.', { count: services.length }),
+      detail: t('This removes {count} services and signs out of all of them on this computer. It cannot be undone.', { count: ownServices().length }),
       buttons: [t('Delete'), t('Cancel')], defaultId: 1, cancelId: 1,
     });
-    if (response !== 0) return { ok: true };
-    for (const service of services) this.#forget(service.id);
+    if (response !== 0 || this.#locked) return { ok: true };
+    for (const service of ownServices()) this.#forget(service.id);
+    // Only now: something else may have changed while the question was open.
+    const { config, result } = removeWorkspace(this.#config, workspace.id);
     this.#apply(config);
     await this.#clearWorkspace(workspace.id);
     return result;
@@ -1212,6 +1230,7 @@ export class Desk {
   async importBackup(): Promise<Result> {
     const answer = await chooseBackup(this.window);
     if (!('config' in answer)) return answer;
+    if (this.#locked) return { ok: true };
     const { config } = answer;
     this.browser.close();
     this.search.close();

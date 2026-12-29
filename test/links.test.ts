@@ -1,9 +1,14 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { decideNavigation, matchesPattern, suggestPattern, unreadFromTitle } from '../src/core/links.js';
+import { decideNavigation, decidePopup, matchesPattern, suggestPattern, unreadFromTitle } from '../src/core/links.js';
 
 const claude = { keep: ['claude.ai/*'], auth: ['accounts.google.com/*'] };
+
 const home = 'https://claude.ai/new';
+
+const slack = { keep: ['*.slack.com/*'], auth: ['accounts.google.com/*'] };
+
+const page = 'https://app.slack.com/client';
 
 test('same site, different page stays', () => {
   assert.equal(decideNavigation('https://claude.ai/chat/8f2c?x=1#a', home, claude), 'stay');
@@ -59,4 +64,15 @@ test('unread count from the title', () => {
   assert.equal(unreadFromTitle('(3) WhatsApp'), 3);
   assert.equal(unreadFromTitle('(99+) Chat'), 99);
   assert.equal(unreadFromTitle('Report (2026)'), 0);
+});
+
+test('pop-ups: sign-ins get a window, own pages stay, others go to the browser', () => {
+  assert.equal(decidePopup('https://accounts.google.com/o', page, slack, 'foreground-tab'), 'window');
+  assert.equal(decidePopup('https://app.slack.com/huddle', page, slack, 'new-window'), 'window');
+  assert.equal(decidePopup('https://app.slack.com/archives', page, slack, 'foreground-tab'), 'here');
+  assert.equal(decidePopup('https://example.com/', page, slack, 'new-window'), 'external');
+  assert.equal(decidePopup('file:///etc/passwd', page, slack, 'new-window'), 'block');
+  // Many sign-ins open an empty window first and fill it afterwards.
+  assert.equal(decidePopup('about:blank', page, slack, 'new-window'), 'window');
+  assert.equal(decidePopup('', page, slack, 'new-window'), 'window');
 });

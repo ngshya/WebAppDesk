@@ -2,12 +2,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { parseConfig, updateService } from '../src/core/config.js';
-import { sampleConfig } from './sample.js';
+import { newIds, sampleConfig } from './sample.js';
 import type { Service } from '../src/core/model.js';
 import { readPower, savingFor, sleepTimes, type PowerState } from '../src/core/power.js';
 import { defaultSettings, parseSettings } from '../src/core/settings.js';
-
-const ids = () => { let next = 0; return () => `id-${++next}`; };
 
 test('power: two sources, and a missing level is not mistaken for a full battery', () => {
   assert.deepEqual(readPower('darwin', true, { charging: false, level: 0.43 }), { onBattery: true, level: 43 });
@@ -40,7 +38,7 @@ test('saving starts on battery, and the low level has a margin', () => {
 });
 
 test('sleep times: each case of the table can be chosen', () => {
-  const config = sampleConfig(ids());
+  const config = sampleConfig(newIds());
   const service = (name: string, change: Partial<Service> = {}): Service => ({ ...config.services.find((item) => item.name === name)!, ...change });
   const settings = {
     ...config.settings, sleepChatsAfter: 61, hibernateAfter: 62, checkEvery: 63,
@@ -68,7 +66,7 @@ test('sleep times: each case of the table can be chosen', () => {
 });
 
 test('until now some times were fixed: older files keep working as before', () => {
-  const old = JSON.parse(JSON.stringify(sampleConfig(ids())));
+  const old = JSON.parse(JSON.stringify(sampleConfig(newIds())));
   for (const key of ['sleepChatsAfter', 'restAfter']) delete old.settings[key];
   for (const key of ['sleepOthersAfter', 'lowSleepChatsAfter', 'lowSleepOthersAfter']) delete old.settings.power[key];
   for (const item of old.services) {
@@ -85,12 +83,12 @@ test('until now some times were fixed: older files keep working as before', () =
 });
 
 test('the choices are saved, and older files get the defaults', () => {
-  const old = JSON.parse(JSON.stringify(sampleConfig(ids())));
+  const old = JSON.parse(JSON.stringify(sampleConfig(newIds())));
   delete old.settings.power;
   for (const item of old.services) delete item.awakeOnBattery;
-  assert.deepEqual(parseConfig(old), sampleConfig(ids()));
+  assert.deepEqual(parseConfig(old), sampleConfig(newIds()));
   const read = parseSettings({ power: { mode: 'always', sleepChatsAfter: 10, checkEvery: 5, lowLevel: 99, lowCheckEvery: 240 } }).power;
   assert.deepEqual(read, { mode: 'always', sleepChatsAfter: 10, sleepOthersAfter: 5, checkEvery: 5, lowLevel: 20, lowSleepChatsAfter: 5, lowSleepOthersAfter: 5, lowCheckEvery: 240 });
-  const start = sampleConfig(ids());
+  const start = sampleConfig(newIds());
   assert.equal(updateService(start, start.services[0]!.id, { awakeOnBattery: true }).config.services[0]!.awakeOnBattery, true);
 });

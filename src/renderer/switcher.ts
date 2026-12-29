@@ -69,6 +69,8 @@ function draw(box: Box): void {
 function listen(box: Box, show: () => void): void {
   box.text.addEventListener('input', () => { box.choice = 0; show(); });
   box.text.addEventListener('keydown', (event) => {
+    // In Chinese or Japanese these keys choose the characters, which are not written yet.
+    if (event.isComposing) return;
     if (!['Enter', 'ArrowDown', 'ArrowUp'].includes(event.key)) return;
     // Also for Enter: once the panel is closed, the same key would press the
     // button that opened it.
@@ -128,7 +130,7 @@ export function closeHomeList(keepText = false): void {
 listen(homeBox, showHomeList);
 homeBox.text.addEventListener('click', showHomeList);
 homeBox.text.addEventListener('blur', () => closeHomeList(true));
-homeBox.text.addEventListener('keydown', (event) => { if (event.key === 'Escape') closeHomeList(); });
+homeBox.text.addEventListener('keydown', (event) => { if (event.key === 'Escape' && !event.isComposing) closeHomeList(); });
 // A press on the list must not take the cursor away: the list would close before the click.
 homeBox.list.addEventListener('mousedown', (event) => event.preventDefault());
 

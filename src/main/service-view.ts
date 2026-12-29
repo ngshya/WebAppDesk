@@ -3,7 +3,7 @@ import {
   BrowserWindow, dialog, nativeTheme, WebContentsView,
   type BaseWindow, type Session, type WebContents, type WebPreferences,
 } from 'electron';
-import { crashDelay, describeLoadError, retryDelay } from '../core/errors.js';
+import { crashDelay, describeLoadError, RETRIES, retryDelay } from '../core/errors.js';
 import { mark, t } from '../core/i18n.js';
 import { isComplete } from '../core/idle.js';
 import { decideNavigation, decidePopup, matchesAny } from '../core/links.js';
@@ -84,6 +84,8 @@ export class ServiceView {
   #isStuck = false;
   /** An error is shown, and a new try is waiting. */
   #isWaiting = false;
+  /** Tried enough without the network: only the user, or the network that comes back, opens it. */
+  #gaveUp = false;
 
   constructor(options: PageOptions) {
     this.#options = options;
@@ -153,11 +155,13 @@ export class ServiceView {
 
   /** Opens a page of the service. */
   open(url: string): void {
+    this.#tries = 0;
     this.#load(url);
   }
 
   /** Opens the preset address. */
   home(): void {
+    this.#tries = 0;
     this.#load(this.service.startUrl);
   }
 
@@ -169,7 +173,10 @@ export class ServiceView {
 
   /** The network is back: no need to wait for the next try. */
   retryNow(): void {
-    if (this.#isWaiting) this.#load(this.status.url, true);
+    if (!this.#isWaiting && !this.#gaveUp) return;
+    // Something has changed: it deserves all its tries again.
+    this.#tries = 0;
+    this.#load(this.status.url, true);
   }
 
   /** Closes the page and its windows, and frees their memory. */
@@ -270,7 +277,7 @@ export class ServiceView {
 
   #stopRetry(): void {
     clearTimeout(this.#retryTimer);
-    this.#isWaiting = false;
+    this.#isWaiting = this.#gaveUp = false;
   }
 
   /** @returns Whether a new try will be made. */
@@ -388,8 +395,11 @@ export class ServiceView {
       const error = isMainFrame ? describeLoadError(code, name) : null;
       if (!error) return;
       const again = this.#retryLater(retryDelay(code, this.#tries));
+      // It would have been tried again, if it had not been done enough.
+      this.#gaveUp = !again && retryDelay(code, 0) !== null;
       this.#tries += 1;
-      this.#update({ error: again ? `${error} ${t(BY_ITSELF)}` : error, loading: false, url });
+      const next = again ? t(BY_ITSELF) : this.#gaveUp ? t('The app has already tried again {count} times: now try by hand.', { count: RETRIES }) : '';
+      this.#update({ error: `${error} ${next}`.trim(), loading: false, url });
       this.#options.onNavigate();
     });
     contents.on('render-process-gone', () => {

@@ -19,3 +19,9 @@ export function sampleConfig(newId: () => string): Config {
   if (!result.ok) throw new Error(result.error);
   return config;
 }
+
+/** Gives id-1, id-2 and so on, where the app gives random ones. */
+export function newIds(): () => string {
+  let next = 0;
+  return () => `id-${++next}`;
+}
