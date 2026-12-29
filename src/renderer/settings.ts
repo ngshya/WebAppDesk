@@ -375,6 +375,8 @@ export function drawSettings(desk: DeskApi, getState: () => AppState): void {
   }
 
   alert.textContent = '';
+  // A name and a number: there is nothing to translate.
+  find('#version').textContent = `WebAppDesk ${state.version}`;
   find('#settings-tabs').replaceChildren(...TABS.map((name) => {
     const tab = button(t(name), () => { open = name; return redraw(); });
     tab.setAttribute('role', 'tab');

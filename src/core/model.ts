@@ -267,6 +267,8 @@ export interface LoginRequest { id: number; host: string; isProxy: boolean }
 /** What the interface receives every time something changes. */
 export interface AppState {
   platform: string;
+  /** Number of this version of the app. */
+  version: string;
   /** The language in use. */
   language: Language;
   config: Config;

@@ -648,3 +648,12 @@ test('while a question of the app is open, what happens elsewhere is kept, and t
   const { config } = await until(state, (value) => value.config.workspaces.length === 1, 'removed');
   assert.deepEqual(config.services.map((item) => item.name), ['Changed meanwhile', 'Broken certificate']);
 });
+
+test('the settings tell the version of the app, on every tab', async () => {
+  const { version } = JSON.parse(readFileSync('package.json', 'utf8')) as { version: string };
+  await ui.getByRole('button', { name: 'Settings', exact: true }).click();
+  assert.equal(await ui.locator('#version').textContent(), `WebAppDesk ${version}`);
+  await ui.getByRole('tab', { name: 'Privacy' }).click();
+  assert.ok(await ui.getByText(`WebAppDesk ${version}`).isVisible());
+  if (process.env.WAD_SHOT) await ui.screenshot({ path: process.env.WAD_SHOT });
+});

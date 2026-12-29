@@ -252,7 +252,7 @@ export class Desk {
       };
     }
     const base: AppState = {
-      platform: process.platform, language: language(),
+      platform: process.platform, version: app.getVersion(), language: language(),
       config: this.#config, status,
       privacy: this.#privacy, heldBack: this.notices.heldBack, locked: this.#locked, hasPin: this.#pin.exists,
       touchId: process.platform === 'darwin' && systemPreferences.canPromptTouchID(),
