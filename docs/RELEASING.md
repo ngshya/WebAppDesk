@@ -35,6 +35,9 @@ When it has ended and is red, read it before the merge.
 then runs it again by itself, up to three times: wait while it goes on. It never
 repeats a check that really ran and failed.
 
+"CodeQL" is green also with new alerts of low or medium severity. Open it and read
+how many there are before the merge.
+
 Merge it with **"Create a merge commit"**. With "Squash" or "Rebase", `main` and
 `develop` would no longer share their history, and the next pull request would
 be full of false conflicts.
@@ -75,6 +78,7 @@ To do once, by hand:
 
 1. Settings, General: make `develop` the default branch, and leave only "Allow merge commits".
 2. Settings, Rules: for `main`, require a pull request and the checks "Ready for main", "Linux", "macOS" and "Windows", and forbid force pushes.
+3. Settings, Rules: for `develop`, only "Restrict deletions" and "Block force pushes". CodeQL, as GitHub sets it up, looks at `main` and at the protected branches. Do not require its results here: they come after the push.
 
 ## What it costs
 
