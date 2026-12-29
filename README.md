@@ -16,12 +16,16 @@ sections of a site can be saved for reading offline.
 
 ### Many accounts, one window
 
+![The Home page of WebAppDesk, with what is still to read and the favorites](docs/images/home.png)
+
 - **Separate workspaces.** Each has its own cookies and sign-ins, so two accounts of the same service, such as work and personal, are open together.
 - **29 services ready to add**, among them WhatsApp, Telegram, Slack, Microsoft Teams, Discord, Gmail, Outlook, Google Calendar, Notion, GitHub, Claude, ChatGPT, Gemini, Antigravity and Copilot. Any other site can be added with its address.
 - **Split view**: two web apps side by side, with a line to drag.
 - **Quick switch** with Cmd+K or Ctrl+K, favorites, and a Home page with what is still to read.
 
 ### One question, two assistants
+
+![The same question answered by two AI assistants side by side in WebAppDesk](docs/images/ask.png)
 
 - **Ask** sends the same question to two AI assistants side by side, such as Claude and ChatGPT, each in a new chat. You choose which two, or only one, and whether the app also presses Enter.
 - The answers open in pages of their own with your sign-ins, and "Close search" puts everything back as it was. The terms of some sites do not allow a program to write for you: decide if you want it.
@@ -50,13 +54,17 @@ sections of a site can be saved for reading offline.
 
 ### Private by design
 
+![WebAppDesk warns that the certificate of a page comes from an authority added to the computer](docs/images/certificate.png)
+
 - Settings, sign-ins and offline copies stay on your computer. The app has no account, no advertising and no tracking of its own.
 - **Privacy mode** hides everything with one shortcut. A PIN, or the fingerprint on a Mac, locks the app.
 - **Cut the network** with one click: every page closes and every connection of the app stops, until you turn it back on. The offline copies can still be read.
-- Every site runs in a sandbox, and asks before it uses microphone, camera or screen.
+- Every site runs in a sandbox, and asks before it uses microphone, camera or screen. What you allow for microphone and camera can be taken back in the settings.
 - One click shows who issued the HTTPS certificate of a page: this reveals a proxy that reads the traffic.
 
 ### Made to be yours
+
+![The palettes in the settings of WebAppDesk, with the dark theme](docs/images/colors.png)
 
 - Light, dark and black, 13 palettes or your own colors, and a bar on the left, on the right or on top.
 - English, German, Spanish, French, Italian and Simplified Chinese.
