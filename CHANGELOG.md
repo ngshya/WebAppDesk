@@ -5,6 +5,8 @@ What changes for who uses the app. Versions are numbered as in
 
 ## [Unreleased]
 
+## [0.18.0] - 2026-12-29
+
 ### Added
 - The version of the app and its date are written in small at the bottom of the settings.
 
