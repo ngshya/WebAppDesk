@@ -64,7 +64,7 @@ macOS and Windows are to be checked by hand.
 | Offline | Wait between two pages chosen by the user, from none to 15 seconds, and from 1 to 64 pages read at the same time | Tested with a local site; the length of the wait only as a rule |
 | Offline | Number of copies and space chosen by the user, all deleted with one button | Tested; the limit of the space only as a rule |
 | Look | English, German, Spanish, French, Italian and Simplified Chinese: that of the computer, or one chosen in the settings | Tested; the translations are still to be read by native speakers |
-| Look | Version of the app, in small at the bottom of the settings | Tested |
+| Look | Version of the app and its date, in small at the bottom of the settings | Tested |
 | Look | Toolbar in the bar of the window, with empty space on the left to move it | Tested on Linux, except moving the window with the mouse; on macOS and Windows, only by hand |
 | Look | Sound, mute and sleep shown as icons, also in the narrow bar | Tested |
 | Look | Light, dark and black; sites follow; dark colors forced on a service | Tested |

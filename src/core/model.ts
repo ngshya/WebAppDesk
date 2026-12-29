@@ -269,6 +269,8 @@ export interface AppState {
   platform: string;
   /** Number of this version of the app. */
   version: string;
+  /** Its date as `YYYY-MM-DD`, or null when it is not known. */
+  released: string | null;
   /** The language in use. */
   language: Language;
   config: Config;

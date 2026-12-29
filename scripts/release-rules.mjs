@@ -27,6 +27,9 @@ function readSection(changelog, version) {
 /** @returns The notes of a version, or null when it is not in the changelog. */
 export const changelogSection = (changelog, version) => readSection(changelog, version)?.text ?? null;
 
+/** @returns The date of a version as `YYYY-MM-DD`, or null when the changelog has none. */
+export const releaseDate = (changelog, version) => / - (\d{4}-\d{2}-\d{2})$/.exec(readSection(changelog, version)?.title ?? '')?.[1] ?? null;
+
 /** @returns What is missing before this version can be released. Empty is good. */
 export function checkRelease({ version, tags, changelog }) {
   if (!numbers(version)) return [`"${version}" is not a version number like 1.2.3.`];
@@ -35,7 +38,7 @@ export function checkRelease({ version, tags, changelog }) {
   if (newest && compareVersions(version, newest) <= 0) problems.push(`The version must be higher than ${newest}, the last one released. Now it is ${version}.`);
   const section = readSection(changelog, version);
   if (!section) problems.push(`CHANGELOG.md has no section "## [${version}] - YYYY-MM-DD".`);
-  else if (!/ - \d{4}-\d{2}-\d{2}$/.test(section.title)) problems.push(`The section of ${version} in CHANGELOG.md needs its date: "## [${version}] - YYYY-MM-DD".`);
+  else if (!releaseDate(changelog, version)) problems.push(`The section of ${version} in CHANGELOG.md needs its date: "## [${version}] - YYYY-MM-DD".`);
   else if (!section.text) problems.push(`The section of ${version} in CHANGELOG.md is empty.`);
   return problems;
 }

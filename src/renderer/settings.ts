@@ -375,8 +375,9 @@ export function drawSettings(desk: DeskApi, getState: () => AppState): void {
   }
 
   alert.textContent = '';
-  // A name and a number: there is nothing to translate.
-  find('#version').textContent = `WebAppDesk ${state.version}`;
+  // A name, a number and a date: there is nothing to translate. The day is the same in every time zone.
+  const date = state.released && new Date(state.released).toLocaleDateString(locale(), { dateStyle: 'long', timeZone: 'UTC' });
+  find('#version').textContent = [`WebAppDesk ${state.version}`, date].filter(Boolean).join(' · ');
   find('#settings-tabs').replaceChildren(...TABS.map((name) => {
     const tab = button(t(name), () => { open = name; return redraw(); });
     tab.setAttribute('role', 'tab');

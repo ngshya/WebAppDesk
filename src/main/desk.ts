@@ -1,5 +1,6 @@
 /** Connects configuration, pages and interface. The only owner of the state. */
 import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import os from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -54,6 +55,16 @@ const START_MS = 5_000;
 /** The network needs a moment after the computer wakes up. */
 const AFTER_RESUME_MS = 3_000;
 const PAGE_PRELOAD = join(dirname(fileURLToPath(import.meta.url)), 'page-preload.cjs');
+
+/** Date of this version, written by the build. The app works also without it. */
+const RELEASED = ((): string | null => {
+  try {
+    const { date } = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'release.json'), 'utf8')) as { date: unknown };
+    return typeof date === 'string' ? date : null;
+  } catch {
+    return null;
+  }
+})();
 
 /** Unread count sent by a site: only a sensible number is believed. */
 const readCount = (value: unknown): number =>
@@ -252,7 +263,7 @@ export class Desk {
       };
     }
     const base: AppState = {
-      platform: process.platform, version: app.getVersion(), language: language(),
+      platform: process.platform, version: app.getVersion(), released: RELEASED, language: language(),
       config: this.#config, status,
       privacy: this.#privacy, heldBack: this.notices.heldBack, locked: this.#locked, hasPin: this.#pin.exists,
       touchId: process.platform === 'darwin' && systemPreferences.canPromptTouchID(),
