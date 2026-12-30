@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { defaultSettings } from '../../src/core/settings.js';
-import { answerDialogs, app, call, clock, inPage, notifyFrom, open, pause, power, setTitle, site, state, tile, ui, until, urls } from './support.js';
+import { answerDialogs, app, call, clock, inPage, login, notifyFrom, open, pause, power, setTitle, site, state, tile, ui, until, urls } from './support.js';
 
 test('hibernation: the page goes away, its last view stays, and it comes back where it was', async () => {
   await open('Site personal');
@@ -239,6 +239,46 @@ test('music goes on: a service that plays sound is never put to sleep', { timeou
   await clock.skip(4);
   await call('hibernateOthers');
   assert.equal((await state()).status.sp?.hibernated, true, 'asked by the user, and silent');
+});
+
+test('a service with a window open does not sleep, and starts to wait when the window closes', { timeout: 60_000 }, async () => {
+  await open('Site personal');
+  await call('updateService', 'sp', { hibernateAfter: 5, homeAfter: 5 });
+  await inPage(site, `window.open('${login}/compose', 'x', 'width=400,height=400'); 1`);
+  const written = () => inPage(`${login}/compose`, `document.querySelector('textarea')?.value`).catch(() => null);
+  await until(() => inPage(`${login}/compose`, 'document.readyState').catch(() => null), (value) => value === 'complete', 'window');
+  await inPage(`${login}/compose`, `document.body.innerHTML = '<textarea>half a message</textarea>'; 1`);
+  await open('Broken certificate');
+  await call('updateSettings', { memoryLimit: 512, graceAfter: 5 });
+  // By time, for the memory, and with "Hibernate all the others".
+  await clock.skip(30);
+  await clock.ring(30);
+  await clock.ring(90);
+  await call('hibernateOthers');
+  await pause(2_000);
+  assert.equal((await state()).status.sp?.opened, true, 'its window is in use');
+  assert.equal(await written(), 'half a message', 'the window is still there, with its text');
+  assert.equal((await call<{ kind: string }>('forecast', 'sp')).kind, 'busy');
+  // The wait starts when the window closes, not when the page was left.
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((item) => item.webContents.getURL().endsWith('/compose'))!.close());
+  await until(urls, (list) => !list.some((url) => url.endsWith('/compose')), 'closed');
+  await call('updateSettings', { memoryLimit: 0 });
+  await clock.ring(30);
+  await pause(1_000);
+  assert.equal((await state()).status.sp?.opened, true, 'just closed');
+  await clock.skip(6);
+  await clock.ring(30);
+  await until(state, (value) => value.status.sp?.hibernated === true, 'asleep');
+});
+
+test('"Hibernate all the others" leaves a service that is in a window of its own', async () => {
+  await open('Site personal');
+  await call('detach', 'sp');
+  await open('Site work');
+  await open('Broken certificate');
+  await call('hibernateOthers');
+  const { status } = await state();
+  assert.deepEqual([status.sw?.hibernated, status.sp?.opened, status.sp?.detached], [true, true, true]);
 });
 
 test('outside its hours a workspace is silent and sleeps, then what must stay awake comes back', { timeout: 150_000 }, async () => {

@@ -178,7 +178,7 @@ export function drawSettings(desk: DeskApi, getState: () => AppState): void {
       table,
       power.mode !== 'never' && power.lowLevel > 0 && level === null && onBattery && make('p', 'hint', t('This computer does not say its charge, so the part for low battery cannot start.')),
       row(t('Outside the hours of a workspace, its services sleep after'), choice(t('Outside the hours of a workspace, its services sleep after'), minutes(settings.restAfter, t('The same as in the table')), String(settings.restAfter), (value) => save({ restAfter: Number(value) }))),
-      make('p', 'hint', t('What is on the screen, calls, sound and unsent text are never interrupted. A single service can have its own times: right-click it, then Edit.')),
+      make('p', 'hint', t('What is on the screen or in a window, calls, sound and unsent text are never interrupted. A single service can have its own times: right-click it, then Edit.')),
       isCostly && make('p', 'hint', t('Below 15 minutes, looking for messages can use more energy than leaving the service open.')),
 
       make('h3', '', t('Memory limit')),

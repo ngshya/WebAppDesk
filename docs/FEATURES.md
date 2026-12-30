@@ -48,7 +48,7 @@ macOS and Windows are to be checked by hand.
 | Notifications | Unread count from the icon number or the title | Tested; on Telegram only with a count made by hand |
 | Privacy | Privacy mode from the bar, the menu, the system bar and a global shortcut | Button tested, the others not |
 | Privacy | PIN, lock after a time without use, fingerprint on macOS | PIN tested, timer and fingerprint not |
-| Windows | Service in its own window, copy of a page in a new window | First one tested |
+| Windows | Service in its own window, copy of a page in a new window; a service with a window open does not go to sleep by itself | Tested, but not the copy |
 | Daily use | Quick switch, find in page, downloads, zoom, right-click menu | First three tested |
 | Daily use | Spell check | Not tested |
 | Daily use | Backup and restore | Tested |

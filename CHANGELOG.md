@@ -8,6 +8,9 @@ What changes for who uses the app. Versions are numbered as in
 ### Changed
 - "Always awake" now means always: these services stay open also with low battery. They sleep only outside the hours of their workspace, if you gave it some. While it is on, "Hibernate after" of that service cannot be chosen, because it would not count.
 
+### Fixed
+- A service no longer goes to sleep while a window that it opened is still there, for example one where you are writing a message: the window was closed with it, and the text was lost. The wait starts when the window closes. "Hibernate all the others" leaves these services, and those moved to a window of their own.
+
 ## [0.18.1] - 2026-12-30
 
 ### Security

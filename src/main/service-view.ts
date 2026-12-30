@@ -114,6 +114,11 @@ export class ServiceView {
     return this.#allContents().some((item) => item.isCurrentlyAudible());
   }
 
+  /** It opened a window that is still there: closing the page would close it too, with what is written in it. */
+  get hasWindows(): boolean {
+    return this.#popups.size > 0;
+  }
+
   /** The page and the windows that it opened. */
   #allContents(): WebContents[] {
     return [this.contents, ...[...this.#popups].map((popup) => popup.webContents)].filter((item) => !item.isDestroyed());
@@ -465,7 +470,11 @@ export class ServiceView {
   /** Follows a window that belongs to the service. */
   #adopt(child: BrowserWindow): void {
     this.#popups.add(child);
-    child.on('closed', () => this.#popups.delete(child));
+    child.on('closed', () => {
+      this.#popups.delete(child);
+      // It was in use until now: the wait before sleeping starts here.
+      this.lastUse = Date.now();
+    });
     // These windows have no address bar: the title always starts with the
     // site, so a fake sign-in page cannot hide where it comes from.
     child.on('page-title-updated', (event, title) => {

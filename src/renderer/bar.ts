@@ -27,7 +27,7 @@ function forecastText(next: Forecast): string {
     case 'sleep': return next.minutes === 1 ? t('Goes to sleep in about a minute') : t('Goes to sleep in {count} minutes', { count: next.minutes });
     case 'check': return next.minutes === 1 ? t('Looks for news in about a minute') : t('Looks for news in {count} minutes', { count: next.minutes });
     case 'used': return t('In use: it does not go to sleep');
-    case 'busy': return t('It does not go to sleep now: it is loading, plays sound or has unsent text');
+    case 'busy': return t('It does not go to sleep now: it is loading, plays sound, or has unsent text or an open window');
     case 'awake': return t('It never goes to sleep by itself');
     case 'unchecked': return t('It does not look for news while it sleeps');
     case 'closed': return t('It does not look for news now: it is outside its hours');
