@@ -38,3 +38,12 @@ export function askTargets(config: Pick<Config, 'services' | 'settings'>): Servi
   const targets = chosen.flatMap((item) => item ?? free.shift() ?? []);
   return targets.filter((item, index) => targets.indexOf(item) === index);
 }
+
+/**
+ * Writes a text as a constant inside code that runs in a page.
+ *
+ * JSON alone is right for our use. Without the signs that can end a script or a
+ * line, the text stays only a text wherever that code is put one day.
+ */
+export const asCode = (text: string): string =>
+  JSON.stringify(text).replace(/[<>/\u2028\u2029]/g, (sign) => `\\u${sign.charCodeAt(0).toString(16).padStart(4, '0')}`);

@@ -5,6 +5,11 @@ What changes for who uses the app. Versions are numbered as in
 
 ## [Unreleased]
 
+## [0.18.1] - 2026-12-30
+
+### Security
+- The question that you ask to two assistants is handled more strictly when the app checks that it reached the page. Nothing could be misused before: it is a precaution, and nothing changes in use.
+
 ## [0.18.0] - 2026-12-29
 
 ### Added

@@ -6,6 +6,7 @@
  * for example a sign-in, a warning or a check that asks whether you are human,
  * it stops and leaves the page to the user.
  */
+import { asCode } from '../core/ask.js';
 import { matchesAny } from '../core/links.js';
 import type { ServiceView } from './service-view.js';
 
@@ -56,11 +57,11 @@ const PREPARE = `(() => { ${LOOK}
  * question empties the box at once.
  */
 const listen = (question: string): string => `(() => { ${LOOK}
-  const isThere = !hasWindow && box?.contains(document.activeElement) && text === ${JSON.stringify(question)};
+  const isThere = !hasWindow && box?.contains(document.activeElement) && text === ${asCode(question)};
   if (!isThere) return false;
   globalThis.returnArrived = null;
   globalThis.addEventListener('keydown', (event) => {
-    globalThis.returnArrived = box.contains(event.target) || (() => { ${LOOK} return Boolean(box?.contains(event.target)) && text === ${JSON.stringify(question)}; })();
+    globalThis.returnArrived = box.contains(event.target) || (() => { ${LOOK} return Boolean(box?.contains(event.target)) && text === ${asCode(question)}; })();
   }, { capture: true, once: true });
   return true;
 })()`;
