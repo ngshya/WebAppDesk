@@ -9,6 +9,8 @@ test('hibernation: the page goes away, its last view stays, and it comes back wh
   await inPage(site, `location.href = '/deep'`);
   await until(urls, (list) => list.includes(`${site}/deep`), 'inner page');
   await until(state, (value) => value.status.sp?.loading === false, 'loaded');
+  // Loaded is not yet drawn: until then there is nothing to take a picture of.
+  await inPage(`${site}/deep`, 'new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(1))))');
   await call('hibernate', 'sp');
   await ui.getByRole('heading', { name: 'Site personal is hibernated' }).waitFor();
   assert.ok(!(await urls()).some((url) => url.startsWith(site)), 'the page is closed');
