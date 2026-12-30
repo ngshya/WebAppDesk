@@ -211,11 +211,13 @@ export class Sleeper {
    */
   async openOwed(): Promise<void> {
     for (const id of new Set([...this.#owed, ...this.#toStart])) {
-      if (this.checking || this.host.isNetworkOff() || this.host.energy.saving === 'low' || this.host.window.isDestroyed()) return;
+      if (this.checking || this.host.isNetworkOff() || this.host.window.isDestroyed()) return;
       const service = this.#service(id);
       if (!service?.awakeOnBattery || this.host.views.has(id)) this.#owed.delete(id);
       // Opened by the user, or already checked.
       if (!service || this.host.views.has(id) || this.asleep.get(id)?.at !== 0) this.#toStart.delete(id);
+      // With little charge only those always awake: the others wait for the charger.
+      if (this.host.energy.saving === 'low' && !this.#owed.has(id)) continue;
       const isStart = this.#toStart.has(id);
       if (!service || (!this.#owed.has(id) && !isStart)) continue;
       if (this.host.resting().includes(service.workspaceId)) continue;

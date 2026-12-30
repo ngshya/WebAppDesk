@@ -60,9 +60,10 @@ test('sleep times: each case of the table can be chosen', () => {
   assert.equal(times({ ...claude, hibernateAfter: 90 }, 'saving', { sleepOthersAfter: 0 }).hibernateAfter, 90);
   assert.equal(times({ ...slack, hibernateAfter: 0 }, 'normal').hibernateAfter, 0);
   assert.equal(times({ ...slack, checkEvery: 120 }, 'saving').checkEvery, 120);
-  // Always awake, until the charge is low.
+  // Always awake means always, whatever the charge and its own time.
   const awake = { ...slack, awakeOnBattery: true };
-  assert.deepEqual([times(awake, 'normal'), times(awake, 'saving'), times(awake, 'low')].map((item) => item.hibernateAfter), [0, 0, 21]);
+  assert.deepEqual([times(awake, 'normal'), times(awake, 'saving'), times(awake, 'low')].map((item) => item.hibernateAfter), [0, 0, 0]);
+  assert.equal(times({ ...awake, hibernateAfter: 30 }, 'low').hibernateAfter, 0);
 });
 
 test('until now some times were fixed: older files keep working as before', () => {

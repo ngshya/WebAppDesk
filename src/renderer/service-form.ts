@@ -53,12 +53,15 @@ export function openServiceForm(service: Service | null): void {
     fill('scheduleId', [['', t('Always')], ...state.config.settings.schedules.map((item): [string, string] => [item.id, item.name])], service.scheduleId ?? '');
     fill('hibernateAfter', [['', t('As in the settings')], ...minutes(service.hibernateAfter ?? 0, t('Never'))], service.hibernateAfter === null ? '' : String(service.hibernateAfter));
     fill('checkEvery', [['', t('As in the settings')], ...minutes(service.checkEvery ?? 0, t('Never'))], service.checkEvery === null ? '' : String(service.checkEvery));
+    field('hibernateAfter').disabled = service.awakeOnBattery;
     field('icon').value = service.icon;
     fill('homeAfter', minutes(service.homeAfter, t('Never')), String(service.homeAfter));
   }
   openDialog('#service-dialog');
 }
 
+// Always awake wins over the time: with both to choose, one would seem to deny the other.
+field('awakeOnBattery').addEventListener('change', () => { field('hibernateAfter').disabled = field('awakeOnBattery').checked; });
 // Without messages there is nothing to look for.
 field('messages').addEventListener('change', () => { field('checkEvery').value = field('messages').checked ? '' : '0'; });
 field('icon').addEventListener('change', () => {

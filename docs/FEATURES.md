@@ -9,7 +9,7 @@ macOS and Windows are to be checked by hand.
 | Services | Chosen from a list, several at once and for more than one workspace; other sites with an "Advanced" part | Tested |
 | Services | The same site several times in a workspace, with one sign-in | Tested |
 | Services | Split view: two side by side, on the side chosen from the menu, with a line to drag | Tested |
-| Services | "Always awake" also after a restart | Tested |
+| Services | "Always awake" also after a restart and with low battery | Tested with a simulated battery |
 | Services | After a restart, those used before open once by themselves, one at a time, then sleep; above the memory limit they are only checked | Tested |
 | Services | New try by itself without network, four times, or after a crash; then by hand, or when the network is back | Tested; wake-up of the computer to be checked by hand |
 | Workspaces | Hours: outside them, silent and asleep | Tested |
@@ -37,7 +37,7 @@ macOS and Windows are to be checked by hand.
 | Resources | Time left before a service sleeps or looks for news, and its memory, in the label under the pointer | Tested, with a simulated battery |
 | Resources | Memory limit of 1.5 GB: one service at a time sleeps, chats last, never those just used | Rule tested, seen working with seven real sites |
 | Resources | Fast wake-up: files and compiled code on disk, start when the pointer rests on a service | Tested; times measured with real sites, without signing in |
-| Energy | Energy saver on battery, times and lowest charge chosen by the user, favorites always awake | Tested with a simulated battery; to be checked on a laptop |
+| Energy | Energy saver on battery, times and lowest charge chosen by the user; what is "Always awake" ignores them | Tested with a simulated battery; to be checked on a laptop |
 | Notifications | On or off per service, hours per weekday | Tested |
 | Notifications | Filter by words, for all services or one | Tested |
 | Notifications | List with the reason of each decision | Tested |

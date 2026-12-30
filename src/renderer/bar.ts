@@ -212,7 +212,7 @@ export function drawBar(): void {
   const energy = find('#energy');
   energy.hidden = power.saving === 'normal';
   find('span', energy).textContent = power.level === null ? '' : `${power.level}%`;
-  energy.title = power.saving === 'low' ? t('Energy saver: low battery, everything sleeps') : t('Energy saver is on');
+  energy.title = power.saving === 'low' ? t('Energy saver: low battery, only what is always awake stays open') : t('Energy saver is on');
   energy.setAttribute('aria-label', energy.title);
   find('#memory').textContent = state.memory ? size(state.memory.totalKb) : '';
 }

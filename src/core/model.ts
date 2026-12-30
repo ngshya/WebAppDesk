@@ -61,7 +61,7 @@ export interface Service {
   forceDark: boolean;
   /** Picture of the site, the initials, or an image of the user. */
   icon: 'site' | 'initials' | 'own';
-  /** Never put to sleep to save memory or, until the charge is low, energy. */
+  /** "Always awake": never put to sleep to save memory or energy, also with little charge. */
   awakeOnBattery: boolean;
   /** Opened at least once: only then is it worth checking while it sleeps. */
   used: boolean;
@@ -94,7 +94,7 @@ export interface PowerSettings {
   sleepChatsAfter: number;
   sleepOthersAfter: number;
   checkEvery: number;
-  /** Charge, in percent, below which everything sleeps. */
+  /** Charge, in percent, below which all sleep but those always awake. */
   lowLevel: number;
   lowSleepChatsAfter: number;
   lowSleepOthersAfter: number;

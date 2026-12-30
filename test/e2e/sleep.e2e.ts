@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { defaultSettings } from '../../src/core/settings.js';
-import { app, call, clock, inPage, notifyFrom, open, pause, power, setTitle, site, state, tile, ui, until, urls } from './support.js';
+import { answerDialogs, app, call, clock, inPage, notifyFrom, open, pause, power, setTitle, site, state, tile, ui, until, urls } from './support.js';
 
 test('hibernation: the page goes away, its last view stays, and it comes back where it was', async () => {
   await open('Site personal');
@@ -126,7 +126,7 @@ test('a service gets ready when the pointer rests on it, and sleeps again withou
   assert.equal(await count(), before + 1);
 });
 
-test('energy saver: on battery chats sleep, favorites stay, low battery stops all', { timeout: 90_000 }, async () => {
+test('energy saver: with low battery the others sleep, what is always awake stays', { timeout: 90_000 }, async () => {
   await open('Site work');
   await open('Site personal');
   await power(true, 0.6);
@@ -160,8 +160,30 @@ test('energy saver: on battery chats sleep, favorites stay, low battery stops al
   assert.equal((await state()).status.sw?.opened, true, 'favorite awake');
   await power(true, 0.15);
   assert.equal((await state()).power.saving, 'low');
+  await clock.skip(20);
   await clock.ring(30);
-  await until(state, (value) => value.status.sw?.hibernated === true, 'everything sleeps');
+  await pause(1_000);
+  assert.equal((await state()).status.sw?.opened, true, 'always awake, also with low battery');
+  // Closed by the app for another reason, it opens again without waiting for the charger.
+  await answerDialogs(0);
+  await call('setNetworkOff', true);
+  await until(state, (value) => value.status.sw?.opened === false, 'closed with the network');
+  await call('setNetworkOff', false);
+  await until(state, (value) => value.status.sw?.opened === true, 'open again');
+  // In its form the time to sleep cannot be chosen, because it would not count.
+  await app.evaluate(({ BrowserWindow }) => { for (const window of BrowserWindow.getAllWindows()) window.webContents.send('command', { name: 'edit', serviceId: 'sw' }); });
+  const time = ui.locator('#service-form [name=hibernateAfter]');
+  const awake = ui.locator('#service-form [name=awakeOnBattery]');
+  await awake.waitFor();
+  assert.equal(await time.isDisabled(), true);
+  // Without that choice it sleeps as the others.
+  await awake.uncheck();
+  assert.equal(await time.isDisabled(), false);
+  await ui.locator('#service-save').click();
+  await until(state, (value) => value.config.services.find((item) => item.id === 'sw')?.awakeOnBattery === false, 'saved');
+  await clock.skip(20);
+  await clock.ring(30);
+  await until(state, (value) => value.status.sw?.hibernated === true, 'the others sleep');
   assert.equal((await state()).status.sp?.opened, true, 'the service on the screen stays');
   await power(false, 0.16);
   assert.equal((await state()).power.saving, 'normal');

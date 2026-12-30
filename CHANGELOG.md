@@ -5,6 +5,9 @@ What changes for who uses the app. Versions are numbered as in
 
 ## [Unreleased]
 
+### Changed
+- "Always awake" now means always: these services stay open also with low battery. They sleep only outside the hours of their workspace, if you gave it some. While it is on, "Hibernate after" of that service cannot be chosen, because it would not count.
+
 ## [0.18.1] - 2026-12-30
 
 ### Security

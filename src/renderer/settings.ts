@@ -189,7 +189,7 @@ export function drawSettings(desk: DeskApi, getState: () => AppState): void {
       memoryLimit > 0 && make('p', 'hint', t('Above the memory limit, the services used least go to sleep before their time, one at a time and chats last. After writing in a service the wait is twice as long.')),
 
       candidates.length > 0 && make('h3', '', t('Always awake')),
-      candidates.length > 0 && make('p', 'hint', t('For the messages that you want at once. These services ignore the table and the memory limit, and sleep only with low battery or outside the hours of their workspace.')),
+      candidates.length > 0 && make('p', 'hint', t('For the messages that you want at once. These services ignore the table, the battery and the memory limit, and sleep only outside the hours of their workspace.')),
       candidates.length > 0 && make('div', 'pair', ...candidates.map((service) =>
         check(service.name, service.awakeOnBattery, (awakeOnBattery) => report(desk.updateService(service.id, { awakeOnBattery }), false)))),
     ];
