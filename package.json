@@ -1,7 +1,7 @@
 {
   "name": "webappdesk",
   "productName": "WebAppDesk",
-  "version": "0.18.1",
+  "version": "0.18.2",
   "description": "One desktop window for your web apps, grouped in isolated workspaces.",
   "author": "Shuyi Yang",
   "license": "SEE LICENSE IN LICENSE.md",

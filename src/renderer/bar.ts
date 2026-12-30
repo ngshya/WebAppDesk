@@ -27,7 +27,7 @@ function forecastText(next: Forecast): string {
     case 'sleep': return next.minutes === 1 ? t('Goes to sleep in about a minute') : t('Goes to sleep in {count} minutes', { count: next.minutes });
     case 'check': return next.minutes === 1 ? t('Looks for news in about a minute') : t('Looks for news in {count} minutes', { count: next.minutes });
     case 'used': return t('In use: it does not go to sleep');
-    case 'busy': return t('It does not go to sleep now: it is loading, plays sound or has unsent text');
+    case 'busy': return t('It does not go to sleep now: it is loading, plays sound, or has unsent text or an open window');
     case 'awake': return t('It never goes to sleep by itself');
     case 'unchecked': return t('It does not look for news while it sleeps');
     case 'closed': return t('It does not look for news now: it is outside its hours');
@@ -212,7 +212,7 @@ export function drawBar(): void {
   const energy = find('#energy');
   energy.hidden = power.saving === 'normal';
   find('span', energy).textContent = power.level === null ? '' : `${power.level}%`;
-  energy.title = power.saving === 'low' ? t('Energy saver: low battery, everything sleeps') : t('Energy saver is on');
+  energy.title = power.saving === 'low' ? t('Energy saver: low battery, only what is always awake stays open') : t('Energy saver is on');
   energy.setAttribute('aria-label', energy.title);
   find('#memory').textContent = state.memory ? size(state.memory.totalKb) : '';
 }

@@ -178,7 +178,7 @@ export function drawSettings(desk: DeskApi, getState: () => AppState): void {
       table,
       power.mode !== 'never' && power.lowLevel > 0 && level === null && onBattery && make('p', 'hint', t('This computer does not say its charge, so the part for low battery cannot start.')),
       row(t('Outside the hours of a workspace, its services sleep after'), choice(t('Outside the hours of a workspace, its services sleep after'), minutes(settings.restAfter, t('The same as in the table')), String(settings.restAfter), (value) => save({ restAfter: Number(value) }))),
-      make('p', 'hint', t('What is on the screen, calls, sound and unsent text are never interrupted. A single service can have its own times: right-click it, then Edit.')),
+      make('p', 'hint', t('What is on the screen or in a window, calls, sound and unsent text are never interrupted. A single service can have its own times: right-click it, then Edit.')),
       isCostly && make('p', 'hint', t('Below 15 minutes, looking for messages can use more energy than leaving the service open.')),
 
       make('h3', '', t('Memory limit')),
@@ -189,7 +189,7 @@ export function drawSettings(desk: DeskApi, getState: () => AppState): void {
       memoryLimit > 0 && make('p', 'hint', t('Above the memory limit, the services used least go to sleep before their time, one at a time and chats last. After writing in a service the wait is twice as long.')),
 
       candidates.length > 0 && make('h3', '', t('Always awake')),
-      candidates.length > 0 && make('p', 'hint', t('For the messages that you want at once. These services ignore the table and the memory limit, and sleep only with low battery or outside the hours of their workspace.')),
+      candidates.length > 0 && make('p', 'hint', t('For the messages that you want at once. These services ignore the table, the battery and the memory limit, and sleep only outside the hours of their workspace.')),
       candidates.length > 0 && make('div', 'pair', ...candidates.map((service) =>
         check(service.name, service.awakeOnBattery, (awakeOnBattery) => report(desk.updateService(service.id, { awakeOnBattery }), false)))),
     ];

@@ -150,17 +150,17 @@ export class Sleeper {
     if (page.service.awakeOnBattery) this.#owed.add(serviceId);
   }
 
-  /** Puts to sleep all but the open one, those with sound and those with unsent text. */
+  /** Puts to sleep all but those on the screen or in a window, those with sound and those with unsent text. */
   async hibernateOthers(): Promise<void> {
     for (const [id, page] of [...this.host.views]) {
-      const mayStill = (): boolean => !this.host.isOnScreen(id) && !page.isPlaying;
+      const mayStill = (): boolean => !this.host.isOnScreen(id) && !this.host.isApart(id) && !page.isPlaying && !page.hasWindows;
       if (mayStill() && !await page.hasUnsentText()) await this.hibernate(id, false, mayStill);
     }
   }
 
-  /** A call, some sound, or a page still loading. */
+  /** A call, some sound, a window of the page, or a page still loading. */
   #isBusy(page: ServiceView): boolean {
-    return page.isPlaying || page.status.waking || page.status.loading;
+    return page.isPlaying || page.hasWindows || page.status.waking || page.status.loading;
   }
 
   /** What decides whether an open service sleeps or goes back to its start page. */
@@ -211,11 +211,13 @@ export class Sleeper {
    */
   async openOwed(): Promise<void> {
     for (const id of new Set([...this.#owed, ...this.#toStart])) {
-      if (this.checking || this.host.isNetworkOff() || this.host.energy.saving === 'low' || this.host.window.isDestroyed()) return;
+      if (this.checking || this.host.isNetworkOff() || this.host.window.isDestroyed()) return;
       const service = this.#service(id);
       if (!service?.awakeOnBattery || this.host.views.has(id)) this.#owed.delete(id);
       // Opened by the user, or already checked.
       if (!service || this.host.views.has(id) || this.asleep.get(id)?.at !== 0) this.#toStart.delete(id);
+      // With little charge only those always awake: the others wait for the charger.
+      if (this.host.energy.saving === 'low' && !this.#owed.has(id)) continue;
       const isStart = this.#toStart.has(id);
       if (!service || (!this.#owed.has(id) && !isStart)) continue;
       if (this.host.resting().includes(service.workspaceId)) continue;

@@ -7,7 +7,7 @@ export interface PowerState {
   level: number | null;
 }
 
-/** `low` is saving with little charge left: then everything sleeps. */
+/** `low` is saving with little charge left: then all sleep but those always awake. */
 export type Saving = 'normal' | 'saving' | 'low';
 
 /** Points above the limit needed to leave `low`, so that it does not swing. */
@@ -52,8 +52,8 @@ export function sleepTimes(service: Service, settings: Settings, saving: Saving)
   }[saving] as [number, number, number];
   const sleep = service.messages ? chats : others;
   const { hibernateAfter: ownSleep, checkEvery: ownNews } = service;
-  // Awake by choice, as long as there is enough charge.
-  const isAwake = service.awakeOnBattery && saving !== 'low';
+  // Awake by choice, whatever the charge.
+  const isAwake = service.awakeOnBattery;
   if (saving === 'normal') return { hibernateAfter: isAwake ? 0 : ownSleep ?? sleep, checkEvery: ownNews ?? news };
   return {
     // While saving, a choice made for one service can only save more.
