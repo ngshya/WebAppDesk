@@ -72,7 +72,10 @@ export function drawSettings(desk: DeskApi, getState: () => AppState): void {
       ...state.config.workspaces.map(workspaceBox),
       newWorkspace(),
     ],
-    Notifications: () => [make('h3', '', t('Hours')),
+    Notifications: () => [
+      check(t('Show who writes, but not the message'), settings.hideMessages, (hideMessages) => save({ hideMessages })),
+      make('p', 'hint', t('Notifications then have the title given by the site, almost always the name of the person or of the group, and the service. If a site writes part of the message in the title, that part stays. The list of the bell keeps the whole text.')),
+      make('h3', '', t('Hours')),
       make('p', 'hint', t('Give a name to your hours here, then choose them in each service, or in a whole workspace. An end before the start passes midnight. The same time twice means all day.')),
       ...settings.schedules.map(scheduleBox),
       button(t('Add hours'), () => save({ schedules: [...settings.schedules, { id: crypto.randomUUID(), name: t('New hours'), days: days().map((_, day) => ({ on: day < 5, from: '09:00', to: '18:00' })) }] }, true)),

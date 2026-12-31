@@ -64,7 +64,7 @@ export class Notices {
     const id = this.lastId;
     void this.#display({
       title: decision.hideText ? 'WebAppDesk' : `${decision.highlight ? '★ ' : ''}${title || service.name}`,
-      body: decision.hideText ? t('New notification from {name}', { name: service.name }) : body,
+      body: decision.hideText || decision.hideBody ? t('New notification from {name}', { name: service.name }) : body,
       silent: decision.silent || silent,
     }, () => { if (this.hooks.open(service.id)) onOpen(); }).then((shown) => {
       if (shown) return;

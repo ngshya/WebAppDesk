@@ -377,6 +377,8 @@ const words: Dictionary = {
   'Start when I log in to the computer': 'Avvia quando accedo al computer',
   'Mute all services': 'Disattiva l\'audio di tutti i servizi',
   'Ask where to save each download': 'Chiedi dove salvare ogni download',
+  'Show who writes, but not the message': 'Mostra chi scrive, ma non il messaggio',
+  'Notifications then have the title given by the site, almost always the name of the person or of the group, and the service. If a site writes part of the message in the title, that part stays. The list of the bell keeps the whole text.': 'Le notifiche hanno allora il titolo dato dal sito, quasi sempre il nome della persona o del gruppo, e il servizio. Se un sito scrive parte del messaggio nel titolo, quella parte resta. L\'elenco della campanella conserva il testo intero.',
   'Theme': 'Tema',
   'Light': 'Chiaro',
   'Dark': 'Scuro',

@@ -5,6 +5,9 @@ What changes for who uses the app. Versions are numbered as in
 
 ## [Unreleased]
 
+### Added
+- Settings, Notifications: "Show who writes, but not the message". A notification then has only its title, almost always the person or the group, and the name of the service. The list of the bell keeps the whole text, and the filter still reads it.
+
 ## [0.18.3] - 2026-12-31
 
 ### Fixed

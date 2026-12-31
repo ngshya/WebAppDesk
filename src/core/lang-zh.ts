@@ -377,6 +377,8 @@ const words: Dictionary = {
   'Start when I log in to the computer': '登录电脑时启动',
   'Mute all services': '将所有服务静音',
   'Ask where to save each download': '每次下载都询问保存位置',
+  'Show who writes, but not the message': '显示发送者，但不显示消息内容',
+  'Notifications then have the title given by the site, almost always the name of the person or of the group, and the service. If a site writes part of the message in the title, that part stays. The list of the bell keeps the whole text.': '通知只显示网站给出的标题（几乎总是联系人或群组的名称）和服务名称。如果网站把部分消息写在标题里，这部分仍会显示。铃铛列表保留完整内容。',
   'Theme': '主题',
   'Light': '浅色',
   'Dark': '深色',
