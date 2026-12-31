@@ -113,6 +113,8 @@ export interface Settings {
   addressBar: boolean;
   /** Keep running, with notifications, after the window is closed. */
   keepRunning: boolean;
+  /** Without it the window comes back by opening the app again. */
+  trayIcon: boolean;
   /** Shortcut for Privacy mode that works in every app. */
   globalShortcut: boolean;
   muted: boolean;

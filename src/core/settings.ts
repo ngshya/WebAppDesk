@@ -16,6 +16,7 @@ export function defaultSettings(): Settings {
     bar: { position: 'left', size: 236 },
     addressBar: true,
     keepRunning: true,
+    trayIcon: true,
     globalShortcut: true,
     muted: false,
     // An example ready to be assigned. No service uses it by default.
@@ -89,6 +90,7 @@ export function parseSettings(value: unknown): Settings {
     // Up to 0.9.2 it was `showAddress`, off unless a button was pressed: that is not a choice to keep.
     addressBar: readBoolean(value.addressBar, base.addressBar),
     keepRunning: readBoolean(value.keepRunning, base.keepRunning),
+    trayIcon: readBoolean(value.trayIcon, base.trayIcon),
     globalShortcut: readBoolean(value.globalShortcut, base.globalShortcut),
     muted: readBoolean(value.muted, base.muted),
     // An empty list is a choice of the user; only a missing one gets the example.

@@ -54,6 +54,8 @@ export function drawSettings(desk: DeskApi, getState: () => AppState): void {
         async (value) => save({ bar: { ...(await desk.getState()).config.settings.bar, position: value as Settings['bar']['position'] } }))),
       check(t('Show the address of the page and its buttons, in the bar of the window'), settings.addressBar, (addressBar) => save({ addressBar })),
       check(t('Keep running when the window is closed, to receive notifications'), settings.keepRunning, (keepRunning) => save({ keepRunning })),
+      check(t('Show the icon in the system bar'), settings.trayIcon, (trayIcon) => save({ trayIcon })),
+      make('p', 'hint', t('Without the icon the app works in the same way. To see the window again, open WebAppDesk as you do to start it.')),
       state.openAtLogin !== null && check(t('Start when I log in to the computer'), state.openAtLogin, (on) => report(desk.setOpenAtLogin(on))),
       check(t('Mute all services'), settings.muted, (muted) => save({ muted })),
       check(t('Ask where to save each download'), settings.askDownload, (askDownload) => save({ askDownload })),
