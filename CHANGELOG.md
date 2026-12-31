@@ -5,6 +5,9 @@ What changes for who uses the app. Versions are numbered as in
 
 ## [Unreleased]
 
+### Fixed
+- Notifications of new messages that never arrived from Telegram, and from other sites that first ask which notifications are already there: the app left them without an answer, and they waited forever.
+
 ## [0.18.2] - 2026-12-30
 
 ### Changed

@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { defaultSettings } from '../../src/core/settings.js';
-import { app, call, inPage, notifyFrom, open, site, state, tile, ui, until } from './support.js';
+import { app, call, inPage, notifyFrom, open, pause, site, state, tile, ui, until } from './support.js';
 
 test('notifications: shown, filtered, outside the hours, held back', async () => {
   // Only the personal page is needed: with one page `inPage` cannot be mistaken.
@@ -55,8 +55,17 @@ test('background workers obey the same rules, and are written in the list', asyn
     });
   })()`;
   const last = async () => { const item = (await state()).notifications[0]; return [item?.title, item?.reason]; };
-  await inPage(site, ask);
+  // One takes the place of another with the same tag, and a closed one is no longer there.
+  assert.equal(await Promise.race([inPage(site, ask), pause(5_000)]), ' | chat2,other3 | chat2 | ', 'the worker is not left waiting');
   await until(last, ([title, reason]) => title === 'from worker' && reason === 'shown', 'shown');
+  const fromPage = `(async () => {
+    const own = await navigator.serviceWorker.ready;
+    await own.showNotification('from page', { tag: 'x', data: 5 });
+    const list = await own.getNotifications();
+    list[0].close();
+    return [list.length, list[0].title, list[0].tag, list[0].data, (await own.getNotifications()).length].join();
+  })()`;
+  assert.equal(await Promise.race([inPage(site, fromPage), pause(5_000)]), '1,from page,x,5,0');
   await call('setPrivacy', true);
   await inPage(site, ask);
   await until(last, ([title, reason]) => title === 'from worker' && reason === 'privacy', 'held back');
