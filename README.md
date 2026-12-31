@@ -50,6 +50,7 @@ sections of a site can be saved for reading offline.
 
 - Hours for each service or workspace, do not disturb, and filters by words.
 - A list that says why each notification was shown or held back.
+- If you want, only who writes and from which service, not the message.
 - A dot on the icon in the system bar when something is unread.
 
 ### Private by design

@@ -84,7 +84,7 @@ test('notification order: privacy, service, filter, hours', () => {
   assert.equal(decide({ body: 'ciao' }).reason, 'filter');
   assert.equal(decide({ body: 'budget' }).show, true);
   assert.equal(decide({ body: 'budget', now: at('22:00') }).reason, 'hours');
-  assert.deepEqual(decide({ body: 'urgente', now: at('22:00') }), { show: true, silent: false, highlight: true, hideText: false, reason: 'shown' });
+  assert.deepEqual(decide({ body: 'urgente', now: at('22:00') }), { show: true, silent: false, highlight: true, hideText: false, hideBody: false, reason: 'shown' });
 });
 
 test('filter: silence instead of hide, unread text passes, other services untouched', () => {
@@ -92,6 +92,17 @@ test('filter: silence instead of hide, unread text passes, other services untouc
   assert.equal(decideNotification(facts({ settings: quiet })).silent, true);
   assert.equal(decideNotification(facts({ settings: quiet, title: '', body: ' ' })).silent, false);
   assert.equal(decideNotification(facts({ settings: quiet, service: { id: 'other', notify: true, scheduleId: null, muted: false } })).silent, false);
+});
+
+test('only who writes: the text is hidden, and still decides what is shown', () => {
+  const quiet = settings((value) => {
+    value.hideMessages = true;
+    value.filter = { enabled: true, otherwise: 'hide', rules: [rule('urgent', { action: 'highlight' })] };
+  });
+  const urgent = decideNotification(facts({ body: 'urgent', settings: quiet }));
+  assert.deepEqual([urgent.show, urgent.highlight, urgent.hideBody, urgent.hideText], [true, true, true, false]);
+  assert.equal(decideNotification(facts({ settings: quiet })).reason, 'filter');
+  assert.equal(decideNotification(facts()).hideBody, false, 'not by default');
 });
 
 test('locked hides the text, muted removes the sound', () => {
@@ -106,6 +117,7 @@ test('a notification that the app cannot read is shown only when there was nothi
   const refused: Record<string, Partial<NotificationFacts>> = {
     'privacy hides its text': { privacy: true },
     locked: { locked: true },
+    'only who writes': { settings: settings((value) => { value.hideMessages = true; }) },
     'do not disturb': { settings: settings((value) => { value.quietUntil = 0; }) },
     'a filter would have to read it': { settings: settings((value) => { value.filter.enabled = true; }) },
     'off for the service': { service: { ...service, notify: false } },

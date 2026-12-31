@@ -48,6 +48,7 @@ macOS and Windows are to be checked by hand.
 | Notifications | Unread count from the icon number or the title | Tested; on Telegram only with a count made by hand |
 | Notifications | A site can ask which of its notifications are still there, replace them and close them, as Telegram does before each one | Tested with a local site; with the real Telegram not |
 | Notifications | Sites always hear that notifications are allowed, whatever the app then holds back | Tested; not inside frames, where the browser answers |
+| Notifications | Only who writes and the service, without the text of the message | Tested with a local site; what each real site writes in the title not |
 | Privacy | Privacy mode from the bar, the menu, the system bar and a global shortcut | Button tested, the others not |
 | Privacy | PIN, lock after a time without use, fingerprint on macOS | PIN tested, timer and fingerprint not |
 | Windows | Service in its own window, copy of a page in a new window; a service with a window open does not go to sleep by itself | Tested, but not the copy |

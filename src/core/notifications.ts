@@ -22,6 +22,8 @@ export interface NotificationDecision {
   highlight: boolean;
   /** Show only which service it is, not who writes or what. */
   hideText: boolean;
+  /** Show the title, that is almost always who writes, but not the text. */
+  hideBody: boolean;
   reason: NotificationReason;
 }
 
@@ -35,7 +37,7 @@ export const isQuiet = ({ quietUntil }: Settings, now: number): boolean => quiet
 export function decideNotification(facts: NotificationFacts): NotificationDecision {
   const { service, settings, locked } = facts;
   const drop = (reason: NotificationReason): NotificationDecision =>
-    ({ show: false, silent: true, highlight: false, hideText: false, reason });
+    ({ show: false, silent: true, highlight: false, hideText: false, hideBody: false, reason });
   if (facts.privacy) return drop('privacy');
   if (isQuiet(settings, facts.now.getTime())) return drop('quiet');
   if (!service.notify) return drop('service');
@@ -57,7 +59,7 @@ export function decideNotification(facts: NotificationFacts): NotificationDecisi
     anytime = matches.some((rule) => rule.anytime);
   }
   if (!anytime && !insideHours(facts)) return drop('hours');
-  return { show: true, silent, highlight, hideText: locked, reason: 'shown' };
+  return { show: true, silent, highlight, hideText: locked, hideBody: settings.hideMessages, reason: 'shown' };
 }
 
 /**
@@ -67,7 +69,7 @@ export function decideNotification(facts: NotificationFacts): NotificationDecisi
  * page. They are allowed only when nothing had to be checked or hidden.
  */
 export function allowsUnread(facts: Omit<NotificationFacts, 'title' | 'body'>): boolean {
-  if (facts.privacy || facts.locked || isQuiet(facts.settings, facts.now.getTime()) || facts.settings.filter.enabled || !facts.service.notify) return false;
+  if (facts.privacy || facts.locked || isQuiet(facts.settings, facts.now.getTime()) || facts.settings.filter.enabled || facts.settings.hideMessages || !facts.service.notify) return false;
   return !facts.settings.muted && !facts.service.muted && insideHours({ ...facts, title: '', body: '' });
 }
 

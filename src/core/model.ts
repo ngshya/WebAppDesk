@@ -139,6 +139,8 @@ export interface Settings {
   /** Minutes in which a service just used is left alone, whatever the memory. */
   graceAfter: number;
   askDownload: boolean;
+  /** Notifications say which service and who, not what. */
+  hideMessages: boolean;
   /** The two services that get a question written on Home. Null is found by the app. */
   ask: { left: string | null; right: string | null; send: boolean };
   /** What is on the screen when the app starts. */

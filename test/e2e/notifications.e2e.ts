@@ -189,3 +189,19 @@ test('a click on a notification of a background worker reaches the page', async 
   })()`;
   assert.match(String(await Promise.race([inPage(site, clicked), pause(5_000)])), /^open [123]$/);
 });
+
+test('only who writes: the system gets the title and the service, the list keeps the text', async () => {
+  await open('Site work');
+  await app.evaluate(({ Notification }) => {
+    Notification.isSupported = () => true;
+    const given: string[] = [];
+    Object.assign(globalThis, { given });
+    Notification.prototype.show = function show() { given.push(`${this.title}: ${this.body}`); setTimeout(() => this.emit('show', {})); };
+  });
+  const given = () => app.evaluate(() => (globalThis as unknown as { given: string[] }).given);
+  await notifyFrom('Anna', 'first');
+  await call('updateSettings', { hideMessages: true });
+  assert.equal(await notifyFrom('Anna', 'secret'), 'shown');
+  assert.deepEqual(await given(), ['Anna: first', 'Anna: New notification from Site work']);
+  assert.equal((await state()).notifications[0]?.body, 'secret');
+});
