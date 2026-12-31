@@ -70,6 +70,14 @@ function install(app: Bridge): void {
   app.onClick((id) => recent.get(id)?.dispatchEvent(new Event('click', { cancelable: true })));
   Object.defineProperty(PageNotification, 'name', { value: 'Notification' });
   Object.defineProperty(window, 'Notification', { value: PageNotification, configurable: true, writable: true });
+  // The browser says "denied" while a rule of the app holds notifications back. A site that
+  // hears it turns its own off, also for later. Here they always reach the app, which decides.
+  const query = navigator.permissions.query.bind(navigator.permissions);
+  navigator.permissions.query = async (wanted) => {
+    const status = await query(wanted);
+    if (['notifications', 'push'].includes(wanted.name)) Object.defineProperty(status, 'state', { value: 'granted' });
+    return status;
+  };
   // Telegram and others give their unread count only here, not in the title.
   for (const [name, value] of Object.entries({
     setAppBadge: async (count?: number) => app.badge(count ?? 1),
@@ -77,7 +85,19 @@ function install(app: Bridge): void {
   })) Object.defineProperty(navigator, name, { value, configurable: true, writable: true });
   // Some sites show notifications through their background worker.
   if (typeof ServiceWorkerRegistration === 'function') {
-    ServiceWorkerRegistration.prototype.showNotification = async (title, options) => { new PageNotification(title, options); };
+    PushManager.prototype.permissionState = async () => 'granted';
+    /** As in `worker-preload`: neither closed nor replaced. The page and the worker do not see each other's. */
+    const present = new Set<PageNotification>();
+    ServiceWorkerRegistration.prototype.showNotification = async (title, options) => {
+      const shown = new PageNotification(title, options);
+      if (shown.tag) for (const item of present) if (item.tag === shown.tag) present.delete(item);
+      present.add(shown);
+      if (present.size > 100) present.delete(present.values().next().value!);
+      shown.addEventListener('close', () => present.delete(shown));
+    };
+    // The one of Electron never answers, and leaves the site waiting.
+    ServiceWorkerRegistration.prototype.getNotifications = async (filter = {}) =>
+      [...present].filter((item) => !filter.tag || item.tag === filter.tag) as unknown as Notification[];
   }
 }
 

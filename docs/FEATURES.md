@@ -41,11 +41,13 @@ macOS and Windows are to be checked by hand.
 | Notifications | On or off per service, hours per weekday | Tested |
 | Notifications | Filter by words, for all services or one | Tested |
 | Notifications | List with the reason of each decision | Tested |
-| Notifications | A click opens the service and the chat | Not tested |
+| Notifications | A click opens the service and the chat | Tested with a local site and a simulated click. Not the chat, when the notification came from a background worker that the browser has stopped since |
 | Notifications | Test button, and a warning when the system refuses them | Tested with a simulated refusal; to be checked on a Mac |
 | Notifications | Do not disturb, with a duration | Tested |
 | Notifications | A dot on the icon in the system bar when something is unread, with the count under the pointer | What the icon is asked to show is tested; not seen on a real Mac or Windows |
 | Notifications | Unread count from the icon number or the title | Tested; on Telegram only with a count made by hand |
+| Notifications | A site can ask which of its notifications are still there, replace them and close them, as Telegram does before each one | Tested with a local site; with the real Telegram not |
+| Notifications | Sites always hear that notifications are allowed, whatever the app then holds back | Tested; not inside frames, where the browser answers |
 | Privacy | Privacy mode from the bar, the menu, the system bar and a global shortcut | Button tested, the others not |
 | Privacy | PIN, lock after a time without use, fingerprint on macOS | PIN tested, timer and fingerprint not |
 | Windows | Service in its own window, copy of a page in a new window; a service with a window open does not go to sleep by itself | Tested, but not the copy |

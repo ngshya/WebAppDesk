@@ -49,8 +49,23 @@ export const page: RequestListener = (request, response) => {
   }
   if (request.url === '/worker.js') {
     response.setHeader('content-type', 'text/javascript');
-    return void response.end(`onmessage = (event) => registration.showNotification('from worker')
-      .then(() => event.source.postMessage('shown'), () => event.source.postMessage('refused'));`);
+    // Like Telegram: it asks which ones are there before it shows another, and closes those already read.
+    return void response.end(`const allowed = async () => [Notification.permission, (await navigator.permissions.query({ name: 'notifications' })).state].join();
+    onnotificationclick = (event) => event.waitUntil((async () => {
+      const [page] = await clients.matchAll({ type: 'window', includeUncontrolled: true });
+      // Many sites tell the page which chat to open only after this.
+      (await page.focus()).postMessage('open ' + event.notification.data.id);
+    })());
+    onmessage = async (event) => {
+      if (event.data === 'allowed') return event.source.postMessage(await allowed());
+      const tags = async (filter) => (await registration.getNotifications(filter)).map((item) => item.tag + item.data.id).join();
+      const before = await tags();
+      for (const id of [1, 2]) await registration.showNotification('from worker', { tag: 'chat', data: { id } });
+      await registration.showNotification('from worker', { tag: 'other', data: { id: 3 } });
+      const [all, one] = [await tags(), await tags({ tag: 'chat' })];
+      for (const item of await registration.getNotifications()) item.close();
+      event.source.postMessage([before, all, one, await tags()].join(' | '));
+    };`);
   }
   response.setHeader('content-type', 'text/html');
   // Like WhatsApp: loaded for the browser, but for a while it shows only its own loading screen.
