@@ -154,3 +154,38 @@ test('the bell shows what is unread', async () => {
   await inPage(site, 'navigator.clearAppBadge()');
   assert.equal(await ui.locator('dialog[open]').count(), 0);
 });
+
+test('a site is never told that its notifications are blocked, whatever holds them back', async () => {
+  await open('Site work');
+  const asked = `(async () => {
+    const own = await navigator.serviceWorker.register('/worker.js').then(() => navigator.serviceWorker.ready);
+    const worker = new Promise((done) => { navigator.serviceWorker.onmessage = (event) => done(event.data); });
+    own.active.postMessage('allowed');
+    const { state } = await navigator.permissions.query({ name: 'notifications' });
+    return [Notification.permission, state, await own.pushManager.permissionState({ userVisibleOnly: true }), await worker].join();
+  })()`;
+  const allowed = 'granted,granted,granted,granted,granted';
+  assert.equal(await inPage(site, asked), allowed);
+  // It would turn them off in its own settings, and they would stay off afterwards.
+  await call('updateSettings', { quietUntil: 0 });
+  assert.equal(await inPage(site, asked), allowed);
+  assert.equal(await notifyFrom('Anna', 'hello'), 'quiet', 'still held back by the app');
+  // The other permissions keep the answer of the browser.
+  assert.equal(await inPage(site, `navigator.permissions.query({ name: 'geolocation' }).then((item) => item.state)`), 'denied');
+});
+
+test('a click on a notification of a background worker reaches the page', async () => {
+  await open('Site work');
+  await app.evaluate(({ Notification }) => {
+    Notification.isSupported = () => true;
+    Notification.prototype.show = function show() { setTimeout(() => { this.emit('show', {}); this.emit('click', {}); }, 200); };
+  });
+  const clicked = `(async () => {
+    const own = await navigator.serviceWorker.register('/worker.js').then(() => navigator.serviceWorker.ready);
+    return new Promise((done) => {
+      navigator.serviceWorker.onmessage = (event) => { if (String(event.data).startsWith('open')) done(event.data); };
+      own.active.postMessage('go');
+    });
+  })()`;
+  assert.match(String(await Promise.race([inPage(site, clicked), pause(5_000)])), /^open [123]$/);
+});

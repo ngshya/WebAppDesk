@@ -70,6 +70,14 @@ function install(app: Bridge): void {
   app.onClick((id) => recent.get(id)?.dispatchEvent(new Event('click', { cancelable: true })));
   Object.defineProperty(PageNotification, 'name', { value: 'Notification' });
   Object.defineProperty(window, 'Notification', { value: PageNotification, configurable: true, writable: true });
+  // The browser says "denied" while a rule of the app holds notifications back. A site that
+  // hears it turns its own off, also for later. Here they always reach the app, which decides.
+  const query = navigator.permissions.query.bind(navigator.permissions);
+  navigator.permissions.query = async (wanted) => {
+    const status = await query(wanted);
+    if (['notifications', 'push'].includes(wanted.name)) Object.defineProperty(status, 'state', { value: 'granted' });
+    return status;
+  };
   // Telegram and others give their unread count only here, not in the title.
   for (const [name, value] of Object.entries({
     setAppBadge: async (count?: number) => app.badge(count ?? 1),
@@ -77,6 +85,7 @@ function install(app: Bridge): void {
   })) Object.defineProperty(navigator, name, { value, configurable: true, writable: true });
   // Some sites show notifications through their background worker.
   if (typeof ServiceWorkerRegistration === 'function') {
+    PushManager.prototype.permissionState = async () => 'granted';
     /** As in `worker-preload`: neither closed nor replaced. The page and the worker do not see each other's. */
     const present = new Set<PageNotification>();
     ServiceWorkerRegistration.prototype.showNotification = async (title, options) => {

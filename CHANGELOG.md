@@ -7,6 +7,8 @@ What changes for who uses the app. Versions are numbered as in
 
 ### Fixed
 - Notifications of new messages that never arrived from Telegram, and from other sites that first ask which notifications are already there: the app left them without an answer, and they waited forever.
+- Sites could believe that you had blocked their notifications while Do not disturb, Privacy mode, the filter, the hours or "sound off" were active, and turn them off in their own settings. Now they always hear that notifications are allowed, and only the app decides what you see. If a site had already turned them off, turn them on again in its settings once.
+- A click on a notification sent by the background part of a site opened the service, but often not the chat.
 
 ## [0.18.2] - 2026-12-30
 
