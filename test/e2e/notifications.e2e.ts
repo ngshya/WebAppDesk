@@ -142,6 +142,43 @@ test('the icon in the system bar tells when something is unread, but not in Priv
   await shows('WebAppDesk, 5 unread', dotted);
 });
 
+test('the icon in the system bar can be hidden, and the app keeps running', async () => {
+  await app.evaluate(({ dialog, Tray }) => {
+    const seen = { menu: null as Electron.Menu | null, gone: 0, answer: 1, asked: 0 };
+    Object.assign(globalThis, { seen });
+    const { setContextMenu, destroy } = Tray.prototype;
+    Tray.prototype.setContextMenu = function set(menu) { seen.menu = menu; setContextMenu.call(this, menu); };
+    Tray.prototype.destroy = function gone() { seen.gone += 1; seen.menu = null; destroy.call(this); };
+    dialog.showMessageBox = async () => { seen.asked += 1; return { response: seen.answer, checkboxChecked: false }; };
+  });
+  type Seen = { menu: Electron.Menu | null; gone: number; answer: number; asked: number };
+  const seen = () => app.evaluate(() => { const { menu, gone, asked } = (globalThis as unknown as { seen: Seen }).seen; return { hasMenu: menu !== null, gone, asked }; });
+  const hide = (answer: number) => app.evaluate((_electron, response) => {
+    const now = (globalThis as unknown as { seen: Seen }).seen;
+    now.answer = response;
+    now.menu!.items.find((item) => item.label === 'Hide this icon')!.click();
+  }, answer);
+  const isShown = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.isVisible());
+  await call('updateSettings', { muted: true });
+  await hide(1);
+  await until(seen, ({ asked }) => asked === 1, 'asked');
+  assert.equal((await state()).config.settings.trayIcon, true, 'after a no it stays');
+  await hide(0);
+  await until(seen, ({ gone }) => gone === 1, 'gone');
+  assert.equal((await state()).config.settings.trayIcon, false);
+
+  // Closed, the window is only out of sight, and the pages go on.
+  await open('Site work');
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.close());
+  await until(isShown, (value) => !value, 'closed');
+  assert.equal(await notifyFrom('Anna', 'hello'), 'shown');
+  // As when the app is opened a second time.
+  await app.evaluate(({ app: own }) => own.emit('second-instance', {}, []));
+  await until(isShown, (value) => value, 'open again');
+  await call('updateSettings', { trayIcon: true });
+  await until(seen, ({ hasMenu }) => hasMenu, 'the icon is back');
+});
+
 test('the bell shows what is unread', async () => {
   await call('hibernate', 'sw');
   await open('Site personal');

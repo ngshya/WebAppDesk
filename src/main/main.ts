@@ -4,15 +4,16 @@ import { statSync, writeFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { dirname, extname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { app, BrowserWindow, dialog, globalShortcut, ipcMain, Menu, nativeImage, protocol, session, Tray, type IpcMainInvokeEvent } from 'electron';
+import { app, BrowserWindow, dialog, globalShortcut, ipcMain, Menu, protocol, session, type IpcMainInvokeEvent } from 'electron';
 import { DEFAULT_WINDOW, MIN_WINDOW, TITLE_BAR_HEIGHT } from '../core/layout.js';
 import { loadLanguage, resolveLanguage, t } from '../core/i18n.js';
 import type { DeskActions } from '../core/model.js';
 import { loadConfig } from '../core/store.js';
 import { resolveUiFile, UI_PAGE, UI_SCHEME } from '../core/ui-files.js';
 import { Desk } from './desk.js';
-import { buildFavoriteMenu, buildOfflineMenu, buildMenu, buildQuietMenu, buildServiceMenu, buildTrayMenu, buildWorkspaceMenu } from './menu.js';
+import { buildFavoriteMenu, buildOfflineMenu, buildMenu, buildQuietMenu, buildServiceMenu, buildWorkspaceMenu } from './menu.js';
 import { isCamera } from './offline-camera.js';
+import { TrayIcon } from './tray.js';
 import { introduceToWindows } from './windows-identity.js';
 
 /** Folder with the compiled `main`, `core` and `renderer`. */
@@ -140,24 +141,6 @@ function connectBridge(desk: Desk, window: BrowserWindow): void {
   });
 }
 
-/** Picture for the system bar, with a dot when something is unread. */
-function trayImage(hasUnread: boolean): Electron.NativeImage {
-  // On macOS a name that ends in "Template" follows the color of the bar, so the dot has that color too.
-  const suffix = process.platform === 'darwin' ? 'Template' : '';
-  return nativeImage.createFromPath(join(ASSETS, `tray${hasUnread ? 'Unread' : ''}${suffix}.png`));
-}
-
-/** Icon in the system bar. Some Linux desktops do not have one. */
-function createTray(desk: Desk): Tray | null {
-  try {
-    const tray = new Tray(trayImage(false));
-    tray.on('double-click', () => desk.show());
-    return tray;
-  } catch {
-    return null;
-  }
-}
-
 async function createWindow(): Promise<Desk> {
   const configPath = join(app.getPath('userData'), 'config.json');
   const config = loadConfig(configPath, randomUUID);
@@ -189,20 +172,11 @@ async function createWindow(): Promise<Desk> {
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
 
   connectBridge(desk, window);
-  const tray = createTray(desk);
-  let unread = 0;
-  const describeTray = (): void => tray?.setToolTip(desk.privacy ? t('WebAppDesk, Privacy mode is on') : unread > 0 ? t('WebAppDesk, {count} unread', { count: unread }) : 'WebAppDesk');
-  desk.onUnread = (count) => {
-    if (count === unread) return;
-    // Only when it changes: this arrives many times in a second.
-    if ((count > 0) !== (unread > 0)) tray?.setImage(trayImage(count > 0));
-    unread = count;
-    describeTray();
-  };
+  const tray = new TrayIcon(desk);
+  desk.onUnread = (count) => tray.setUnread(count);
   const refreshMenus = (): void => {
     Menu.setApplicationMenu(buildMenu(desk));
-    tray?.setContextMenu(buildTrayMenu(desk));
-    describeTray();
+    tray.update();
     // Registering fails quietly when another app already uses the shortcut.
     const wanted = desk.settings.globalShortcut;
     if (wanted && !globalShortcut.isRegistered(PRIVACY_SHORTCUT)) globalShortcut.register(PRIVACY_SHORTCUT, () => desk.setPrivacy(!desk.privacy));
@@ -220,12 +194,13 @@ async function createWindow(): Promise<Desk> {
     desk.logins.ask(contents, info, answer);
   });
 
-  // Closing the window can leave the app, and its notifications, running.
+  // Closing the window can leave the app, and its notifications, running. Also when the user has
+  // hidden the icon: opening the app again shows the window.
   let quitting = false;
   app.on('before-quit', () => { quitting = true; });
   window.on('close', (event) => {
     desk.saveWindow();
-    if (quitting || !desk.settings.keepRunning || (!tray && process.platform !== 'darwin')) return desk.close();
+    if (quitting || !desk.settings.keepRunning || (tray.isMissing && process.platform !== 'darwin')) return desk.close();
     event.preventDefault();
     window.hide();
   });

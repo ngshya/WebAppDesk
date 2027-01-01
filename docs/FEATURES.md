@@ -49,6 +49,7 @@ macOS and Windows are to be checked by hand.
 | Notifications | A site can ask which of its notifications are still there, replace them and close them, as Telegram does before each one | Tested with a local site; with the real Telegram not |
 | Notifications | Sites always hear that notifications are allowed, whatever the app then holds back | Tested; not inside frames, where the browser answers |
 | Notifications | Only who writes and the service, without the text of the message | Tested with a local site; what each real site writes in the title not |
+| Window | The icon in the system bar can be hidden from its menu or from the settings; opening the app again shows the window | Tested, with a simulated second opening; not seen on a real Mac or Windows |
 | Privacy | Privacy mode from the bar, the menu, the system bar and a global shortcut | Button tested, the others not |
 | Privacy | PIN, lock after a time without use, fingerprint on macOS | PIN tested, timer and fingerprint not |
 | Windows | Service in its own window, copy of a page in a new window; a service with a window open does not go to sleep by itself | Tested, but not the copy |

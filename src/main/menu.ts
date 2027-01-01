@@ -166,7 +166,7 @@ export function buildQuietMenu(desk: Desk): Menu {
 }
 
 /** Menu of the icon in the system bar. */
-export function buildTrayMenu(desk: Desk): Menu {
+export function buildTrayMenu(desk: Desk, onHide: () => void): Menu {
   return Menu.buildFromTemplate([
     { label: t('Show WebAppDesk'), click: () => desk.show() },
     { type: 'separator' },
@@ -176,6 +176,7 @@ export function buildTrayMenu(desk: Desk): Menu {
     { label: t('Cut the network'), type: 'checkbox', checked: desk.networkOff, enabled: !desk.networkOff || !desk.locked, click: () => { void desk.setNetworkOff(!desk.networkOff).finally(() => desk.onMenuChange()); } },
     { label: t('Lock now'), enabled: desk.hasPin && !desk.locked, click: () => desk.lock() },
     { type: 'separator' },
+    { label: t('Hide this icon'), enabled: !desk.locked, click: onHide },
     { label: t('Quit'), click: () => app.quit() },
   ]);
 }

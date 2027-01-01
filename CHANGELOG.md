@@ -5,6 +5,11 @@ What changes for who uses the app. Versions are numbered as in
 
 ## [Unreleased]
 
+## [0.20.0] - 2027-01-01
+
+### Added
+- The icon in the system bar can be hidden, with "Hide this icon" in its menu or from Settings, General. The app keeps running and notifications arrive. To see the window again, open WebAppDesk as you do to start it.
+
 ## [0.19.0] - 2026-12-31
 
 ### Added
